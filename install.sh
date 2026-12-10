@@ -128,6 +128,21 @@ ensure_user() {
   fi
 }
 
+# 老配置文件里没有的新选项，升级时自动补上
+patch_env() {
+  [ -f "$ENV_FILE" ] || return 0
+  if ! grep -q '^UPLOAD_DIR=' "$ENV_FILE"; then
+    cat >> "$ENV_FILE" <<EOF
+
+UPLOAD_DIR=$DATA_DIR/uploads
+MEDIA_GRACE_SECONDS=300
+MEDIA_TTL_HOURS=24
+MEDIA_SCAN_SECONDS=30
+EOF
+    ok "已补充附件相关配置（旧版本的配置文件缺这些）"
+  fi
+}
+
 write_env() {
   local port="$1"
   mkdir -p "$CONF_DIR"
@@ -135,6 +150,7 @@ write_env() {
     # 保留已有的密钥，只改端口
     if grep -q '^JWT_SECRET=' "$ENV_FILE"; then
       sed -i "s|^ADDR=.*|ADDR=:$port|" "$ENV_FILE"
+      patch_env
       ok "已更新端口为 $port（登录状态保持不变）"
       return
     fi
@@ -144,6 +160,11 @@ write_env() {
 ADDR=:$port
 DB_PATH=$DATA_DIR/yingxun.db
 JWT_SECRET=$secret
+UPLOAD_DIR=$DATA_DIR/uploads
+# 中转文件：接收方确认后保留多久（秒）、一直没人领保留多久（小时）、扫描间隔（秒）
+MEDIA_GRACE_SECONDS=300
+MEDIA_TTL_HOURS=24
+MEDIA_SCAN_SECONDS=30
 EOF
   chmod 640 "$ENV_FILE"
   ok "已生成配置文件 $ENV_FILE"

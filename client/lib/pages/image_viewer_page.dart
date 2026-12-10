@@ -1,10 +1,17 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 
 /// 全屏看大图，支持双指缩放、双击放大
 class ImageViewerPage extends StatefulWidget {
-  final String url;
+  /// 本地文件路径，优先使用
+  final String? filePath;
+
+  /// 没有本地文件时回退到网络地址
+  final String? url;
   final String? heroTag;
-  const ImageViewerPage({super.key, required this.url, this.heroTag});
+
+  const ImageViewerPage({super.key, this.filePath, this.url, this.heroTag});
 
   @override
   State<ImageViewerPage> createState() => _ImageViewerPageState();
@@ -31,10 +38,18 @@ class _ImageViewerPageState extends State<ImageViewerPage> {
     }
   }
 
-  @override
-  Widget build(BuildContext context) {
-    Widget img = Image.network(
-      widget.url,
+  Widget _image() {
+    if (widget.filePath != null) {
+      return Image.file(
+        File(widget.filePath!),
+        fit: BoxFit.contain,
+        errorBuilder: (c, e, s) => const Center(
+          child: Text('图片已损坏', style: TextStyle(color: Colors.white70)),
+        ),
+      );
+    }
+    return Image.network(
+      widget.url ?? '',
       fit: BoxFit.contain,
       loadingBuilder: (c, child, p) {
         if (p == null) return child;
@@ -56,7 +71,11 @@ class _ImageViewerPageState extends State<ImageViewerPage> {
         child: Text('图片加载失败', style: TextStyle(color: Colors.white70)),
       ),
     );
+  }
 
+  @override
+  Widget build(BuildContext context) {
+    Widget img = _image();
     if (widget.heroTag != null) {
       img = Hero(tag: widget.heroTag!, child: img);
     }

@@ -1,12 +1,14 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:video_player/video_player.dart';
 
-/// 全屏播放视频
+/// 全屏播放视频，优先播本地文件（服务端那份迟早会被清掉）
 class VideoPlayerPage extends StatefulWidget {
-  final String url;
-  const VideoPlayerPage({super.key, required this.url});
+  final String? filePath;
+  final String? url;
+  const VideoPlayerPage({super.key, this.filePath, this.url});
 
   @override
   State<VideoPlayerPage> createState() => _VideoPlayerPageState();
@@ -25,7 +27,12 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
   }
 
   Future<void> _open() async {
-    final c = VideoPlayerController.networkUrl(Uri.parse(widget.url));
+    final VideoPlayerController c;
+    if (widget.filePath != null) {
+      c = VideoPlayerController.file(File(widget.filePath!));
+    } else {
+      c = VideoPlayerController.networkUrl(Uri.parse(widget.url ?? ''));
+    }
     _ctl = c;
     try {
       await c.initialize();

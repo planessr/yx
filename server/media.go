@@ -1,0 +1,268 @@
+package main
+
+import (
+	"database/sql"
+	"errors"
+	"fmt"
+	"log"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// 中转文件的存活参数。
+// 接收方下载完成后，再等一会儿才真删——留出断线重试的余地。
+var (
+	mediaGrace = 5 * time.Minute      // 投递完成后多久删
+	mediaTTL   = 24 * time.Hour       // 一直没人领就多久删
+	cleanTicks = 30 * time.Second     // 清理扫描间隔
+)
+
+// 一条待中转的文件记录
+type MediaFile struct {
+	ID          int64
+	Path        string // 相对 uploadDir
+	Kind        string // image / video
+	Size        int64
+	UploaderID  int64
+	ChatID      int64
+	MessageID   int64
+	CreatedAt   int64
+	DeliveredAt int64
+	DeletedAt   int64
+}
+
+func (s *Store) mediaMigrate() error {
+	_, err := s.db.Exec(`CREATE TABLE IF NOT EXISTS media_files(
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		path TEXT NOT NULL,
+		kind TEXT NOT NULL,
+		size INTEGER NOT NULL DEFAULT 0,
+		uploader_id INTEGER NOT NULL,
+		chat_id INTEGER NOT NULL DEFAULT 0,
+		message_id INTEGER NOT NULL DEFAULT 0,
+		created_at INTEGER NOT NULL,
+		delivered_at INTEGER NOT NULL DEFAULT 0,
+		deleted_at INTEGER NOT NULL DEFAULT 0
+	)`)
+	if err != nil {
+		return err
+	}
+	_, err = s.db.Exec(`CREATE INDEX IF NOT EXISTS idx_media_created ON media_files(created_at)`)
+	return err
+}
+
+// 上传完成后先占个位，此时还不知道属于哪个会话
+func (s *Store) CreateMediaFile(path, kind string, size, uploaderID int64) (int64, error) {
+	res, err := s.db.Exec(`INSERT INTO media_files(path,kind,size,uploader_id,created_at)
+		VALUES(?,?,?,?,?)`, path, kind, size, uploaderID, nowMS())
+	if err != nil {
+		return 0, err
+	}
+	return res.LastInsertId()
+}
+
+// 发消息时把文件和会话绑起来
+func (s *Store) BindMediaFile(id, chatID, messageID, uploaderID int64) error {
+	res, err := s.db.Exec(`UPDATE media_files SET chat_id=?, message_id=?
+		WHERE id=? AND uploader_id=? AND deleted_at=0`, chatID, messageID, id, uploaderID)
+	if err != nil {
+		return err
+	}
+	n, _ := res.RowsAffected()
+	if n == 0 {
+		return errors.New("文件不存在或不属于你")
+	}
+	return nil
+}
+
+func (s *Store) GetMediaFile(id int64) (*MediaFile, error) {
+	m := &MediaFile{}
+	err := s.db.QueryRow(`SELECT id,path,kind,size,uploader_id,chat_id,message_id,created_at,delivered_at,deleted_at
+		FROM media_files WHERE id=?`, id).
+		Scan(&m.ID, &m.Path, &m.Kind, &m.Size, &m.UploaderID, &m.ChatID, &m.MessageID,
+			&m.CreatedAt, &m.DeliveredAt, &m.DeletedAt)
+	if err != nil {
+		return nil, err
+	}
+	return m, nil
+}
+
+// 接收方下载完调用。只有非上传者才算"对方已收到"
+func (s *Store) AckMediaFile(id, userID int64) error {
+	_, err := s.db.Exec(`UPDATE media_files SET delivered_at=?
+		WHERE id=? AND uploader_id<>? AND delivered_at=0 AND deleted_at=0`,
+		nowMS(), id, userID)
+	return err
+}
+
+// 找出一批该删的记录：已投递过了等待期，或长期没人领
+func (s *Store) ExpiredMediaFiles(graceMS, ttlMS int64) ([]*MediaFile, error) {
+	now := nowMS()
+	rows, err := s.db.Query(`SELECT id,path,kind,size,uploader_id,chat_id,message_id,created_at,delivered_at,deleted_at
+		FROM media_files
+		WHERE deleted_at=0 AND (
+			(delivered_at>0 AND delivered_at < ?) OR
+			(delivered_at=0 AND created_at < ?)
+		) LIMIT 200`, now-graceMS, now-ttlMS)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []*MediaFile
+	for rows.Next() {
+		m := &MediaFile{}
+		if err := rows.Scan(&m.ID, &m.Path, &m.Kind, &m.Size, &m.UploaderID, &m.ChatID,
+			&m.MessageID, &m.CreatedAt, &m.DeliveredAt, &m.DeletedAt); err != nil {
+			continue
+		}
+		out = append(out, m)
+	}
+	return out, nil
+}
+
+func (s *Store) MarkMediaDeleted(id int64) {
+	_, _ = s.db.Exec(`UPDATE media_files SET deleted_at=? WHERE id=?`, nowMS(), id)
+}
+
+// 删掉磁盘上的文件，同时记一笔
+func (s *Server) removeMediaFile(m *MediaFile) {
+	full := filepath.Join(s.uploadDir, filepath.FromSlash(m.Path))
+	if err := os.Remove(full); err != nil && !os.IsNotExist(err) {
+		log.Printf("[清理] 删除文件失败 %s：%v", m.Path, err)
+		return
+	}
+	s.store.MarkMediaDeleted(m.ID)
+}
+
+// 后台清理：把已经送到对方手里、以及没人要的文件清掉
+func (s *Server) startMediaCleaner() {
+	go func() {
+		for {
+			time.Sleep(cleanTicks)
+			files, err := s.store.ExpiredMediaFiles(int64(mediaGrace/time.Millisecond), int64(mediaTTL/time.Millisecond))
+			if err != nil {
+				log.Printf("[清理] 查询待删文件失败：%v", err)
+				continue
+			}
+			for _, m := range files {
+				s.removeMediaFile(m)
+			}
+			if len(files) > 0 {
+				log.Printf("[清理] 本轮删除 %d 个中转文件", len(files))
+			}
+		}
+	}()
+}
+
+// 下载中转文件：GET /api/v1/media/{id}
+// 只有会话双方能拿，别人拿到 id 也下不了
+func (s *Server) handleGetMedia(w http.ResponseWriter, r *http.Request, me int64) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil || id <= 0 {
+		fail(w, 400, "参数不对")
+		return
+	}
+	m, err := s.store.GetMediaFile(id)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			fail(w, 404, "文件不存在")
+			return
+		}
+		fail(w, 500, "查询失败")
+		return
+	}
+	if m.DeletedAt != 0 {
+		fail(w, 410, "文件已被清理")
+		return
+	}
+	// 上传者本人随时能拿；其他人必须在这个会话里
+	if m.UploaderID != me {
+		if m.ChatID == 0 || !s.store.IsMember(m.ChatID, me) {
+			fail(w, 403, "无权访问这个文件")
+			return
+		}
+	}
+
+	full := filepath.Join(s.uploadDir, filepath.FromSlash(m.Path))
+	f, err := os.Open(full)
+	if err != nil {
+		fail(w, 410, "文件已被清理")
+		return
+	}
+	defer f.Close()
+	fi, err := f.Stat()
+	if err != nil || fi.IsDir() {
+		fail(w, 410, "文件已被清理")
+		return
+	}
+
+	w.Header().Set("Content-Type", contentTypeOf(m.Path))
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	// 中转文件只此一份，不让中间层缓存
+	w.Header().Set("Cache-Control", "no-store")
+	http.ServeContent(w, r, filepath.Base(m.Path), fi.ModTime(), f)
+}
+
+// 接收方确认下载完成：POST /api/v1/media/{id}/ack
+func (s *Server) handleAckMedia(w http.ResponseWriter, r *http.Request, me int64) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil || id <= 0 {
+		fail(w, 400, "参数不对")
+		return
+	}
+	m, err := s.store.GetMediaFile(id)
+	if err != nil {
+		fail(w, 404, "文件不存在")
+		return
+	}
+	if m.UploaderID != me && (m.ChatID == 0 || !s.store.IsMember(m.ChatID, me)) {
+		fail(w, 403, "无权操作这个文件")
+		return
+	}
+	if err := s.store.AckMediaFile(id, me); err != nil {
+		fail(w, 500, "标记失败")
+		return
+	}
+	ok(w, map[string]interface{}{"deleted_in": int(mediaGrace / time.Second)})
+}
+
+func contentTypeOf(name string) string {
+	switch strings.ToLower(filepath.Ext(name)) {
+	case ".jpg", ".jpeg":
+		return "image/jpeg"
+	case ".png":
+		return "image/png"
+	case ".gif":
+		return "image/gif"
+	case ".webp":
+		return "image/webp"
+	case ".heic":
+		return "image/heic"
+	case ".mp4":
+		return "video/mp4"
+	case ".mov":
+		return "video/quicktime"
+	case ".m4v":
+		return "video/x-m4v"
+	case ".webm":
+		return "video/webm"
+	case ".3gp":
+		return "video/3gpp"
+	}
+	return "application/octet-stream"
+}
+
+// 统计用：还有多少个中转文件占着地方
+func (s *Store) MediaStats() (count int64, bytes int64) {
+	_ = s.db.QueryRow(`SELECT COUNT(*), COALESCE(SUM(size),0) FROM media_files WHERE deleted_at=0`).
+		Scan(&count, &bytes)
+	return
+}
+
+func (m *MediaFile) String() string {
+	return fmt.Sprintf("media#%d", m.ID)
+}

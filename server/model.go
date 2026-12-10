@@ -35,6 +35,7 @@ type Message struct {
 
 // 附件（图片或视频）
 type Media struct {
+	ID       int64  `json:"id,omitempty"` // 中转文件编号，下载和确认都靠它
 	URL      string `json:"url"`
 	Width    int    `json:"width,omitempty"`
 	Height   int    `json:"height,omitempty"`

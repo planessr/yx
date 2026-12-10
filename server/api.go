@@ -245,20 +245,28 @@ func (s *Server) handleSendMessage(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, "消息过长")
 		return
 	}
-	// 图片和视频必须带附件地址，且只接受本站上传路径
+	// 图片和视频必须带上上传时拿到的文件编号
 	if req.Type == "image" || req.Type == "video" {
-		if req.Media == nil || req.Media.URL == "" {
+		if req.Media == nil || req.Media.ID <= 0 {
 			fail(w, 400, "缺少附件")
 			return
 		}
-		if !strings.HasPrefix(req.Media.URL, "/files/") || strings.Contains(req.Media.URL, "..") {
-			fail(w, 400, "附件地址不合法")
+		// 确认这个文件确实是你传的、还没被清理
+		f, err := s.store.GetMediaFile(req.Media.ID)
+		if err != nil || f.DeletedAt != 0 {
+			fail(w, 400, "附件不存在或已失效")
 			return
 		}
-		if req.Media.Size > maxVideoBytes {
+		if f.UploaderID != me {
+			fail(w, 403, "附件不属于你")
+			return
+		}
+		if f.Size > maxVideoBytes {
 			fail(w, 413, "附件过大")
 			return
 		}
+		req.Media.Size = f.Size
+		req.Media.URL = ""
 	} else {
 		req.Media = nil
 	}
@@ -269,6 +277,11 @@ func (s *Server) handleSendMessage(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		fail(w, 500, "发送失败")
 		return
+	}
+	if req.Media != nil && req.Media.ID > 0 {
+		if err := s.store.BindMediaFile(req.Media.ID, chatID, msg.ID, me); err != nil {
+			log.Printf("[附件] 绑定会话失败 #%d：%v", req.Media.ID, err)
+		}
 	}
 	ok(w, msg)
 }

@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_image_compress/flutter_image_compress.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/models.dart';
@@ -33,6 +34,87 @@ class AppState extends ChangeNotifier {
 
   /// 每条待发送媒体的上传进度，key 是 client_msg_id
   final Map<String, double> uploadProgress = {};
+
+  /// 已下载到本地或刚发出去的文件，key 是服务端文件编号
+  final Map<int, String> _mediaPaths = {};
+
+  /// 正在下载的文件编号，避免重复请求
+  final Set<int> _mediaFetching = {};
+
+  /// 已经被服务端清理、拿不到的文件
+  final Set<int> _mediaGone = {};
+
+  /// 取某个附件的本地路径，没有就返回 null
+  String? mediaPathOf(Media? m) {
+    if (m == null || m.id == 0) return null;
+    return _mediaPaths[m.id];
+  }
+
+  /// 这个附件是不是已经彻底没了
+  bool mediaGone(Media? m) {
+    if (m == null) return false;
+    // 早期版本的消息没有编号，服务端那份已经取不到了
+    if (m.id == 0) return true;
+    return _mediaGone.contains(m.id);
+  }
+
+  Future<Directory> _mediaDir() async {
+    final base = await getApplicationSupportDirectory();
+    final d = Directory('${base.path}/media');
+    if (!await d.exists()) await d.create(recursive: true);
+    return d;
+  }
+
+  /// 把附件拉到本地。服务端那边一旦确认收到就会删，所以这一步是唯一机会。
+  /// 扫一遍本地目录，把已经下载过的附件恢复到内存里
+  Future<void> _loadLocalMedia() async {
+    try {
+      final dir = await _mediaDir();
+      await for (final e in dir.list()) {
+        if (e is! File) continue;
+        final name = e.path.split(Platform.pathSeparator).last;
+        final id = int.tryParse(name.split('.').first);
+        if (id != null && id > 0) _mediaPaths[id] = e.path;
+      }
+      if (_mediaPaths.isNotEmpty) notifyListeners();
+    } catch (_) {}
+  }
+
+  void ensureMedia(Message m) {
+    final media = m.media;
+    if (media == null || media.id == 0) return;
+    if (_mediaPaths.containsKey(media.id)) return;
+    if (_mediaFetching.contains(media.id) || _mediaGone.contains(media.id)) return;
+    _mediaFetching.add(media.id);
+
+    // 放到下一个事件循环，避免在 build 里直接触发通知
+    Future(() async {
+      try {
+        final dir = await _mediaDir();
+        final ext = m.type == 'video' ? 'mp4' : 'jpg';
+        final path = '${dir.path}/${media.id}.$ext';
+        final f = File(path);
+        final ok = await f.exists() && (media.size <= 0 || await f.length() == media.size);
+        if (!ok) {
+          await api.downloadMedia(media.id, path);
+        }
+        _mediaPaths[media.id] = path;
+        // 自己发的不算"对方已收到"，交给服务端自己判断
+        if (m.senderId != me?.id) {
+          try {
+            await api.ackMedia(media.id);
+          } catch (_) {}
+        }
+        notifyListeners();
+      } catch (e) {
+        _mediaGone.add(media.id);
+        lastError = e.toString();
+        notifyListeners();
+      } finally {
+        _mediaFetching.remove(media.id);
+      }
+    });
+  }
 
   int? currentChatId;
   String? lastError;
@@ -65,6 +147,8 @@ class AppState extends ChangeNotifier {
 
   Future<void> init() async {
     _prefs = await SharedPreferences.getInstance();
+    // 上次存的附件先认回来，省得重复下载（服务端那份可能已经被清了）
+    await _loadLocalMedia();
     serverUrl = _prefs?.getString(_kServer) ?? serverUrl;
     api.baseUrl = serverUrl;
     final token = _prefs?.getString(_kToken);
@@ -383,17 +467,25 @@ class AppState extends ChangeNotifier {
       uploadProgress[clientId] = 0;
       notifyListeners();
 
-      final url = await api.uploadFile(toSend, onProgress: (p) {
+      final mediaId = await api.uploadFile(toSend, onProgress: (p) {
         uploadProgress[clientId] = p;
         notifyListeners();
       });
 
       final size = await toSend.length();
       final media = Media(
-        url: url,
+        id: mediaId,
         size: size,
         original: original || isVideo,
       );
+
+      // 服务器那头的文件迟早会被清掉，本地必须先留一份，自己随时能看
+      try {
+        final dir = await _mediaDir();
+        final path = '${dir.path}/$mediaId.${isVideo ? 'mp4' : 'jpg'}';
+        await toSend.copy(path);
+        _mediaPaths[mediaId] = path;
+      } catch (_) {}
 
       final saved = await api.sendMessage(
         chatId,

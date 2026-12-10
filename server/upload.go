@@ -36,7 +36,7 @@ var allowExt = map[string]string{
 }
 
 // 上传文件：POST /api/v1/upload  (multipart/form-data，字段名 file)
-func (s *Server) handleUpload(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleUpload(w http.ResponseWriter, r *http.Request, me int64) {
 	// 先卡住总大小，超出直接断开，不落盘
 	r.Body = http.MaxBytesReader(w, r.Body, maxVideoBytes+1<<20)
 
@@ -103,37 +103,19 @@ func (s *Server) handleUpload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	url := fmt.Sprintf("/files/%s/%s", month, name)
-	log.Printf("[上传] %s %d 字节 -> %s", kind, written, url)
+	rel := fmt.Sprintf("%s/%s", month, name)
+	id, err := s.store.CreateMediaFile(rel, kind, written, me)
+	if err != nil {
+		_ = os.Remove(dst)
+		fail(w, 500, "登记文件失败")
+		return
+	}
+	log.Printf("[上传] #%d %s %d 字节 -> %s", id, kind, written, rel)
 
+	// 只回编号，不暴露真实路径；下载一律走 /api/v1/media/{id}
 	ok(w, map[string]interface{}{
-		"url":  url,
+		"id":   id,
 		"type": kind,
 		"size": written,
 	})
-}
-
-// 静态文件：只允许读上传目录下的普通文件，不列目录
-func (s *Server) handleFiles(w http.ResponseWriter, r *http.Request) {
-	p := strings.TrimPrefix(r.URL.Path, "/files/")
-	if p == "" || strings.HasSuffix(p, "/") {
-		http.NotFound(w, r)
-		return
-	}
-	// 挡掉 ../ 之类的穿越
-	if strings.Contains(p, "..") {
-		http.NotFound(w, r)
-		return
-	}
-	full := filepath.Join(s.uploadDir, filepath.FromSlash(p))
-	fi, err := os.Stat(full)
-	if err != nil || fi.IsDir() {
-		http.NotFound(w, r)
-		return
-	}
-
-	// 长缓存：文件名是随机的，内容不会变
-	w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
-	w.Header().Set("X-Content-Type-Options", "nosniff")
-	http.ServeFile(w, r, full)
 }

@@ -113,10 +113,14 @@ CREATE TABLE IF NOT EXISTS cleanup_log (
 		{"media_size", "INTEGER NOT NULL DEFAULT 0"},
 		{"media_duration", "INTEGER NOT NULL DEFAULT 0"},
 		{"media_original", "INTEGER NOT NULL DEFAULT 0"},
+		{"media_id", "INTEGER NOT NULL DEFAULT 0"},
 	} {
 		if err := s.ensureColumn("messages", c.name, c.def); err != nil {
 			return err
 		}
+	}
+	if err := s.mediaMigrate(); err != nil {
+		return err
 	}
 	return nil
 }
@@ -378,7 +382,8 @@ func (s *Store) GetChat(userID, chatID int64) (*Chat, error) {
 // 消息查询统一用这套列，顺序必须和 scanMessage 对应
 const msgCols = `id,chat_id,sender_id,client_msg_id,type,text,reply_to,created_at,
 	COALESCE(media_url,''),COALESCE(media_width,0),COALESCE(media_height,0),
-	COALESCE(media_size,0),COALESCE(media_duration,0),COALESCE(media_original,0)`
+	COALESCE(media_size,0),COALESCE(media_duration,0),COALESCE(media_original,0),
+	COALESCE(media_id,0)`
 
 type rowScanner interface {
 	Scan(dest ...interface{}) error
@@ -389,12 +394,13 @@ func scanMessage(sc rowScanner) (*Message, error) {
 	var url string
 	var w, h, dur, orig int
 	var size int64
+	var mid int64
 	if err := sc.Scan(&m.ID, &m.ChatID, &m.SenderID, &m.ClientMsgID, &m.Type, &m.Text,
-		&m.ReplyTo, &m.CreatedAt, &url, &w, &h, &size, &dur, &orig); err != nil {
+		&m.ReplyTo, &m.CreatedAt, &url, &w, &h, &size, &dur, &orig, &mid); err != nil {
 		return nil, err
 	}
-	if url != "" {
-		m.Media = &Media{URL: url, Width: w, Height: h, Size: size, Duration: dur, Original: orig == 1}
+	if url != "" || mid != 0 {
+		m.Media = &Media{ID: mid, URL: url, Width: w, Height: h, Size: size, Duration: dur, Original: orig == 1}
 	}
 	return &m, nil
 }
@@ -409,19 +415,19 @@ func (s *Store) InsertMessage(chatID, senderID int64, clientMsgID, typ, text str
 	ts := nowMS()
 	var murl string
 	var mw, mh, mdur, morig int
-	var msize int64
+	var msize, mid int64
 	if media != nil {
-		murl, mw, mh, msize, mdur = media.URL, media.Width, media.Height, media.Size, media.Duration
+		murl, mw, mh, msize, mdur, mid = media.URL, media.Width, media.Height, media.Size, media.Duration, media.ID
 		if media.Original {
 			morig = 1
 		}
 	}
 
 	res, err := s.db.Exec(`INSERT INTO messages(chat_id,sender_id,client_msg_id,type,text,reply_to,created_at,
-		media_url,media_width,media_height,media_size,media_duration,media_original)
-		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		media_url,media_width,media_height,media_size,media_duration,media_original,media_id)
+		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 		chatID, senderID, clientMsgID, typ, text, replyTo, ts,
-		murl, mw, mh, msize, mdur, morig)
+		murl, mw, mh, msize, mdur, morig, mid)
 	if err != nil {
 		// 幂等：重复的 client_msg_id 直接返回已有那条
 		row := s.db.QueryRow(`SELECT `+msgCols+` FROM messages WHERE sender_id=? AND client_msg_id=?`,
@@ -437,7 +443,7 @@ func (s *Store) InsertMessage(chatID, senderID int64, clientMsgID, typ, text str
 	m := &Message{ID: id, ChatID: chatID, SenderID: senderID, ClientMsgID: clientMsgID,
 		Type: typ, Text: text, ReplyTo: replyTo, CreatedAt: ts}
 	if media != nil {
-		m.Media = &Media{URL: murl, Width: mw, Height: mh, Size: msize, Duration: mdur, Original: morig == 1}
+		m.Media = &Media{ID: mid, URL: murl, Width: mw, Height: mh, Size: msize, Duration: mdur, Original: morig == 1}
 	}
 	return m, nil
 }

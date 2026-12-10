@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -40,6 +41,19 @@ func main() {
 	}
 	srv := &Server{store: store, hub: hub, uploadDir: uploadDir}
 
+	// 中转文件保留时长，可按需调整
+	if v := envInt("MEDIA_GRACE_SECONDS", 300); v > 0 {
+		mediaGrace = time.Duration(v) * time.Second
+	}
+	if v := envInt("MEDIA_TTL_HOURS", 24); v > 0 {
+		mediaTTL = time.Duration(v) * time.Hour
+	}
+	if v := envInt("MEDIA_SCAN_SECONDS", 30); v > 0 {
+		cleanTicks = time.Duration(v) * time.Second
+	}
+	srv.startMediaCleaner()
+	log.Printf("[附件] 投递后保留 %v，无人接收 %v 后清理", mediaGrace, mediaTTL)
+
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", srv.handleHealth)
 
@@ -54,8 +68,16 @@ func main() {
 	mux.HandleFunc("POST /api/v1/chats/{id}/messages", srv.authMiddleware(srv.handleSendMessage))
 	mux.HandleFunc("POST /api/v1/chats/{id}/read", srv.authMiddleware(srv.handleRead))
 
-	mux.HandleFunc("POST /api/v1/upload", srv.authMiddleware(srv.handleUpload))
-	mux.HandleFunc("GET /files/", srv.handleFiles)
+	mux.HandleFunc("POST /api/v1/upload", srv.authMiddleware(func(w http.ResponseWriter, r *http.Request) {
+		srv.handleUpload(w, r, uid(r))
+	}))
+	// 中转文件：鉴权后下载，接收完成即通知服务端删除
+	mux.HandleFunc("GET /api/v1/media/{id}", srv.authMiddleware(func(w http.ResponseWriter, r *http.Request) {
+		srv.handleGetMedia(w, r, uid(r))
+	}))
+	mux.HandleFunc("POST /api/v1/media/{id}/ack", srv.authMiddleware(func(w http.ResponseWriter, r *http.Request) {
+		srv.handleAckMedia(w, r, uid(r))
+	}))
 
 	mux.HandleFunc("/ws", srv.handleWS)
 
@@ -96,6 +118,15 @@ func main() {
 	if err := h.ListenAndServe(); err != nil {
 		log.Fatal(err)
 	}
+}
+
+func envInt(k string, def int) int {
+	if v := os.Getenv(k); v != "" {
+		if n, err := strconv.Atoi(v); err == nil {
+			return n
+		}
+	}
+	return def
 }
 
 func env(k, def string) string {

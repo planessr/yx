@@ -319,67 +319,44 @@ class _ChatPageState extends State<ChatPage> {
   Widget _mediaContent(Message m, bool mine) {
     final sending = m.status == MsgStatus.sending;
     final progress = widget.app.uploadProgress[m.clientMsgId];
+    final local = widget.app.mediaPathOf(m.media);
+    final gone = widget.app.mediaGone(m.media);
+
+    // 本地没有就顺手拉一份，服务端那边随时可能清掉
+    if (!sending && local == null && !gone) {
+      widget.app.ensureMedia(m);
+    }
 
     if (m.type == 'image') {
       Widget img;
-      if (m.localPath != null && sending) {
+      if (sending && m.localPath != null) {
+        // 自己刚选的图，先用本地文件顶着
         img = Image.file(
           File(m.localPath!),
           width: 200,
           height: 200,
           fit: BoxFit.cover,
-          errorBuilder: (c, e, s) => Container(
-            width: 200,
-            height: 200,
-            color: const Color(0xFFE5E9F0),
-            child: const Icon(Icons.image_rounded, color: Color(0xFF9AA3AF), size: 40),
-          ),
+          errorBuilder: (c, e, s) => _mediaPlaceholder(),
         );
-      } else if (m.media != null && m.media!.url.isNotEmpty) {
-        img = Image.network(
-          widget.app.api.fileUrl(m.media!.url),
+      } else if (local != null) {
+        img = Image.file(
+          File(local),
           width: 200,
           height: 200,
           fit: BoxFit.cover,
-          loadingBuilder: (c, child, p) {
-            if (p == null) return child;
-            return Container(
-              width: 200,
-              height: 200,
-              color: const Color(0xFFE5E9F0),
-              child: const Center(
-                child: SizedBox(
-                  width: 22,
-                  height: 22,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                ),
-              ),
-            );
-          },
-          errorBuilder: (c, e, s) => Container(
-            width: 200,
-            height: 200,
-            color: const Color(0xFFE5E9F0),
-            child: const Icon(Icons.broken_image_rounded, color: Color(0xFF9AA3AF), size: 36),
-          ),
+          errorBuilder: (c, e, s) => _mediaPlaceholder(),
         );
+      } else if (gone) {
+        img = _mediaGoneBox();
       } else {
-        img = Container(
-          width: 200,
-          height: 200,
-          color: const Color(0xFFE5E9F0),
-          child: const Icon(Icons.image_rounded, color: Color(0xFF9AA3AF), size: 40),
-        );
+        img = _mediaLoadingBox();
       }
 
       return GestureDetector(
         onTap: () {
-          if (sending || m.media == null) return;
+          if (local == null) return;
           Navigator.of(context).push(MaterialPageRoute(
-            builder: (_) => ImageViewerPage(
-              url: widget.app.api.fileUrl(m.media!.url),
-              heroTag: 'img_${m.id}',
-            ),
+            builder: (_) => ImageViewerPage(filePath: local, heroTag: 'img_${m.id}'),
           ));
         },
         child: ClipRRect(
@@ -413,9 +390,9 @@ class _ChatPageState extends State<ChatPage> {
     final dur = m.media?.duration ?? 0;
     return GestureDetector(
       onTap: () {
-        if (sending || m.media == null) return;
+        if (local == null) return;
         Navigator.of(context).push(MaterialPageRoute(
-          builder: (_) => VideoPlayerPage(url: widget.app.api.fileUrl(m.media!.url)),
+          builder: (_) => VideoPlayerPage(filePath: local),
         ));
       },
       child: ClipRRect(
@@ -435,7 +412,7 @@ class _ChatPageState extends State<ChatPage> {
                   ),
                 ),
               ),
-              if (!sending)
+              if (!sending && local != null)
                 Container(
                   width: 48,
                   height: 48,
@@ -445,6 +422,14 @@ class _ChatPageState extends State<ChatPage> {
                   ),
                   child: const Icon(Icons.play_arrow_rounded, size: 30, color: Color(0xFF14181F)),
                 ),
+              if (!sending && local == null && !gone)
+                const SizedBox(
+                  width: 26,
+                  height: 26,
+                  child: CircularProgressIndicator(strokeWidth: 2.4, color: Colors.white70),
+                ),
+              if (gone)
+                const Text('文件已过期', style: TextStyle(color: Colors.white70, fontSize: 12)),
               if (dur > 0)
                 Positioned(
                   right: 8,
@@ -472,6 +457,46 @@ class _ChatPageState extends State<ChatPage> {
             ],
           ),
         ),
+      ),
+    );
+  }
+
+  Widget _mediaPlaceholder() {
+    return Container(
+      width: 200,
+      height: 200,
+      color: const Color(0xFFE5E9F0),
+      child: const Icon(Icons.image_rounded, color: Color(0xFF9AA3AF), size: 40),
+    );
+  }
+
+  Widget _mediaLoadingBox() {
+    return Container(
+      width: 200,
+      height: 200,
+      color: const Color(0xFFE5E9F0),
+      child: const Center(
+        child: SizedBox(
+          width: 22,
+          height: 22,
+          child: CircularProgressIndicator(strokeWidth: 2),
+        ),
+      ),
+    );
+  }
+
+  Widget _mediaGoneBox() {
+    return Container(
+      width: 200,
+      height: 200,
+      color: const Color(0xFFE5E9F0),
+      child: const Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Icon(Icons.timer_off_rounded, color: Color(0xFF9AA3AF), size: 32),
+          SizedBox(height: 6),
+          Text('文件已过期', style: TextStyle(fontSize: 12, color: Color(0xFF9AA3AF))),
+        ],
       ),
     );
   }

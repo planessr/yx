@@ -115,7 +115,7 @@ class ApiClient {
   }
 
   /// 上传图片或视频，回调返回 0~1 的上传进度
-  Future<String> uploadFile(File file, {void Function(double)? onProgress}) async {
+  Future<int> uploadFile(File file, {void Function(double)? onProgress}) async {
     final size = await file.length();
     final name = file.path.split(Platform.pathSeparator).last;
     var sent = 0;
@@ -153,7 +153,42 @@ class ApiClient {
     if (json['ok'] != true) {
       throw ApiException(json['error']?.toString() ?? '上传失败');
     }
-    return (json['data'] as Map<String, dynamic>)['url'] as String;
+    return (json['data'] as Map<String, dynamic>)['id'] as int;
+  }
+
+  /// 下载中转文件到本地，返回保存路径。
+  /// 服务端只认会话成员，所以必须带登录凭证。
+  Future<String> downloadMedia(int mediaId, String savePath,
+      {void Function(double)? onProgress}) async {
+    final uri = _uri('/api/v1/media/$mediaId');
+    final req = http.Request('GET', uri);
+    if (token != null) req.headers['Authorization'] = 'Bearer $token';
+    final res = await http.Client().send(req);
+    if (res.statusCode == 410) {
+      throw ApiException('文件已被清理');
+    }
+    if (res.statusCode != 200) {
+      throw ApiException('下载失败（HTTP ${res.statusCode}）');
+    }
+    final total = res.contentLength ?? 0;
+    final file = File(savePath);
+    await file.parent.create(recursive: true);
+    final sink = file.openWrite();
+    var got = 0;
+    await for (final chunk in res.stream) {
+      sink.add(chunk);
+      got += chunk.length;
+      if (onProgress != null && total > 0) {
+        onProgress((got / total).clamp(0.0, 1.0));
+      }
+    }
+    await sink.close();
+    return savePath;
+  }
+
+  /// 告诉服务端"我已经拿到了"，触发删除倒计时
+  Future<void> ackMedia(int mediaId) async {
+    await _request('POST', '/api/v1/media/$mediaId/ack', body: const {});
   }
 
   /// 把服务端返回的相对路径拼成可访问的完整地址

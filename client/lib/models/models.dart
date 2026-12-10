@@ -36,6 +36,7 @@ class User {
 
 /// 图片或视频附件
 class Media {
+  final int id; // 服务端文件编号，下载、确认都靠它
   final String url;
   final int width;
   final int height;
@@ -44,7 +45,8 @@ class Media {
   final bool original; // 是否原图
 
   const Media({
-    required this.url,
+    this.id = 0,
+    this.url = '',
     this.width = 0,
     this.height = 0,
     this.size = 0,
@@ -53,6 +55,7 @@ class Media {
   });
 
   factory Media.fromJson(Map<String, dynamic> j) => Media(
+        id: (j['id'] as num?)?.toInt() ?? 0,
         url: j['url'] as String? ?? '',
         width: (j['width'] as num?)?.toInt() ?? 0,
         height: (j['height'] as num?)?.toInt() ?? 0,
@@ -62,6 +65,7 @@ class Media {
       );
 
   Map<String, dynamic> toJson() => {
+        'id': id,
         'url': url,
         'width': width,
         'height': height,
@@ -70,7 +74,8 @@ class Media {
         'original': original,
       };
 
-  Media copyWith({int? width, int? height, int? size, bool? original}) => Media(
+  Media copyWith({int? id, int? width, int? height, int? size, bool? original}) => Media(
+        id: id ?? this.id,
         url: url,
         width: width ?? this.width,
         height: height ?? this.height,
