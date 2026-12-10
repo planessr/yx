@@ -182,7 +182,8 @@ class _ChatTile extends StatelessWidget {
 
     String preview = '暂无消息';
     if (last != null) {
-      preview = (last.text as String).replaceAll('\n', ' ');
+      final pv = (last.preview as String).replaceAll('\n', ' ');
+      preview = pv.isEmpty ? '[消息]' : pv;
       if (last.senderId == app.me?.id) preview = '你：$preview';
     }
     if (typing) preview = '正在输入…';

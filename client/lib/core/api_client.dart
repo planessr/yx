@@ -1,4 +1,6 @@
+import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:http/http.dart' as http;
 
@@ -94,14 +96,70 @@ class ApiClient {
     return MessagePage.fromJson(data);
   }
 
-  Future<Message> sendMessage(int chatId, String text, {String? clientMsgId, int replyTo = 0}) async {
+  Future<Message> sendMessage(
+    int chatId,
+    String text, {
+    String? clientMsgId,
+    int replyTo = 0,
+    String type = 'text',
+    Media? media,
+  }) async {
     final data = await _request('POST', '/api/v1/chats/$chatId/messages', body: {
       'client_msg_id': clientMsgId ?? '',
-      'type': 'text',
+      'type': type,
       'text': text,
       'reply_to': replyTo,
+      if (media != null) 'media': media.toJson(),
     });
     return Message.fromJson(data as Map<String, dynamic>);
+  }
+
+  /// 上传图片或视频，回调返回 0~1 的上传进度
+  Future<String> uploadFile(File file, {void Function(double)? onProgress}) async {
+    final size = await file.length();
+    final name = file.path.split(Platform.pathSeparator).last;
+    var sent = 0;
+
+    final stream = file.openRead().transform(
+      StreamTransformer<List<int>, List<int>>.fromHandlers(
+        handleData: (chunk, sink) {
+          sent += chunk.length;
+          if (onProgress != null && size > 0) {
+            onProgress((sent / size).clamp(0.0, 1.0));
+          }
+          sink.add(chunk);
+        },
+      ),
+    );
+
+    final req = http.MultipartRequest('POST', _uri('/api/v1/upload'));
+    if (token != null) req.headers['Authorization'] = 'Bearer $token';
+    req.files.add(http.MultipartFile('file', stream, size, filename: name));
+
+    http.StreamedResponse res;
+    try {
+      res = await req.send().timeout(const Duration(minutes: 10));
+    } catch (e) {
+      throw ApiException('上传失败，请检查网络（$e）');
+    }
+
+    final body = await res.stream.bytesToString();
+    Map<String, dynamic> json;
+    try {
+      json = jsonDecode(body) as Map<String, dynamic>;
+    } catch (_) {
+      throw ApiException('上传失败（HTTP ${res.statusCode}）');
+    }
+    if (json['ok'] != true) {
+      throw ApiException(json['error']?.toString() ?? '上传失败');
+    }
+    return (json['data'] as Map<String, dynamic>)['url'] as String;
+  }
+
+  /// 把服务端返回的相对路径拼成可访问的完整地址
+  String fileUrl(String path) {
+    if (path.startsWith('http')) return path;
+    return '$baseUrl$path';
   }
 
   Future<void> markRead(int chatId, int messageId) async {

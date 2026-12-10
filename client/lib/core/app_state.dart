@@ -1,6 +1,8 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter_image_compress/flutter_image_compress.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/models.dart';
@@ -28,6 +30,9 @@ class AppState extends ChangeNotifier {
   final Map<int, bool> hasMore = {};
   final Map<int, int> peerLastRead = {};
   final Map<int, DateTime> _typingAt = {};
+
+  /// 每条待发送媒体的上传进度，key 是 client_msg_id
+  final Map<String, double> uploadProgress = {};
 
   int? currentChatId;
   String? lastError;
@@ -338,6 +343,110 @@ class AppState extends ChangeNotifier {
       if (i >= 0) list[i] = list[i].copyWith(status: MsgStatus.failed);
       lastError = e.toString();
       notifyListeners();
+    }
+  }
+
+  /// 发送图片或视频。[original] 为 true 表示按原图发送，不做压缩。
+  Future<void> sendMedia(
+    int chatId,
+    File file, {
+    required bool isVideo,
+    required bool original,
+  }) async {
+    final clientId = 'c${DateTime.now().microsecondsSinceEpoch}';
+    final list = messages[chatId] ??= [];
+    final temp = Message(
+      id: 0,
+      chatId: chatId,
+      senderId: me!.id,
+      clientMsgId: clientId,
+      type: isVideo ? 'video' : 'image',
+      text: '',
+      replyTo: 0,
+      createdAt: DateTime.now().millisecondsSinceEpoch,
+      status: MsgStatus.sending,
+      localPath: file.path,
+    );
+    list.add(temp);
+    uploadProgress[clientId] = 0;
+    notifyListeners();
+
+    File? compressed;
+    try {
+      // 图片且不选原图时才压缩，视频一律原样上传
+      var toSend = file;
+      if (!isVideo && !original) {
+        compressed = await _compressImage(file);
+        if (compressed != null) toSend = compressed;
+      }
+
+      uploadProgress[clientId] = 0;
+      notifyListeners();
+
+      final url = await api.uploadFile(toSend, onProgress: (p) {
+        uploadProgress[clientId] = p;
+        notifyListeners();
+      });
+
+      final size = await toSend.length();
+      final media = Media(
+        url: url,
+        size: size,
+        original: original || isVideo,
+      );
+
+      final saved = await api.sendMessage(
+        chatId,
+        '',
+        clientMsgId: clientId,
+        type: isVideo ? 'video' : 'image',
+        media: media,
+      );
+      final i = list.indexWhere((x) => x.clientMsgId == clientId);
+      if (i >= 0) list[i] = saved;
+      final ci = chats.indexWhere((c) => c.id == chatId);
+      if (ci >= 0) {
+        chats[ci] = chats[ci].copyWith(lastMessage: saved, updatedAt: saved.createdAt);
+      }
+    } catch (e) {
+      final i = list.indexWhere((x) => x.clientMsgId == clientId);
+      if (i >= 0) list[i] = list[i].copyWith(status: MsgStatus.failed);
+      lastError = e.toString();
+    } finally {
+      uploadProgress.remove(clientId);
+      // 压缩产生的临时文件用完就删
+      if (compressed != null) {
+        try {
+          if (await compressed.exists()) await compressed.delete();
+        } catch (_) {}
+      }
+      notifyListeners();
+    }
+  }
+
+  /// 压缩图片：限制长边 1600、质量 82，肉眼看不出差别但体积小很多
+  Future<File?> _compressImage(File input) async {
+    try {
+      final dir = Directory.systemTemp;
+      final target = '${dir.path}/yx_${DateTime.now().microsecondsSinceEpoch}.jpg';
+      final out = await FlutterImageCompress.compressAndGetFile(
+        input.absolute.path,
+        target,
+        quality: 82,
+        minWidth: 1600,
+        minHeight: 1600,
+      );
+      if (out == null) return null;
+      // 压缩后反而更大就不划算，直接用原图
+      final a = await input.length();
+      final b = await File(out.path).length();
+      if (b >= a) {
+        await File(out.path).delete();
+        return null;
+      }
+      return File(out.path);
+    } catch (_) {
+      return null;
     }
   }
 

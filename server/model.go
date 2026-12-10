@@ -27,8 +27,20 @@ type Message struct {
 	Text        string `json:"text"`
 	ReplyTo     int64  `json:"reply_to"`
 	CreatedAt   int64  `json:"created_at"`
+	// 图片/视频消息的附件信息
+	Media *Media `json:"media,omitempty"`
 	// 仅实时推送时填充，供客户端通知栏显示"谁发的"
 	SenderNickname string `json:"sender_nickname,omitempty"`
+}
+
+// 附件（图片或视频）
+type Media struct {
+	URL      string `json:"url"`
+	Width    int    `json:"width,omitempty"`
+	Height   int    `json:"height,omitempty"`
+	Size     int64  `json:"size,omitempty"`
+	Duration int    `json:"duration,omitempty"` // 视频时长，秒
+	Original bool   `json:"original,omitempty"` // 是否按原图发送
 }
 
 // 会话（列表项）

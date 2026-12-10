@@ -34,7 +34,11 @@ func main() {
 		log.Fatalf("打开数据库失败: %v", err)
 	}
 	hub := NewHub(store)
-	srv := &Server{store: store, hub: hub}
+	uploadDir := env("UPLOAD_DIR", "data/uploads")
+	if err := os.MkdirAll(uploadDir, 0o755); err != nil {
+		log.Fatalf("创建上传目录失败: %v", err)
+	}
+	srv := &Server{store: store, hub: hub, uploadDir: uploadDir}
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", srv.handleHealth)
@@ -49,6 +53,9 @@ func main() {
 	mux.HandleFunc("GET /api/v1/chats/{id}/messages", srv.authMiddleware(srv.handleListMessages))
 	mux.HandleFunc("POST /api/v1/chats/{id}/messages", srv.authMiddleware(srv.handleSendMessage))
 	mux.HandleFunc("POST /api/v1/chats/{id}/read", srv.authMiddleware(srv.handleRead))
+
+	mux.HandleFunc("POST /api/v1/upload", srv.authMiddleware(srv.handleUpload))
+	mux.HandleFunc("GET /files/", srv.handleFiles)
 
 	mux.HandleFunc("/ws", srv.handleWS)
 

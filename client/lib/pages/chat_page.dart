@@ -1,12 +1,16 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
 
 import '../core/app_state.dart';
 import '../core/theme.dart';
 import '../models/models.dart';
 import '../utils/time_text.dart';
 import '../widgets/user_avatar.dart';
+import 'image_viewer_page.dart';
+import 'video_player_page.dart';
 
 class ChatPage extends StatefulWidget {
   final AppState app;
@@ -234,6 +238,7 @@ class _ChatPageState extends State<ChatPage> {
     final mine = m.senderId == widget.app.me?.id;
     final peerRead = widget.app.peerLastRead[chat.id] ?? 0;
     final read = mine && m.id != 0 && m.id <= peerRead;
+    final isMedia = m.type == 'image' || m.type == 'video';
 
     return Align(
       alignment: mine ? Alignment.centerRight : Alignment.centerLeft,
@@ -247,7 +252,9 @@ class _ChatPageState extends State<ChatPage> {
             right: mine ? 0 : 24,
             bottom: 6,
           ),
-          padding: const EdgeInsets.fromLTRB(12, 8, 10, 6),
+          padding: isMedia
+              ? const EdgeInsets.all(4)
+              : const EdgeInsets.fromLTRB(12, 8, 10, 6),
           decoration: BoxDecoration(
             color: mine ? kBrand : Colors.white,
             borderRadius: BorderRadius.only(
@@ -268,33 +275,218 @@ class _ChatPageState extends State<ChatPage> {
             crossAxisAlignment: CrossAxisAlignment.end,
             mainAxisSize: MainAxisSize.min,
             children: [
-              Text(
-                m.text,
-                style: TextStyle(
-                  fontSize: 15.5,
-                  height: 1.35,
-                  color: mine ? Colors.white : const Color(0xFF14181F),
-                ),
-              ),
-              const SizedBox(height: 3),
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    bubbleTime(m.createdAt),
-                    style: TextStyle(
-                      fontSize: 10.5,
-                      color: mine ? Colors.white.withValues(alpha: 0.8) : const Color(0xFF9AA3AF),
-                    ),
+              if (isMedia)
+                _mediaContent(m, mine)
+              else
+                Text(
+                  m.text,
+                  style: TextStyle(
+                    fontSize: 15.5,
+                    height: 1.35,
+                    color: mine ? Colors.white : const Color(0xFF14181F),
                   ),
-                  if (mine) ...[
-                    const SizedBox(width: 4),
-                    _statusIcon(m, read),
+                ),
+              Padding(
+                padding: isMedia
+                    ? const EdgeInsets.fromLTRB(6, 2, 6, 2)
+                    : EdgeInsets.zero,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      bubbleTime(m.createdAt),
+                      style: TextStyle(
+                        fontSize: 10.5,
+                        color: mine
+                            ? Colors.white.withValues(alpha: 0.8)
+                            : const Color(0xFF9AA3AF),
+                      ),
+                    ),
+                    if (mine) ...[
+                      const SizedBox(width: 4),
+                      _statusIcon(m, read),
+                    ],
                   ],
-                ],
+                ),
               ),
             ],
           ),
+        ),
+      ),
+    );
+  }
+
+  Widget _mediaContent(Message m, bool mine) {
+    final sending = m.status == MsgStatus.sending;
+    final progress = widget.app.uploadProgress[m.clientMsgId];
+
+    if (m.type == 'image') {
+      Widget img;
+      if (m.localPath != null && sending) {
+        img = Image.file(
+          File(m.localPath!),
+          width: 200,
+          height: 200,
+          fit: BoxFit.cover,
+          errorBuilder: (c, e, s) => Container(
+            width: 200,
+            height: 200,
+            color: const Color(0xFFE5E9F0),
+            child: const Icon(Icons.image_rounded, color: Color(0xFF9AA3AF), size: 40),
+          ),
+        );
+      } else if (m.media != null && m.media!.url.isNotEmpty) {
+        img = Image.network(
+          widget.app.api.fileUrl(m.media!.url),
+          width: 200,
+          height: 200,
+          fit: BoxFit.cover,
+          loadingBuilder: (c, child, p) {
+            if (p == null) return child;
+            return Container(
+              width: 200,
+              height: 200,
+              color: const Color(0xFFE5E9F0),
+              child: const Center(
+                child: SizedBox(
+                  width: 22,
+                  height: 22,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                ),
+              ),
+            );
+          },
+          errorBuilder: (c, e, s) => Container(
+            width: 200,
+            height: 200,
+            color: const Color(0xFFE5E9F0),
+            child: const Icon(Icons.broken_image_rounded, color: Color(0xFF9AA3AF), size: 36),
+          ),
+        );
+      } else {
+        img = Container(
+          width: 200,
+          height: 200,
+          color: const Color(0xFFE5E9F0),
+          child: const Icon(Icons.image_rounded, color: Color(0xFF9AA3AF), size: 40),
+        );
+      }
+
+      return GestureDetector(
+        onTap: () {
+          if (sending || m.media == null) return;
+          Navigator.of(context).push(MaterialPageRoute(
+            builder: (_) => ImageViewerPage(
+              url: widget.app.api.fileUrl(m.media!.url),
+              heroTag: 'img_${m.id}',
+            ),
+          ));
+        },
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(12),
+          child: Stack(
+            alignment: Alignment.center,
+            children: [
+              img,
+              if (sending) _uploadOverlay(progress),
+              if (m.status == MsgStatus.failed)
+                Container(
+                  width: 200,
+                  height: 200,
+                  color: Colors.black.withValues(alpha: 0.45),
+                  child: const Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.refresh_rounded, color: Colors.white, size: 26),
+                      SizedBox(height: 4),
+                      Text('发送失败', style: TextStyle(color: Colors.white, fontSize: 12)),
+                    ],
+                  ),
+                ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    // 视频
+    final dur = m.media?.duration ?? 0;
+    return GestureDetector(
+      onTap: () {
+        if (sending || m.media == null) return;
+        Navigator.of(context).push(MaterialPageRoute(
+          builder: (_) => VideoPlayerPage(url: widget.app.api.fileUrl(m.media!.url)),
+        ));
+      },
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(12),
+        child: SizedBox(
+          width: 200,
+          height: 150,
+          child: Stack(
+            alignment: Alignment.center,
+            children: [
+              Container(
+                decoration: const BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                    colors: [Color(0xFF243447), Color(0xFF101A26)],
+                  ),
+                ),
+              ),
+              if (!sending)
+                Container(
+                  width: 48,
+                  height: 48,
+                  decoration: BoxDecoration(
+                    color: Colors.white.withValues(alpha: 0.9),
+                    shape: BoxShape.circle,
+                  ),
+                  child: const Icon(Icons.play_arrow_rounded, size: 30, color: Color(0xFF14181F)),
+                ),
+              if (dur > 0)
+                Positioned(
+                  right: 8,
+                  bottom: 8,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                    decoration: BoxDecoration(
+                      color: Colors.black.withValues(alpha: 0.55),
+                      borderRadius: BorderRadius.circular(6),
+                    ),
+                    child: Text(
+                      '${(dur ~/ 60).toString().padLeft(2, '0')}:${(dur % 60).toString().padLeft(2, '0')}',
+                      style: const TextStyle(color: Colors.white, fontSize: 11),
+                    ),
+                  ),
+                ),
+              if (sending) _uploadOverlay(progress),
+              if (m.status == MsgStatus.failed)
+                Container(
+                  color: Colors.black.withValues(alpha: 0.45),
+                  child: const Center(
+                    child: Text('发送失败', style: TextStyle(color: Colors.white, fontSize: 12)),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _uploadOverlay(double? progress) {
+    return Container(
+      color: Colors.black.withValues(alpha: 0.35),
+      alignment: Alignment.center,
+      child: SizedBox(
+        width: 34,
+        height: 34,
+        child: CircularProgressIndicator(
+          strokeWidth: 2.6,
+          color: Colors.white,
+          value: (progress != null && progress > 0) ? progress : null,
         ),
       ),
     );
@@ -333,6 +525,19 @@ class _ChatPageState extends State<ChatPage> {
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.end,
           children: [
+            GestureDetector(
+              onTap: _showAttachSheet,
+              child: Container(
+                width: 42,
+                height: 42,
+                margin: const EdgeInsets.only(right: 6),
+                decoration: const BoxDecoration(
+                  color: Color(0xFFF2F4F7),
+                  shape: BoxShape.circle,
+                ),
+                child: const Icon(Icons.add_rounded, color: Color(0xFF6B7280), size: 24),
+              ),
+            ),
             Expanded(
               child: Container(
                 constraints: const BoxConstraints(minHeight: 42),
@@ -384,6 +589,191 @@ class _ChatPageState extends State<ChatPage> {
     );
   }
 
+  void _toast(String msg) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(msg), behavior: SnackBarBehavior.floating),
+    );
+  }
+
+  void _showAttachSheet() {
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => Container(
+        decoration: const BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.vertical(top: Radius.circular(18)),
+        ),
+        padding: const EdgeInsets.fromLTRB(20, 18, 20, 20),
+        child: SafeArea(
+          top: false,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text('发送内容',
+                  style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
+              const SizedBox(height: 16),
+              Row(
+                children: [
+                  _attachItem(Icons.photo_library_rounded, '图片', const Color(0xFF4C8DFF), () {
+                    Navigator.pop(ctx);
+                    _pickImage();
+                  }),
+                  const SizedBox(width: 26),
+                  _attachItem(Icons.video_library_rounded, '视频', const Color(0xFFFF8A4C), () {
+                    Navigator.pop(ctx);
+                    _pickVideo();
+                  }),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _attachItem(IconData icon, String label, Color color, VoidCallback onTap) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(14),
+      child: SizedBox(
+        width: 72,
+        child: Column(
+          children: [
+            Container(
+              width: 56,
+              height: 56,
+              decoration: BoxDecoration(
+                color: color.withValues(alpha: 0.12),
+                borderRadius: BorderRadius.circular(16),
+              ),
+              child: Icon(icon, color: color, size: 26),
+            ),
+            const SizedBox(height: 6),
+            Text(label, style: const TextStyle(fontSize: 12, color: Color(0xFF4B5563))),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _pickImage() async {
+    XFile? x;
+    try {
+      x = await ImagePicker().pickImage(source: ImageSource.gallery);
+    } catch (e) {
+      _toast('打开相册失败：$e');
+      return;
+    }
+    if (x == null || !mounted) return;
+
+    final f = File(x.path);
+    int size = 0;
+    try {
+      size = await f.length();
+    } catch (_) {}
+
+    final original = await _askSendMode(size);
+    if (original == null || !mounted) return;
+
+    await widget.app.sendMedia(widget.chat.id, f, isVideo: false, original: original);
+    if (mounted) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToBottom());
+    }
+  }
+
+  /// 返回 true 表示原图，false 表示压缩，null 表示取消
+  Future<bool?> _askSendMode(int size) {
+    String sizeText = '';
+    if (size > 0) {
+      sizeText = size >= 1024 * 1024
+          ? '${(size / 1024 / 1024).toStringAsFixed(1)} MB'
+          : '${(size / 1024).toStringAsFixed(0)} KB';
+    }
+    return showModalBottomSheet<bool>(
+      context: context,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => Container(
+        decoration: const BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.vertical(top: Radius.circular(18)),
+        ),
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
+        child: SafeArea(
+          top: false,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Padding(
+                padding: EdgeInsets.only(bottom: 8),
+                child: Text('发送方式',
+                    style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
+              ),
+              ListTile(
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                leading: const CircleAvatar(
+                  backgroundColor: Color(0xFFEFF3F8),
+                  child: Icon(Icons.compress_rounded, color: Color(0xFF4C8DFF)),
+                ),
+                title: const Text('压缩发送', style: TextStyle(fontSize: 15)),
+                subtitle: Text(
+                  sizeText.isEmpty ? '体积更小，省流量' : '体积更小，当前 $sizeText',
+                  style: const TextStyle(fontSize: 12, color: Color(0xFF8A939F)),
+                ),
+                onTap: () => Navigator.pop(ctx, false),
+              ),
+              ListTile(
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                leading: const CircleAvatar(
+                  backgroundColor: Color(0xFFEFF3F8),
+                  child: Icon(Icons.hd_rounded, color: Color(0xFF4C8DFF)),
+                ),
+                title: const Text('原图', style: TextStyle(fontSize: 15)),
+                subtitle: Text(
+                  sizeText.isEmpty ? '保持原始画质' : '保持原始画质，$sizeText',
+                  style: const TextStyle(fontSize: 12, color: Color(0xFF8A939F)),
+                ),
+                onTap: () => Navigator.pop(ctx, true),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _pickVideo() async {
+    XFile? x;
+    try {
+      x = await ImagePicker().pickVideo(
+        source: ImageSource.gallery,
+        maxDuration: const Duration(minutes: 10),
+      );
+    } catch (e) {
+      _toast('打开相册失败：$e');
+      return;
+    }
+    if (x == null || !mounted) return;
+
+    final f = File(x.path);
+    int size = 0;
+    try {
+      size = await f.length();
+    } catch (_) {}
+    if (size > 200 * 1024 * 1024) {
+      _toast('视频超过 200MB，请换一个短一点的');
+      return;
+    }
+
+    await widget.app.sendMedia(widget.chat.id, f, isVideo: true, original: true);
+    if (mounted) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToBottom());
+    }
+  }
+
   void _showChatInfo(Chat chat) {
     showModalBottomSheet(
       context: context,
@@ -412,7 +802,7 @@ class _ChatPageState extends State<ChatPage> {
             ),
             const SizedBox(height: 20),
             const Text(
-              '当前版本支持文本消息，图片、文件、语音在下一阶段接入',
+              '支持文字、图片与视频，语音和视频通话在后续版本加入',
               textAlign: TextAlign.center,
               style: TextStyle(fontSize: 12, color: Color(0xFFB0B7C3)),
             ),

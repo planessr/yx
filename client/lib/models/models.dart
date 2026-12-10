@@ -34,6 +34,52 @@ class User {
       );
 }
 
+/// 图片或视频附件
+class Media {
+  final String url;
+  final int width;
+  final int height;
+  final int size;
+  final int duration; // 视频时长，秒
+  final bool original; // 是否原图
+
+  const Media({
+    required this.url,
+    this.width = 0,
+    this.height = 0,
+    this.size = 0,
+    this.duration = 0,
+    this.original = false,
+  });
+
+  factory Media.fromJson(Map<String, dynamic> j) => Media(
+        url: j['url'] as String? ?? '',
+        width: (j['width'] as num?)?.toInt() ?? 0,
+        height: (j['height'] as num?)?.toInt() ?? 0,
+        size: (j['size'] as num?)?.toInt() ?? 0,
+        duration: (j['duration'] as num?)?.toInt() ?? 0,
+        original: j['original'] as bool? ?? false,
+      );
+
+  Map<String, dynamic> toJson() => {
+        'url': url,
+        'width': width,
+        'height': height,
+        'size': size,
+        'duration': duration,
+        'original': original,
+      };
+
+  Media copyWith({int? width, int? height, int? size, bool? original}) => Media(
+        url: url,
+        width: width ?? this.width,
+        height: height ?? this.height,
+        size: size ?? this.size,
+        duration: duration,
+        original: original ?? this.original,
+      );
+}
+
 enum MsgStatus { sending, sent, failed }
 
 class Message {
@@ -46,6 +92,9 @@ class Message {
   final int replyTo;
   final int createdAt;
   final MsgStatus status;
+  final Media? media;
+  /// 本地文件路径，只在发送过程中用，用来显示缩略图
+  final String? localPath;
 
   const Message({
     required this.id,
@@ -57,6 +106,8 @@ class Message {
     required this.replyTo,
     required this.createdAt,
     this.status = MsgStatus.sent,
+    this.media,
+    this.localPath,
   });
 
   factory Message.fromJson(Map<String, dynamic> j) => Message(
@@ -68,9 +119,10 @@ class Message {
         text: j['text'] as String? ?? '',
         replyTo: (j['reply_to'] as num?)?.toInt() ?? 0,
         createdAt: (j['created_at'] as num).toInt(),
+        media: j['media'] == null ? null : Media.fromJson(j['media'] as Map<String, dynamic>),
       );
 
-  Message copyWith({int? id, MsgStatus? status}) => Message(
+  Message copyWith({int? id, MsgStatus? status, Media? media, String? localPath}) => Message(
         id: id ?? this.id,
         chatId: chatId,
         senderId: senderId,
@@ -80,7 +132,16 @@ class Message {
         replyTo: replyTo,
         createdAt: createdAt,
         status: status ?? this.status,
+        media: media ?? this.media,
+        localPath: localPath ?? this.localPath,
       );
+
+  /// 会话列表里显示的简短描述
+  String get preview {
+    if (type == 'image') return '[图片]';
+    if (type == 'video') return '[视频]';
+    return text;
+  }
 }
 
 class Chat {

@@ -22,6 +22,3 @@ client/android/key.properties
 
 # 本地 SDK 路径
 client/android/local.properties
-
-# 工具临时目录
-.tmp-tool-results/

@@ -10,8 +10,9 @@ import (
 )
 
 type Server struct {
-	store *Store
-	hub   *Hub
+	store     *Store
+	hub       *Hub
+	uploadDir string
 }
 
 func ok(w http.ResponseWriter, data interface{}) {
@@ -226,6 +227,7 @@ func (s *Server) handleSendMessage(w http.ResponseWriter, r *http.Request) {
 		Type        string `json:"type"`
 		Text        string `json:"text"`
 		ReplyTo     int64  `json:"reply_to"`
+		Media       *Media `json:"media"`
 	}
 	if err := decode(r, &req); err != nil {
 		fail(w, 400, "请求格式错误")
@@ -243,10 +245,27 @@ func (s *Server) handleSendMessage(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, "消息过长")
 		return
 	}
+	// 图片和视频必须带附件地址，且只接受本站上传路径
+	if req.Type == "image" || req.Type == "video" {
+		if req.Media == nil || req.Media.URL == "" {
+			fail(w, 400, "缺少附件")
+			return
+		}
+		if !strings.HasPrefix(req.Media.URL, "/files/") || strings.Contains(req.Media.URL, "..") {
+			fail(w, 400, "附件地址不合法")
+			return
+		}
+		if req.Media.Size > maxVideoBytes {
+			fail(w, 413, "附件过大")
+			return
+		}
+	} else {
+		req.Media = nil
+	}
 	if req.ReplyTo != 0 && !s.store.MessageExists(req.ReplyTo) {
 		req.ReplyTo = 0
 	}
-	msg, err := s.deliverMessage(chatID, me, req.ClientMsgID, req.Type, req.Text, req.ReplyTo)
+	msg, err := s.deliverMessage(chatID, me, req.ClientMsgID, req.Type, req.Text, req.ReplyTo, req.Media)
 	if err != nil {
 		fail(w, 500, "发送失败")
 		return
@@ -255,11 +274,11 @@ func (s *Server) handleSendMessage(w http.ResponseWriter, r *http.Request) {
 }
 
 // 统一发送：落库 + 推送给会话内所有在线成员（含自己的其它设备，实现多端同步）
-func (s *Server) deliverMessage(chatID, senderID int64, clientMsgID, typ, text string, replyTo int64) (*Message, error) {
+func (s *Server) deliverMessage(chatID, senderID int64, clientMsgID, typ, text string, replyTo int64, media *Media) (*Message, error) {
 	if clientMsgID == "" {
 		clientMsgID = strconv.FormatInt(nowMS(), 10) + "-" + strconv.FormatInt(senderID, 10)
 	}
-	msg, err := s.store.InsertMessage(chatID, senderID, clientMsgID, typ, text, replyTo)
+	msg, err := s.store.InsertMessage(chatID, senderID, clientMsgID, typ, text, replyTo, media)
 	if err != nil {
 		return nil, err
 	}
@@ -275,7 +294,7 @@ func (h *Hub) sendMessageViaWS(c *wsClient, chatID int64, text string) {
 	if chatID == 0 || !h.store.IsMember(chatID, c.userID) {
 		return
 	}
-	msg, err := h.store.InsertMessage(chatID, c.userID, "", "text", text, 0)
+	msg, err := h.store.InsertMessage(chatID, c.userID, "", "text", text, 0, nil)
 	if err != nil {
 		return
 	}

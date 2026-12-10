@@ -105,6 +105,19 @@ CREATE TABLE IF NOT EXISTS cleanup_log (
 	if err := s.ensureColumn("users", "is_admin", "INTEGER NOT NULL DEFAULT 0"); err != nil {
 		return err
 	}
+	// 图片/视频消息的附件字段
+	for _, c := range []struct{ name, def string }{
+		{"media_url", "TEXT NOT NULL DEFAULT ''"},
+		{"media_width", "INTEGER NOT NULL DEFAULT 0"},
+		{"media_height", "INTEGER NOT NULL DEFAULT 0"},
+		{"media_size", "INTEGER NOT NULL DEFAULT 0"},
+		{"media_duration", "INTEGER NOT NULL DEFAULT 0"},
+		{"media_original", "INTEGER NOT NULL DEFAULT 0"},
+	} {
+		if err := s.ensureColumn("messages", c.name, c.def); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 
@@ -320,12 +333,8 @@ func (s *Store) ListChats(userID int64) ([]*Chat, error) {
 			}
 		}
 		// 最后一条消息
-		var m Message
-		err := s.db.QueryRow(`SELECT id,chat_id,sender_id,client_msg_id,type,text,reply_to,created_at
-			FROM messages WHERE chat_id=? ORDER BY id DESC LIMIT 1`, r.id).
-			Scan(&m.ID, &m.ChatID, &m.SenderID, &m.ClientMsgID, &m.Type, &m.Text, &m.ReplyTo, &m.CreatedAt)
-		if err == nil {
-			ch.LastMessage = &m
+		if lm, err := s.lastMessageOf(r.id); err == nil {
+			ch.LastMessage = lm
 		}
 		// 未读数
 		_ = s.db.QueryRow(`SELECT COUNT(1) FROM messages WHERE chat_id=? AND id>? AND sender_id<>?`,
@@ -356,12 +365,8 @@ func (s *Store) GetChat(userID, chatID int64) (*Chat, error) {
 			}
 		}
 	}
-	var m Message
-	err = s.db.QueryRow(`SELECT id,chat_id,sender_id,client_msg_id,type,text,reply_to,created_at
-		FROM messages WHERE chat_id=? ORDER BY id DESC LIMIT 1`, chatID).
-		Scan(&m.ID, &m.ChatID, &m.SenderID, &m.ClientMsgID, &m.Type, &m.Text, &m.ReplyTo, &m.CreatedAt)
-	if err == nil {
-		ch.LastMessage = &m
+	if lm, e := s.lastMessageOf(chatID); e == nil {
+		ch.LastMessage = lm
 	}
 	_ = s.db.QueryRow(`SELECT COUNT(1) FROM messages WHERE chat_id=? AND id>? AND sender_id<>?`,
 		chatID, lastRead, userID).Scan(&ch.UnreadCount)
@@ -370,30 +375,75 @@ func (s *Store) GetChat(userID, chatID int64) (*Chat, error) {
 
 // ---------- 消息 ----------
 
-func (s *Store) InsertMessage(chatID, senderID int64, clientMsgID, typ, text string, replyTo int64) (*Message, error) {
+// 消息查询统一用这套列，顺序必须和 scanMessage 对应
+const msgCols = `id,chat_id,sender_id,client_msg_id,type,text,reply_to,created_at,
+	COALESCE(media_url,''),COALESCE(media_width,0),COALESCE(media_height,0),
+	COALESCE(media_size,0),COALESCE(media_duration,0),COALESCE(media_original,0)`
+
+type rowScanner interface {
+	Scan(dest ...interface{}) error
+}
+
+func scanMessage(sc rowScanner) (*Message, error) {
+	var m Message
+	var url string
+	var w, h, dur, orig int
+	var size int64
+	if err := sc.Scan(&m.ID, &m.ChatID, &m.SenderID, &m.ClientMsgID, &m.Type, &m.Text,
+		&m.ReplyTo, &m.CreatedAt, &url, &w, &h, &size, &dur, &orig); err != nil {
+		return nil, err
+	}
+	if url != "" {
+		m.Media = &Media{URL: url, Width: w, Height: h, Size: size, Duration: dur, Original: orig == 1}
+	}
+	return &m, nil
+}
+
+// 会话列表只需要最后一条，单独抽出来
+func (s *Store) lastMessageOf(chatID int64) (*Message, error) {
+	row := s.db.QueryRow(`SELECT `+msgCols+` FROM messages WHERE chat_id=? ORDER BY id DESC LIMIT 1`, chatID)
+	return scanMessage(row)
+}
+
+func (s *Store) InsertMessage(chatID, senderID int64, clientMsgID, typ, text string, replyTo int64, media *Media) (*Message, error) {
 	ts := nowMS()
-	res, err := s.db.Exec(`INSERT INTO messages(chat_id,sender_id,client_msg_id,type,text,reply_to,created_at)
-		VALUES(?,?,?,?,?,?,?)`, chatID, senderID, clientMsgID, typ, text, replyTo, ts)
+	var murl string
+	var mw, mh, mdur, morig int
+	var msize int64
+	if media != nil {
+		murl, mw, mh, msize, mdur = media.URL, media.Width, media.Height, media.Size, media.Duration
+		if media.Original {
+			morig = 1
+		}
+	}
+
+	res, err := s.db.Exec(`INSERT INTO messages(chat_id,sender_id,client_msg_id,type,text,reply_to,created_at,
+		media_url,media_width,media_height,media_size,media_duration,media_original)
+		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		chatID, senderID, clientMsgID, typ, text, replyTo, ts,
+		murl, mw, mh, msize, mdur, morig)
 	if err != nil {
 		// 幂等：重复的 client_msg_id 直接返回已有那条
-		var m Message
-		e2 := s.db.QueryRow(`SELECT id,chat_id,sender_id,client_msg_id,type,text,reply_to,created_at
-			FROM messages WHERE sender_id=? AND client_msg_id=?`, senderID, clientMsgID).
-			Scan(&m.ID, &m.ChatID, &m.SenderID, &m.ClientMsgID, &m.Type, &m.Text, &m.ReplyTo, &m.CreatedAt)
-		if e2 == nil {
-			return &m, nil
+		row := s.db.QueryRow(`SELECT `+msgCols+` FROM messages WHERE sender_id=? AND client_msg_id=?`,
+			senderID, clientMsgID)
+		if m, e2 := scanMessage(row); e2 == nil {
+			return m, nil
 		}
 		return nil, err
 	}
 	id, _ := res.LastInsertId()
 	_, _ = s.db.Exec(`UPDATE chats SET updated_at=? WHERE id=?`, ts, chatID)
-	return &Message{ID: id, ChatID: chatID, SenderID: senderID, ClientMsgID: clientMsgID,
-		Type: typ, Text: text, ReplyTo: replyTo, CreatedAt: ts}, nil
+
+	m := &Message{ID: id, ChatID: chatID, SenderID: senderID, ClientMsgID: clientMsgID,
+		Type: typ, Text: text, ReplyTo: replyTo, CreatedAt: ts}
+	if media != nil {
+		m.Media = &Media{URL: murl, Width: mw, Height: mh, Size: msize, Duration: mdur, Original: morig == 1}
+	}
+	return m, nil
 }
 
 func (s *Store) ListMessages(chatID, beforeID int64, limit int) ([]*Message, error) {
-	q := `SELECT id,chat_id,sender_id,client_msg_id,type,text,reply_to,created_at
-		FROM messages WHERE chat_id=?`
+	q := `SELECT ` + msgCols + ` FROM messages WHERE chat_id=?`
 	args := []interface{}{chatID}
 	if beforeID > 0 {
 		q += ` AND id<?`
@@ -409,11 +459,11 @@ func (s *Store) ListMessages(chatID, beforeID int64, limit int) ([]*Message, err
 	defer rows.Close()
 	var out []*Message
 	for rows.Next() {
-		var m Message
-		if err := rows.Scan(&m.ID, &m.ChatID, &m.SenderID, &m.ClientMsgID, &m.Type, &m.Text, &m.ReplyTo, &m.CreatedAt); err != nil {
+		m, err := scanMessage(rows)
+		if err != nil {
 			return nil, err
 		}
-		out = append(out, &m)
+		out = append(out, m)
 	}
 	// 返回时按时间正序
 	for i, j := 0, len(out)-1; i < j; i, j = i+1, j-1 {

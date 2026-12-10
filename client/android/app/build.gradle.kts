@@ -53,6 +53,12 @@ android {
             }
         }
     }
+
+    // 第三方插件自带的 lint 检查在部分 JDK 上会直接崩溃，与代码无关，打包时跳过
+    lint {
+        checkReleaseBuilds = false
+        abortOnError = false
+    }
 }
 
 kotlin {
