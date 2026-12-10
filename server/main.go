@@ -55,6 +55,7 @@ func main() {
 	// ---------- 管理面板 ----------
 	mux.HandleFunc("GET /admin", srv.handleAdminPage)
 	mux.HandleFunc("GET /admin/{$}", srv.handleAdminPage)
+	mux.HandleFunc("GET /admin/api/status", srv.handleAdminStatus)
 	mux.HandleFunc("POST /admin/api/login", srv.handleAdminLogin)
 	mux.HandleFunc("GET /admin/api/overview", srv.adminAuth(srv.handleAdminOverview))
 	mux.HandleFunc("GET /admin/api/users", srv.adminAuth(srv.handleAdminUsers))
@@ -62,6 +63,7 @@ func main() {
 	mux.HandleFunc("POST /admin/api/user/status", srv.adminAuth(srv.handleAdminSetStatus))
 	mux.HandleFunc("POST /admin/api/user/password", srv.adminAuth(srv.handleAdminResetPassword))
 	mux.HandleFunc("POST /admin/api/user/delete", srv.adminAuth(srv.handleAdminDeleteUser))
+	mux.HandleFunc("POST /admin/api/user/admin", srv.adminAuth(srv.handleAdminSetAdmin))
 	mux.HandleFunc("GET /admin/api/cleanup/config", srv.adminAuth(srv.handleAdminGetCleanup))
 	mux.HandleFunc("POST /admin/api/cleanup/config", srv.adminAuth(srv.handleAdminSetCleanup))
 	mux.HandleFunc("POST /admin/api/cleanup/run", srv.adminAuth(srv.handleAdminRunCleanup))

@@ -95,10 +95,16 @@
 <div id="loginView" class="login">
   <div class="login-box">
     <div class="brand"><div class="dot"></div><h1>萤讯</h1></div>
-    <div class="sub">服务端管理面板</div>
+    <div class="sub">服务端管理面板 · 用你在 App 里注册的账号登录</div>
+    <div id="setupHint" class="hidden" style="background:rgba(198,240,77,.08);border:1px solid rgba(198,240,77,.25);
+      border-radius:10px;padding:12px 14px;font-size:12.5px;line-height:1.8;color:var(--dim);margin-bottom:18px">
+      <b style="color:var(--accent)">还没有管理员</b><br>
+      打开萤讯 App 注册第一个账号，它会自动成为管理员。<br>
+      注册完用那个账号密码登录这里即可。
+    </div>
     <div class="field">
-      <label>管理员账号</label>
-      <input id="lgUser" autocomplete="username" placeholder="admin">
+      <label>账号</label>
+      <input id="lgUser" autocomplete="username" placeholder="你的用户名">
     </div>
     <div class="field">
       <label>密码</label>
@@ -387,6 +393,7 @@ async function loadUsers(page){
       const banBtn = u.is_admin ? '' :
         `<button onclick="setStatus(${u.id},'${u.status==='banned'?'active':'banned'}')">${u.status==='banned'?'解封':'封禁'}</button>`;
       const delBtn = u.is_admin ? '' : `<button class="btn-danger" onclick="delUser(${u.id},'${esc(u.username)}')">删除</button>`;
+      const adminBtn = `<button onclick="setAdmin(${u.id},${!u.is_admin},'${esc(u.username)}')">${u.is_admin?'取消管理员':'设为管理员'}</button>`;
       return `<tr>
         <td>${u.id}</td>
         <td>${esc(u.username)}${adminTag}</td>
@@ -398,6 +405,7 @@ async function loadUsers(page){
           ${banBtn}
           <button onclick="resetPwd(${u.id},'${esc(u.username)}')">重置密码</button>
           ${delBtn}
+          ${adminBtn}
         </div></td>
       </tr>`;
     }).join('');
@@ -425,6 +433,16 @@ async function resetPwd(id, name){
   try{
     await api('/user/password', {method:'POST', body:{id, password:p}});
     toast('密码已重置，对方需要用新密码登录','ok');
+  }catch(e){ toast(e.message,'err'); }
+}
+
+async function setAdmin(id, admin, name){
+  if(admin && !confirm(`把「${name}」设为管理员？他会拥有这套面板的全部权限。`)) return;
+  if(!admin && !confirm(`取消「${name}」的管理员身份？`)) return;
+  try{
+    await api('/user/admin', {method:'POST', body:{id, admin}});
+    toast(admin?'已设为管理员':'已取消管理员','ok');
+    loadUsers(curPage);
   }catch(e){ toast(e.message,'err'); }
 }
 
@@ -546,6 +564,15 @@ async function loadMsgs(chatID, peer){
 
 /* 启动时判断是否已登录 */
 (async function(){
+  // 先看系统里有没有管理员，没有就提示去 App 注册
+  try{
+    const r = await fetch('/admin/api/status');
+    const j = await r.json();
+    if(j.ok && !j.data.has_admin){
+      document.getElementById('setupHint').classList.remove('hidden');
+    }
+  }catch(e){}
+
   try{
     const r = await fetch('/admin/api/overview');
     if(r.status === 200){

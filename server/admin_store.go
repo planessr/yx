@@ -447,3 +447,39 @@ func (s *Store) ChatMemberNames(chatID int64) []string {
 }
 
 var _ = sql.ErrNoRows
+// ==================== 首个账号自动成为管理员 ====================
+
+// 当前管理员数量
+func (s *Store) CountAdmins() int {
+	var n int
+	_ = s.db.QueryRow(`SELECT COUNT(1) FROM users WHERE is_admin=1`).Scan(&n)
+	return n
+}
+
+// 如果系统里还没有任何管理员，就把这个账号提为管理员
+// 用单条 SQL 判断并更新，多人同时注册也只会有一个成功
+func (s *Store) PromoteIfNoAdmin(userID int64) bool {
+	res, err := s.db.Exec(`UPDATE users SET is_admin=1
+		WHERE id=? AND NOT EXISTS (SELECT 1 FROM users WHERE is_admin=1)`, userID)
+	if err != nil {
+		return false
+	}
+	n, _ := res.RowsAffected()
+	return n > 0
+}
+
+func (s *Store) SetUserAdmin(userID int64, admin bool) error {
+	v := 0
+	if admin {
+		v = 1
+	}
+	_, err := s.db.Exec(`UPDATE users SET is_admin=? WHERE id=?`, v, userID)
+	return err
+}
+
+// 用户总数，判断是不是第一个人
+func (s *Store) CountUsers() int {
+	var n int
+	_ = s.db.QueryRow(`SELECT COUNT(1) FROM users`).Scan(&n)
+	return n
+}

@@ -135,11 +135,6 @@ write_env() {
     # 保留已有的密钥，只改端口
     if grep -q '^JWT_SECRET=' "$ENV_FILE"; then
       sed -i "s|^ADDR=.*|ADDR=:$port|" "$ENV_FILE"
-      # 老版本配置没有管理员密码，补一份
-      if ! grep -q '^ADMIN_PASSWORD=' "$ENV_FILE"; then
-        echo "ADMIN_PASSWORD=$(gen_password)" >> "$ENV_FILE"
-        ok "已补充管理员密码"
-      fi
       ok "已更新端口为 $port（登录状态保持不变）"
       return
     fi
@@ -149,8 +144,6 @@ write_env() {
 ADDR=:$port
 DB_PATH=$DATA_DIR/yingxun.db
 JWT_SECRET=$secret
-ADMIN_USER=admin
-ADMIN_PASSWORD=$(gen_password)
 EOF
   chmod 640 "$ENV_FILE"
   ok "已生成配置文件 $ENV_FILE"
@@ -216,9 +209,6 @@ show_access() {
   else
     echo "  ${C_G}http://<服务器公网IP>:$port${C_N}"
   fi
-  local admin_pw=""
-  [ -f "$ENV_FILE" ] && admin_pw=$(grep '^ADMIN_PASSWORD=' "$ENV_FILE" | cut -d= -f2-)
-
   echo
   echo "  管理面板（浏览器打开）："
   if [ -n "$ip" ]; then
@@ -226,9 +216,7 @@ show_access() {
   else
     echo "  ${C_G}http://<服务器公网IP>:$port/admin${C_N}"
   fi
-  if [ -n "$admin_pw" ]; then
-    echo "  管理员账号：${C_Y}admin${C_N}　密码：${C_Y}$admin_pw${C_N}"
-  fi
+  echo "  ${C_Y}管理员就是你注册的第一个账号${C_N}，用它的用户名和密码登录面板"
   echo "  ${C_D}配置目录 $CONF_DIR${C_N}"
   echo "  ${C_D}数据目录 $DATA_DIR（删了聊天记录就没了）${C_N}"
   line

@@ -31,60 +31,17 @@ type failRecord struct {
 
 // ==================== 管理员初始化 ====================
 
-// 首次启动时创建管理员账号，密码优先级：环境变量 > 已有密码文件 > 随机生成
+// 不再自动创建账号：第一个在客户端注册的用户自动成为管理员
 func ensureAdmin(st *Store) {
-	if st.HasAnyAdmin() {
+	if st.CountAdmins() > 0 {
 		return
 	}
-
-	username := env("ADMIN_USER", "admin")
-	password := os.Getenv("ADMIN_PASSWORD")
-	origin := "环境变量 ADMIN_PASSWORD"
-
-	if password == "" {
-		// 安装目录下如果已经留过密码文件，直接沿用，避免重装后密码变来变去
-		if b, err := os.ReadFile("data/.admin_password"); err == nil && len(strings.TrimSpace(string(b))) >= 8 {
-			password = strings.TrimSpace(string(b))
-			origin = "已有密码文件"
-		}
-	}
-	if password == "" {
-		password = randomPassword(14)
-		origin = "自动生成"
-	}
-
-	hash, err := hashPassword(password)
-	if err != nil {
-		log.Printf("[管理员] 密码加密失败: %v", err)
-		return
-	}
-	if _, err := st.CreateAdminUser(username, hash, "管理员"); err != nil {
-		log.Printf("[管理员] 创建失败: %v", err)
-		return
-	}
-
-	_ = os.MkdirAll("data", 0o755)
-	_ = os.WriteFile("data/.admin_password", []byte(password+"\n"), 0o600)
-
 	log.Println("========================================")
-	log.Printf("已创建管理员账号（%s）", origin)
-	log.Printf("  用户名：%s", username)
-	log.Printf("  密码：%s", password)
-	log.Printf("  管理面板：http://<服务器地址>/admin")
-	log.Printf("  密码也写在 data/.admin_password 里")
+	log.Println("管理面板已就绪，但还没有管理员")
+	log.Println("  请打开萤讯 App 注册第一个账号")
+	log.Println("  该账号会自动成为管理员，用它登录 /admin")
+	log.Printf("  当前已有账号数：%d", st.CountUsers())
 	log.Println("========================================")
-}
-
-func randomPassword(n int) string {
-	const charset = "abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789"
-	buf := make([]byte, n)
-	if _, err := rand.Read(buf); err != nil {
-		return "yingxun" + strconv.FormatInt(time.Now().Unix(), 10)
-	}
-	for i := range buf {
-		buf[i] = charset[int(buf[i])%len(charset)]
-	}
-	return string(buf)
 }
 
 func newToken() string {
@@ -582,4 +539,40 @@ func min(a, b int) int {
 		return a
 	}
 	return b
+}
+// ==================== 管理员身份管理 ====================
+
+// 公开状态：登录页用来判断到底有没有管理员
+func (s *Server) handleAdminStatus(w http.ResponseWriter, r *http.Request) {
+	ok(w, map[string]interface{}{
+		"has_admin": s.store.CountAdmins() > 0,
+		"users":     s.store.CountUsers(),
+	})
+}
+
+// 设置或取消某个用户的管理员身份
+func (s *Server) handleAdminSetAdmin(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		ID    int64 `json:"id"`
+		Admin bool  `json:"admin"`
+	}
+	if err := decode(r, &req); err != nil {
+		fail(w, 400, "请求格式错误")
+		return
+	}
+	u, err := s.store.GetUserByID(req.ID)
+	if err != nil {
+		fail(w, 404, "用户不存在")
+		return
+	}
+	// 不允许把最后一个管理员降级，否则就再也没人管得了
+	if !req.Admin && u.IsAdmin && s.store.CountAdmins() <= 1 {
+		fail(w, 400, "这是唯一的管理员，不能取消")
+		return
+	}
+	if err := s.store.SetUserAdmin(req.ID, req.Admin); err != nil {
+		fail(w, 500, "操作失败")
+		return
+	}
+	ok(w, map[string]interface{}{"id": req.ID, "is_admin": req.Admin})
 }

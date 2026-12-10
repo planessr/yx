@@ -70,6 +70,11 @@ func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 		fail(w, 500, "注册失败："+err.Error())
 		return
 	}
+	// 系统里的第一个账号直接成为管理员，省掉单独配账号的麻烦
+	if s.store.PromoteIfNoAdmin(u.ID) {
+		u.IsAdmin = true
+		log.Printf("[管理员] 首个注册账号 %s 已自动设为管理员", u.Username)
+	}
 	tok, _ := signToken(u.ID)
 	ok(w, map[string]interface{}{"token": tok, "user": u})
 }
