@@ -282,3 +282,48 @@ base64 -w0 yingxun-release.jks > keystore.txt
 把 `yingxun-release.jks` 放到 `client/android/app/`，把 `key.properties` 放到 `client/android/`，然后 `flutter build apk --release` 出来的就是正式签名的包。这两个文件都在 `.gitignore` 里，不会被提交。
 
 **签名文件丢了就再也无法覆盖安装升级**，务必备份，并且不要提交到任何仓库。
+
+---
+
+## 十二、服务端部署（一键脚本）
+
+服务器上执行：
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/planessr/yx/main/install.sh -o install.sh
+sudo bash install.sh
+```
+
+会出交互菜单，首次选「立即安装」，装好以后选「更新」即可升级。
+
+也可以不带菜单直接执行：
+
+```bash
+sudo bash install.sh install     # 安装或更新
+sudo bash install.sh status      # 查看状态
+sudo bash install.sh uninstall   # 卸载
+```
+
+脚本默认值：安装到 `/opt/yingxun`，配置在 `/etc/yingxun/yingxun.env`，数据在 `/opt/yingxun/data`，服务名 `yingxun`，默认端口 `8080`（安装时可改）。
+
+内置的保护：更新前备份旧程序，新版本起不来自动回滚；改端口后连不通自动还原；卸载时会单独询问是否删除聊天数据。
+
+国内下载慢可以先设置镜像前缀：
+
+```bash
+export GH_PROXY=https://ghfast.top/
+```
+
+服务端二进制由 `.github/workflows/server.yml` 交叉编译（amd64 / arm64），和安卓包一起发布在同一个 Release 里。
+
+## 十三、下载地址（固定不变）
+
+| 文件 | 用途 |
+|---|---|
+| `yingxun.apk` | 安卓安装包 |
+| `yingxun-server-linux-amd64` | 服务端（x86 服务器） |
+| `yingxun-server-linux-arm64` | 服务端（ARM 服务器、树莓派等） |
+
+统一前缀：`https://github.com/planessr/yx/releases/latest/download/`
+
+每次构建都覆盖同一个「latest」版本，所以上面这些地址永远有效，不用管版本号。
