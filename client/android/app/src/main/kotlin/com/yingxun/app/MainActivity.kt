@@ -1,4 +1,4 @@
-package com.yunxin.yunxin_client
+package com.yingxun.app
 
 import android.Manifest
 import android.content.ComponentName
@@ -19,8 +19,8 @@ import io.flutter.plugin.common.MethodChannel
 class MainActivity : FlutterActivity() {
 
     companion object {
-        private const val CHANNEL_METHOD = "com.yunxin.im/service"
-        private const val CHANNEL_EVENT = "com.yunxin.im/events"
+        private const val CHANNEL_METHOD = "com.yingxun.im/service"
+        private const val CHANNEL_EVENT = "com.yingxun.im/events"
         private const val REQ_NOTIFICATION = 2001
     }
 

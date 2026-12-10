@@ -2,14 +2,14 @@ name: 安卓打包
 
 on:
   push:
+    branches:
+      - main
     tags:
       - 'v*'
+    paths:
+      - 'client/**'
+      - '.github/workflows/android.yml'
   workflow_dispatch:
-    inputs:
-      create_release:
-        description: '打包完成后创建 Release 并上传安装包'
-        type: boolean
-        default: true
 
 # 只需要写仓库内容（创建 Release、上传资产），其余权限一律不给
 permissions:
@@ -77,27 +77,32 @@ jobs:
           mkdir -p out
           cp client/build/app/outputs/flutter-apk/app-release.apk \
              "out/yingxun-${{ steps.ver.outputs.version }}-${{ steps.ver.outputs.sha7 }}.apk"
+          cp client/build/app/outputs/flutter-apk/app-release.apk out/yingxun.apk
           ls -lh out/
 
       - name: 上传构建产物
         uses: actions/upload-artifact@v4
         with:
-          name: yingxun-${{ steps.ver.outputs.version }}
+          name: 萤讯-${{ steps.ver.outputs.version }}-${{ steps.ver.outputs.sha7 }}
           path: out/*.apk
           retention-days: 30
 
-      - name: 创建 Release
-        if: startsWith(github.ref, 'refs/tags/v') || inputs.create_release
-        uses: softprops/action-gh-release@v2
-        with:
-          files: out/*.apk
-          tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || format('v{0}-build{1}', steps.ver.outputs.version, github.run_number) }}
-          name: 萤讯 ${{ steps.ver.outputs.version }}
-          body: |
-            自动构建的安卓安装包。
-
-            - 版本：${{ steps.ver.outputs.version }}
-            - 提交：${{ github.sha }}
-            - 构建：${{ github.run_number }}
-          draft: false
-          prerelease: false
+      # 所有构建统一发布到同一个 Release（标签 latest），安装包文件名固定为 yingxun.apk，
+      # 下载地址永远不变：https://github.com/<仓库>/releases/latest/download/yingxun.apk
+      - name: 发布到 Releases
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG=latest
+          NOTES=$(printf '最新安装包，每次构建自动更新。\n\n- 版本：%s\n- 提交：%s\n- 构建序号：%s' \
+            "${{ steps.ver.outputs.version }}" "${{ github.sha }}" "${{ github.run_number }}")
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" \
+              --title "萤讯 最新版 ${{ steps.ver.outputs.version }}" --notes "$NOTES"
+          else
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" \
+              --title "萤讯 最新版 ${{ steps.ver.outputs.version }}" \
+              --notes "$NOTES" --latest
+          fi
+          gh release upload "$TAG" out/yingxun.apk --repo "$GITHUB_REPOSITORY" --clobber
+          echo "已发布：https://github.com/$GITHUB_REPOSITORY/releases/latest/download/yingxun.apk"

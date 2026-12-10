@@ -1,4 +1,4 @@
-package com.yunxin.yunxin_client
+package com.yingxun.app
 
 import android.app.NotificationManager
 import android.app.Service

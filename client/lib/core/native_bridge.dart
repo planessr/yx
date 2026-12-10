@@ -7,8 +7,8 @@ import 'package:flutter/services.dart';
 
 /// 与 Android 原生层通信：启停前台服务、查询权限、接收原生推送的事件。
 class NativeBridge {
-  static const MethodChannel _channel = MethodChannel('com.yunxin.im/service');
-  static const EventChannel _eventChannel = EventChannel('com.yunxin.im/events');
+  static const MethodChannel _channel = MethodChannel('com.yingxun.im/service');
+  static const EventChannel _eventChannel = EventChannel('com.yingxun.im/events');
 
   /// 目前只有 Android 有原生常驻服务，其它平台走 Dart 侧长连接
   static bool get supported => !kIsWeb && Platform.isAndroid;

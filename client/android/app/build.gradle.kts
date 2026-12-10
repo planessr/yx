@@ -17,7 +17,7 @@ if (hasReleaseKey) {
 }
 
 android {
-    namespace = "com.yunxin.yunxin_client"
+    namespace = "com.yingxun.app"
     compileSdk = flutter.compileSdkVersion
 
     compileOptions {
@@ -26,7 +26,7 @@ android {
     }
 
     defaultConfig {
-        applicationId = "com.yunxin.yunxin_client"
+        applicationId = "com.yingxun.app"
         minSdk = flutter.minSdkVersion
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
