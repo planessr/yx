@@ -62,7 +62,8 @@ need_systemd() {
 
 gen_password() {
   # 只取字母数字，避免 systemd 环境文件转义问题
-  head -c 24 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c 14
+  local len="${1:-14}"
+  head -c 64 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c "$len"
 }
 
 detect_arch() {
@@ -298,6 +299,11 @@ do_install() {
     date '+%Y-%m-%d %H:%M:%S' > "$INSTALL_DIR/version"
     ok "服务已启动，健康检查通过"
     open_firewall "$port"
+
+    # 没配过中转服就顺手配上，跨城通话才能稳
+    if ! grep -q '^TURN_URL=' "$ENV_FILE" 2>/dev/null; then
+      setup_turn || warn "中转服没配成，跨城通话可能打不通，可在菜单里重试"
+    fi
     show_access "$port"
     [ "$fresh" = "0" ] && ok "更新完成，聊天数据未动"
   else
@@ -418,6 +424,124 @@ do_port() {
   fi
 }
 
+
+# ---------- 语音通话中转 ----------
+# 公网直连在部分网络下打不通，这里装一个中转服兜底。
+# 装好之后任何网络环境都能打通，语音码率很低，一台小机器能同时扛几十路。
+
+public_ip() {
+  local ip
+  for u in https://api.ipify.org https://ifconfig.me/ip https://ip.sb; do
+    ip=$(curl -s --max-time 6 "$u" 2>/dev/null | head -c 64 | tr -d '\r\n ')
+    if echo "$ip" | grep -qE '^[0-9]{1,3}(\.[0-9]{1,3}){3}$'; then
+      echo "$ip"; return 0
+    fi
+  done
+  echo ""
+}
+
+is_private_ip() {
+  case "$1" in
+    10.*|192.168.*|127.*|172.1[6-9].*|172.2[0-9].*|172.3[01].*) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+open_turn_firewall() {
+  if command -v ufw >/dev/null 2>&1 && ufw status 2>/dev/null | grep -q "Status: active"; then
+    ufw allow 3478/tcp >/dev/null 2>&1
+    ufw allow 3478/udp >/dev/null 2>&1
+    ufw allow 49152:65535/udp >/dev/null 2>&1
+    info "已在 ufw 放行中转端口"
+  elif command -v firewall-cmd >/dev/null 2>&1 && firewall-cmd --state >/dev/null 2>&1; then
+    firewall-cmd --permanent --add-port=3478/tcp >/dev/null 2>&1
+    firewall-cmd --permanent --add-port=3478/udp >/dev/null 2>&1
+    firewall-cmd --permanent --add-port=49152-65535/udp >/dev/null 2>&1
+    firewall-cmd --reload >/dev/null 2>&1
+    info "已在 firewalld 放行中转端口"
+  fi
+}
+
+setup_turn() {
+  need_root
+  echo
+  info "配置语音通话中转（跨城通话必需）"
+
+  local ip; ip=$(public_ip)
+  if [ -z "$ip" ]; then
+    warn "拿不到公网 IP，跳过自动配置"
+    warn "请确认这台机器有公网地址，然后重新执行本项"
+    return 1
+  fi
+  if is_private_ip "$ip"; then
+    warn "检测到的地址 $ip 是内网地址，这台机器对外不可直达"
+    warn "如果路由器上没做端口映射，中转服外部访问不到，跨城仍然打不通"
+    read -r -p "仍然继续配置？(y/N)：" go
+    [ "${go:-}" = "y" ] || return 1
+  fi
+  info "公网 IP：$ip"
+
+  if ! command -v turnserver >/dev/null 2>&1; then
+    info "安装 coturn…"
+    (apt-get update -qq && apt-get install -y -qq coturn) >/dev/null 2>&1
+    if ! command -v turnserver >/dev/null 2>&1; then
+      err "coturn 安装失败，检查一下 apt 源和网络"
+      return 1
+    fi
+  fi
+
+  local user="yingxun"
+  local pass; pass=$(gen_password 16)
+
+  cat > /etc/turnserver.conf <<EOF
+# 萤讯语音通话中转配置（由安装脚本生成）
+listening-port=3478
+fingerprint
+lt-cred-mech
+user=$user:$pass
+realm=yingxun
+external-ip=$ip
+min-port=49152
+max-port=65535
+no-cli
+no-multicast-peers
+no-tls
+no-dtls
+EOF
+
+  if [ -f /etc/default/coturn ]; then
+    sed -i 's/^#*TURNSERVER_ENABLED=.*/TURNSERVER_ENABLED=1/' /etc/default/coturn
+    grep -q '^TURNSERVER_ENABLED=1' /etc/default/coturn || echo 'TURNSERVER_ENABLED=1' >> /etc/default/coturn
+  fi
+
+  systemctl enable coturn >/dev/null 2>&1
+  systemctl restart coturn >/dev/null 2>&1
+  sleep 1
+  if ! systemctl is-active --quiet coturn; then
+    err "中转服没起来，用 journalctl -u coturn 看看原因"
+    return 1
+  fi
+
+  open_turn_firewall
+
+  # 写进服务端配置，客户端会自动拉取
+  sed -i '/^TURN_URL=/d; /^TURN_USER=/d; /^TURN_PASS=/d' "$ENV_FILE" 2>/dev/null
+  cat >> "$ENV_FILE" <<EOF
+TURN_URL=turn:$ip:3478?transport=udp,turn:$ip:3478?transport=tcp
+TURN_USER=$user
+TURN_PASS=$pass
+EOF
+
+  systemctl restart "$SERVICE" >/dev/null 2>&1
+  sleep 1
+
+  ok "中转服已就绪：turn:$ip:3478"
+  info "客户端不需要重新安装，下次通话自动生效"
+  echo
+  info "如果云厂商有安全组，还要在控制台放行："
+  echo "    TCP 3478、UDP 3478、UDP 49152-65535"
+}
+
 # ---------- 菜单 ----------
 menu() {
   while true; do
@@ -443,6 +567,7 @@ menu() {
       echo "  4) 查看运行状态"
       echo "  5) 实时日志"
       echo "  6) 修改端口"
+      echo "  7) 配置通话中转（跨城打不通时用）"
     else
       echo "  1) 立即安装"
       echo "  2) 查看安装说明"
@@ -458,6 +583,7 @@ menu() {
         4) do_status ;;
         5) do_logs ;;
         6) do_port ;;
+        7) setup_turn ;;
         0|q|Q) echo "再见"; exit 0 ;;
         *) warn "没有这个选项" ;;
       esac

@@ -47,23 +47,23 @@ class CallManager extends ChangeNotifier {
   bool get hasRemoteAudio => _remote != null;
   bool get inCall => state != CallState.idle;
 
+  /// 拿不到服务端配置时的兜底，只放国内能访问到的探测地址
+  static const List<Map<String, dynamic>> _fallbackIce = [
+    {
+      'urls': [
+        'stun:stun.miwifi.com:3478',
+        'stun:stun.chat.bilibili.com:3478',
+      ],
+    },
+  ];
+
   Future<List<Map<String, dynamic>>> _ice() async {
     if (_iceCache != null) return _iceCache!;
     try {
       final list = await fetchIceServers();
-      _iceCache = list.isEmpty
-          ? [
-              {
-                'urls': ['stun:stun.l.google.com:19302'],
-              }
-            ]
-          : list;
+      _iceCache = list.isEmpty ? _fallbackIce : list;
     } catch (_) {
-      _iceCache = [
-        {
-          'urls': ['stun:stun.l.google.com:19302'],
-        }
-      ];
+      _iceCache = _fallbackIce;
     }
     return _iceCache!;
   }
@@ -299,7 +299,7 @@ class CallManager extends ChangeNotifier {
       if (s == RTCPeerConnectionState.RTCPeerConnectionStateConnected) {
         _markConnected();
       } else if (s == RTCPeerConnectionState.RTCPeerConnectionStateFailed) {
-        _fail('连接中断');
+        _fail('网络不通，连不上对方');
       }
     };
 

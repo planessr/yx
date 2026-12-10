@@ -449,31 +449,45 @@ MEDIA_SCAN_SECONDS=30     # 多久扫描一次
 - 对方 App 被系统杀掉后重新打开，如果这通电话还在响，来电会补推过来，不会白响一场
 - 来电时点通知栏的「拒绝」，不用打开 App 就能回绝对方
 
-### 打不通怎么办
+### 跨城通话：中转服（安装时已自动配好）
 
-家用宽带、同一 WiFi 下基本都能直接通。跨运营商、或者一方在公司网络/4G 严格 NAT 后面时，可能连不上，表现是一直接不通、最后超时。
+两台手机不在同一个网里，能不能通取决于中间的网络愿不愿意让它们直接握手。国内不少宽带、公司的网络、手机流量都会挡掉这种直连，表现是一直卡在「正在接通」然后超时。
 
-这时候需要一台带公网 IP 的服务器做中转（TURN）。同一台服务器就能兼任：
+解决办法是让服务器当中转：声音还是端到端加密的，只是多绕一跳服务器。装好之后任何网络环境都能打通，不用你再操心。
 
-```bash
-sudo apt install -y coturn
-sudo sed -i 's/^#TURNSERVER_ENABLED=1/TURNSERVER_ENABLED=1/' /etc/default/coturn
-sudo sed -i 's/^#fingerprint/fingerprint/; s/^#lt-cred-mech/lt-cred-mech/' /etc/turnserver.conf
-echo 'user=yingxun:换成你的密码' | sudo tee -a /etc/turnserver.conf
-echo 'realm=yingxun' | sudo tee -a /etc/turnserver.conf
-echo 'listening-port=3478' | sudo tee -a /etc/turnserver.conf
-sudo systemctl restart coturn
+**安装脚本会自动做这件事**，不需要手动敲命令。它会：
+
+1. 装 coturn
+2. 探测这台机器的公网 IP，写进中转配置
+3. 随机生成一组专用账号密码
+4. 放行 3478（TCP/UDP）和 49152-65535（UDP）
+5. 把地址和密码写进 `/etc/yingxun/yingxun.env`，重启服务
+
+装完能看到一行 `中转服已就绪：turn:你的IP:3478`。
+
+**如果当时没配上**（比如没联网、没装 apt），在菜单里选第 7 项「配置通话中转」重跑一次即可。
+
+**云服务器还要注意**：阿里云、腾讯云这类控制台有独立的安全组，必须手动放行这三个：
+
+```
+TCP 3478
+UDP 3478
+UDP 49152-65535
 ```
 
-放行 3478 端口（TCP + UDP），然后在 `/etc/yingxun/yingxun.env` 里补三行：
+安全组不放行，服务器里配得再对，外面也连不进来。
 
-```bash
-TURN_URL=turn:你的服务器IP:3478
-TURN_USER=yingxun
-TURN_PASS=换成你的密码
-```
+### 中转会不会很占带宽
 
-重启服务生效。客户端会自己去 `/api/v1/ice` 拉这份配置，不用重新打包 App。
+不会。语音走 Opus 编码，一路通话大约 30～40 kbps，一小时也就 15MB 左右。1M 带宽的机器能同时扛二十几路，普通小机器完全够用。
+
+### 客户端要不要重装
+
+不用。连麦配置是每次发起通话时向服务器现拉的，服务器改完，手机上立刻生效。
+
+### 换了服务器地址或密码
+
+改 `/etc/yingxun/yingxun.env` 里的 `TURN_URL` / `TURN_USER` / `TURN_PASS`，重启服务即可。
 
 ### 当前不支持
 
