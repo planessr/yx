@@ -1,0 +1,111 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+
+/// 与 Android 原生层通信：启停前台服务、查询权限、接收原生推送的事件。
+class NativeBridge {
+  static const MethodChannel _channel = MethodChannel('com.yunxin.im/service');
+  static const EventChannel _eventChannel = EventChannel('com.yunxin.im/events');
+
+  /// 目前只有 Android 有原生常驻服务，其它平台走 Dart 侧长连接
+  static bool get supported => !kIsWeb && Platform.isAndroid;
+
+  static Stream<Map<String, dynamic>> get events => _eventChannel
+      .receiveBroadcastStream()
+      .map((e) => Map<String, dynamic>.from(e as Map));
+
+  static Future<bool> startService({
+    required String baseUrl,
+    required String token,
+    required int userId,
+  }) async {
+    if (!supported) return false;
+    try {
+      final ok = await _channel.invokeMethod<bool>('startService', {
+        'baseUrl': baseUrl,
+        'token': token,
+        'userId': userId,
+      });
+      return ok ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static Future<void> stopService() async {
+    if (!supported) return;
+    try {
+      await _channel.invokeMethod('stopService');
+    } catch (_) {}
+  }
+
+  static Future<bool> isRunning() async {
+    if (!supported) return false;
+    try {
+      return await _channel.invokeMethod<bool>('isRunning') ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static Future<bool> hasNotificationPermission() async {
+    if (!supported) return true;
+    try {
+      return await _channel.invokeMethod<bool>('hasNotificationPermission') ?? true;
+    } catch (_) {
+      return true;
+    }
+  }
+
+  static Future<bool> requestNotificationPermission() async {
+    if (!supported) return true;
+    try {
+      return await _channel.invokeMethod<bool>('requestNotificationPermission') ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static Future<bool> isIgnoringBatteryOptimizations() async {
+    if (!supported) return true;
+    try {
+      return await _channel.invokeMethod<bool>('isIgnoringBatteryOptimizations') ?? true;
+    } catch (_) {
+      return true;
+    }
+  }
+
+  static Future<void> requestIgnoreBatteryOptimizations() async {
+    if (!supported) return;
+    try {
+      await _channel.invokeMethod('requestIgnoreBatteryOptimizations');
+    } catch (_) {}
+  }
+
+  static Future<bool> openAutoStartSettings() async {
+    if (!supported) return false;
+    try {
+      return await _channel.invokeMethod<bool>('openAutoStartSettings') ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static Future<void> cancelNotification(int chatId) async {
+    if (!supported) return;
+    try {
+      await _channel.invokeMethod('cancelNotification', {'chatId': chatId});
+    } catch (_) {}
+  }
+
+  /// 通过原生长连接发送指令（已读回执、正在输入等）
+  static Future<void> sendCommand(Map<String, dynamic> command) async {
+    if (!supported) return;
+    try {
+      await _channel.invokeMethod('sendCommand', {'payload': jsonEncode(command)});
+    } catch (_) {}
+  }
+}

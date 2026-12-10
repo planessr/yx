@@ -1,0 +1,282 @@
+import 'package:flutter/material.dart';
+
+import '../core/app_state.dart';
+import '../core/native_bridge.dart';
+import '../core/theme.dart';
+import '../utils/time_text.dart';
+import '../widgets/user_avatar.dart';
+import 'chat_page.dart';
+import 'contacts_page.dart';
+import 'permission_page.dart';
+import 'settings_page.dart';
+
+class HomePage extends StatefulWidget {
+  final AppState app;
+  const HomePage({super.key, required this.app});
+
+  @override
+  State<HomePage> createState() => _HomePageState();
+}
+
+class _HomePageState extends State<HomePage> {
+  int _index = 0;
+  static bool _guideShown = false;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.app.loadChats();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _guidePermissions());
+  }
+
+  /// 安卓上第一次进来如果通知权限还没给，主动引导一次
+  Future<void> _guidePermissions() async {
+    if (!NativeBridge.supported || _guideShown) return;
+    final ok = await NativeBridge.hasNotificationPermission();
+    if (ok || !mounted) return;
+    _guideShown = true;
+    Navigator.of(context).push(
+      MaterialPageRoute(builder: (_) => PermissionPage(app: widget.app)),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final app = widget.app;
+    return AnimatedBuilder(
+      animation: app,
+      builder: (context, _) {
+        final pages = [
+          _ChatsTab(app: app),
+          ContactsPage(app: app),
+          SettingsPage(app: app),
+        ];
+        return Scaffold(
+          body: IndexedStack(index: _index, children: pages),
+          bottomNavigationBar: BottomNavigationBar(
+            currentIndex: _index,
+            onTap: (i) => setState(() => _index = i),
+            items: [
+              BottomNavigationBarItem(
+                icon: _badge(app.totalUnread, const Icon(Icons.chat_bubble_outline_rounded)),
+                activeIcon: _badge(app.totalUnread, const Icon(Icons.chat_bubble_rounded)),
+                label: '对话',
+              ),
+              const BottomNavigationBarItem(
+                icon: Icon(Icons.people_outline_rounded),
+                activeIcon: Icon(Icons.people_rounded),
+                label: '通讯录',
+              ),
+              const BottomNavigationBarItem(
+                icon: Icon(Icons.person_outline_rounded),
+                activeIcon: Icon(Icons.person_rounded),
+                label: '我',
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _badge(int count, Widget icon) {
+    if (count <= 0) return icon;
+    return Badge(
+      label: Text(count > 99 ? '99+' : '$count'),
+      backgroundColor: const Color(0xFFFF3B30),
+      child: icon,
+    );
+  }
+}
+
+class _ChatsTab extends StatelessWidget {
+  final AppState app;
+  const _ChatsTab({required this.app});
+
+  @override
+  Widget build(BuildContext context) {
+    final chats = List.of(app.chats)..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
+    return Scaffold(
+      appBar: AppBar(
+        title: Row(
+          children: [
+            const Text('萤讯'),
+            const SizedBox(width: 8),
+            Container(
+              width: 7,
+              height: 7,
+              decoration: BoxDecoration(
+                color: app.realtimeConnected ? const Color(0xFF4CAF50) : const Color(0xFFFFA726),
+                shape: BoxShape.circle,
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.search_rounded),
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute(builder: (_) => ContactsPage(app: app, focusSearch: true)),
+            ),
+          ),
+        ],
+      ),
+      body: RefreshIndicator(
+        color: kBrand,
+        onRefresh: () => app.loadChats(),
+        child: chats.isEmpty
+            ? ListView(
+                children: [
+                  const SizedBox(height: 120),
+                  Icon(Icons.forum_outlined, size: 64, color: Colors.black.withValues(alpha: 0.12)),
+                  const SizedBox(height: 14),
+                  const Center(
+                    child: Text(
+                      '还没有对话',
+                      style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: Color(0xFF6B7280)),
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  const Center(
+                    child: Text(
+                      '去通讯录搜索用户名，开始第一条消息',
+                      style: TextStyle(fontSize: 13, color: Color(0xFF9AA3AF)),
+                    ),
+                  ),
+                  const SizedBox(height: 18),
+                  Center(
+                    child: TextButton.icon(
+                      onPressed: () => Navigator.of(context).push(
+                        MaterialPageRoute(
+                          builder: (_) => ContactsPage(app: app, focusSearch: true),
+                        ),
+                      ),
+                      icon: const Icon(Icons.person_add_alt_1_rounded, size: 18),
+                      label: const Text('找人聊天'),
+                    ),
+                  ),
+                ],
+              )
+            : ListView.separated(
+                physics: const AlwaysScrollableScrollPhysics(),
+                itemCount: chats.length,
+                separatorBuilder: (_, __) => const Divider(indent: 78, endIndent: 0),
+                itemBuilder: (context, i) => _ChatTile(app: app, chat: chats[i]),
+              ),
+      ),
+    );
+  }
+}
+
+class _ChatTile extends StatelessWidget {
+  final AppState app;
+  final dynamic chat;
+  const _ChatTile({required this.app, required this.chat});
+
+  @override
+  Widget build(BuildContext context) {
+    final last = chat.lastMessage;
+    final unread = chat.unreadCount as int;
+    final hasUnread = unread > 0;
+    final typing = app.isPeerTyping(chat.id as int);
+
+    String preview = '暂无消息';
+    if (last != null) {
+      preview = (last.text as String).replaceAll('\n', ' ');
+      if (last.senderId == app.me?.id) preview = '你：$preview';
+    }
+    if (typing) preview = '正在输入…';
+
+    return InkWell(
+      onTap: () {
+        Navigator.of(context).push(
+          MaterialPageRoute(builder: (_) => ChatPage(app: app, chat: chat)),
+        );
+      },
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+        child: Row(
+          children: [
+            UserAvatar(
+              name: chat.title as String,
+              id: (chat.peer?.id as int?) ?? (chat.id as int),
+              size: 54,
+              online: (chat.peer?.online as bool?) ?? false,
+              showOnlineDot: true,
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          chat.title as String,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 16,
+                            fontWeight: hasUnread ? FontWeight.w700 : FontWeight.w500,
+                            color: const Color(0xFF14181F),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Text(
+                        chatListTime((chat.updatedAt as int?) ?? 0),
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: hasUnread ? kBrand : const Color(0xFF9AA3AF),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 4),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          preview,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 14,
+                            color: typing
+                                ? kBrand
+                                : (hasUnread ? const Color(0xFF4B5563) : const Color(0xFF8A939F)),
+                          ),
+                        ),
+                      ),
+                      if (hasUnread) ...[
+                        const SizedBox(width: 8),
+                        Container(
+                          constraints: const BoxConstraints(minWidth: 20, minHeight: 20),
+                          padding: const EdgeInsets.symmetric(horizontal: 6),
+                          decoration: BoxDecoration(
+                            color: kBrand,
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          alignment: Alignment.center,
+                          child: Text(
+                            unread > 99 ? '99+' : '$unread',
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 11,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

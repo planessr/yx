@@ -1,0 +1,27 @@
+# 服务端
+server/data/
+dist/
+
+# Flutter
+client/.dart_tool/
+client/build/
+client/.flutter-plugins
+client/.flutter-plugins-dependencies
+client/android/.gradle/
+client/android/local.properties
+client/ios/Pods/
+client/windows/flutter/ephemeral/
+*.iml
+
+# 系统
+.DS_Store
+# 签名文件，绝不入库
+client/android/key.properties
+**/*.jks
+**/*.keystore
+
+# 本地 SDK 路径
+client/android/local.properties
+
+# 工具临时目录
+.tmp-tool-results/

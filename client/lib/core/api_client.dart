@@ -1,0 +1,131 @@
+import 'dart:convert';
+
+import 'package:http/http.dart' as http;
+
+import '../models/models.dart';
+
+class ApiException implements Exception {
+  final String message;
+  ApiException(this.message);
+  @override
+  String toString() => message;
+}
+
+class ApiClient {
+  String baseUrl;
+  String? token;
+
+  ApiClient({this.baseUrl = 'http://127.0.0.1:8088', this.token});
+
+  Uri _uri(String path) => Uri.parse('$baseUrl$path');
+
+  Map<String, String> get _headers => {
+        'Content-Type': 'application/json; charset=utf-8',
+        if (token != null) 'Authorization': 'Bearer $token',
+      };
+
+  Future<dynamic> _request(String method, String path, {Object? body}) async {
+    late http.Response res;
+    try {
+      if (method == 'GET') {
+        res = await http
+            .get(_uri(path), headers: _headers)
+            .timeout(const Duration(seconds: 15));
+      } else {
+        res = await http
+            .post(_uri(path), headers: _headers, body: jsonEncode(body ?? {}))
+            .timeout(const Duration(seconds: 15));
+      }
+    } catch (e) {
+      throw ApiException('连不上服务器，请检查地址和网络（$e）');
+    }
+
+    Map<String, dynamic> json;
+    try {
+      json = jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>;
+    } catch (_) {
+      throw ApiException('服务器返回异常（HTTP ${res.statusCode}）');
+    }
+    if (json['ok'] != true) {
+      throw ApiException(json['error']?.toString() ?? '请求失败');
+    }
+    return json['data'];
+  }
+
+  Future<Map<String, dynamic>> register(String username, String password, String nickname) async {
+    final data = await _request('POST', '/api/v1/auth/register', body: {
+      'username': username,
+      'password': password,
+      'nickname': nickname,
+    });
+    return data as Map<String, dynamic>;
+  }
+
+  Future<Map<String, dynamic>> login(String username, String password) async {
+    final data = await _request('POST', '/api/v1/auth/login', body: {
+      'username': username,
+      'password': password,
+    });
+    return data as Map<String, dynamic>;
+  }
+
+  Future<User> me() async {
+    return User.fromJson(await _request('GET', '/api/v1/me') as Map<String, dynamic>);
+  }
+
+  Future<List<User>> searchUsers(String q) async {
+    final data = await _request('GET', '/api/v1/users?q=${Uri.encodeComponent(q)}');
+    return (data as List).map((e) => User.fromJson(e as Map<String, dynamic>)).toList();
+  }
+
+  Future<List<Chat>> listChats() async {
+    final data = await _request('GET', '/api/v1/chats');
+    return (data as List).map((e) => Chat.fromJson(e as Map<String, dynamic>)).toList();
+  }
+
+  Future<Chat> createDirect(int peerId) async {
+    final data = await _request('POST', '/api/v1/chats/direct', body: {'peer_id': peerId});
+    return Chat.fromJson(data as Map<String, dynamic>);
+  }
+
+  Future<MessagePage> messages(int chatId, {int beforeId = 0, int limit = 30}) async {
+    final q = beforeId > 0 ? '?before_id=$beforeId&limit=$limit' : '?limit=$limit';
+    final data = await _request('GET', '/api/v1/chats/$chatId/messages$q') as Map<String, dynamic>;
+    return MessagePage.fromJson(data);
+  }
+
+  Future<Message> sendMessage(int chatId, String text, {String? clientMsgId, int replyTo = 0}) async {
+    final data = await _request('POST', '/api/v1/chats/$chatId/messages', body: {
+      'client_msg_id': clientMsgId ?? '',
+      'type': 'text',
+      'text': text,
+      'reply_to': replyTo,
+    });
+    return Message.fromJson(data as Map<String, dynamic>);
+  }
+
+  Future<void> markRead(int chatId, int messageId) async {
+    await _request('POST', '/api/v1/chats/$chatId/read', body: {'message_id': messageId});
+  }
+
+  String get wsUrl {
+    final u = baseUrl.replaceFirst('http://', 'ws://').replaceFirst('https://', 'wss://');
+    return '$u/ws?token=${Uri.encodeComponent(token ?? '')}';
+  }
+}
+
+class MessagePage {
+  final List<Message> messages;
+  final bool hasMore;
+  final int peerLastRead;
+
+  MessagePage({required this.messages, required this.hasMore, required this.peerLastRead});
+
+  factory MessagePage.fromJson(Map<String, dynamic> j) => MessagePage(
+        messages: (j['messages'] as List? ?? [])
+            .map((e) => Message.fromJson(e as Map<String, dynamic>))
+            .toList(),
+        hasMore: j['has_more'] as bool? ?? false,
+        peerLastRead: (j['peer_last_read'] as num?)?.toInt() ?? 0,
+      );
+}

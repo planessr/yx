@@ -1,0 +1,320 @@
+package main
+
+import (
+	"encoding/json"
+	"log"
+	"net/http"
+	"regexp"
+	"strconv"
+	"strings"
+)
+
+type Server struct {
+	store *Store
+	hub   *Hub
+}
+
+func ok(w http.ResponseWriter, data interface{}) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	json.NewEncoder(w).Encode(map[string]interface{}{"ok": true, "data": data})
+}
+
+func fail(w http.ResponseWriter, status int, msg string) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(status)
+	json.NewEncoder(w).Encode(map[string]interface{}{"ok": false, "error": msg})
+}
+
+func decode(r *http.Request, v interface{}) error {
+	return json.NewDecoder(http.MaxBytesReader(nil, r.Body, 1<<20)).Decode(v)
+}
+
+var usernameRe = regexp.MustCompile(`^[a-zA-Z0-9_]{3,32}$`)
+
+// ---------- 鉴权 ----------
+
+func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Username string `json:"username"`
+		Password string `json:"password"`
+		Nickname string `json:"nickname"`
+	}
+	if err := decode(r, &req); err != nil {
+		fail(w, 400, "请求格式错误")
+		return
+	}
+	req.Username = strings.TrimSpace(req.Username)
+	req.Nickname = strings.TrimSpace(req.Nickname)
+	if !usernameRe.MatchString(req.Username) {
+		fail(w, 400, "用户名需为 3-32 位字母、数字或下划线")
+		return
+	}
+	if len([]rune(req.Password)) < 6 {
+		fail(w, 400, "密码至少 6 位")
+		return
+	}
+	if req.Nickname == "" {
+		req.Nickname = req.Username
+	}
+	if _, _, err := s.store.GetUserByUsername(req.Username); err == nil {
+		fail(w, 409, "该用户名已被注册")
+		return
+	}
+	hash, err := hashPassword(req.Password)
+	if err != nil {
+		fail(w, 500, "密码处理失败")
+		return
+	}
+	u, err := s.store.CreateUser(req.Username, hash, req.Nickname)
+	if err != nil {
+		fail(w, 500, "注册失败："+err.Error())
+		return
+	}
+	tok, _ := signToken(u.ID)
+	ok(w, map[string]interface{}{"token": tok, "user": u})
+}
+
+func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Username string `json:"username"`
+		Password string `json:"password"`
+	}
+	if err := decode(r, &req); err != nil {
+		fail(w, 400, "请求格式错误")
+		return
+	}
+	u, hash, err := s.store.GetUserByUsername(strings.TrimSpace(req.Username))
+	if err != nil || !checkPassword(hash, req.Password) {
+		fail(w, 401, "用户名或密码不正确")
+		return
+	}
+	tok, _ := signToken(u.ID)
+	u.Online = s.hub.Online(u.ID)
+	ok(w, map[string]interface{}{"token": tok, "user": u})
+}
+
+func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) {
+	u, err := s.store.GetUserByID(uid(r))
+	if err != nil {
+		fail(w, 404, "用户不存在")
+		return
+	}
+	u.Online = s.hub.Online(u.ID)
+	ok(w, u)
+}
+
+// ---------- 用户 ----------
+
+func (s *Server) handleSearchUsers(w http.ResponseWriter, r *http.Request) {
+	q := strings.TrimSpace(r.URL.Query().Get("q"))
+	limit := 20
+	list, err := s.store.SearchUsers(q, uid(r), limit)
+	if err != nil {
+		fail(w, 500, "搜索失败")
+		return
+	}
+	for _, u := range list {
+		u.Online = s.hub.Online(u.ID)
+	}
+	ok(w, list)
+}
+
+// ---------- 会话 ----------
+
+func (s *Server) handleListChats(w http.ResponseWriter, r *http.Request) {
+	list, err := s.store.ListChats(uid(r))
+	if err != nil {
+		fail(w, 500, "读取会话失败")
+		return
+	}
+	for _, c := range list {
+		if c.Peer != nil {
+			c.Peer.Online = s.hub.Online(c.Peer.ID)
+		}
+	}
+	ok(w, list)
+}
+
+func (s *Server) handleCreateDirect(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		PeerID int64 `json:"peer_id"`
+	}
+	if err := decode(r, &req); err != nil || req.PeerID == 0 {
+		fail(w, 400, "缺少 peer_id")
+		return
+	}
+	me := uid(r)
+	if req.PeerID == me {
+		fail(w, 400, "不能和自己建立会话")
+		return
+	}
+	if _, err := s.store.GetUserByID(req.PeerID); err != nil {
+		fail(w, 404, "对方用户不存在")
+		return
+	}
+	chatID, err := s.store.GetOrCreateDirectChat(me, req.PeerID)
+	if err != nil {
+		fail(w, 500, "创建会话失败")
+		return
+	}
+	chat, err := s.store.GetChat(me, chatID)
+	if err != nil {
+		fail(w, 500, "读取会话失败")
+		return
+	}
+	ok(w, chat)
+}
+
+func chatIDFromPath(r *http.Request) int64 {
+	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	return id
+}
+
+func (s *Server) handleListMessages(w http.ResponseWriter, r *http.Request) {
+	chatID := chatIDFromPath(r)
+	me := uid(r)
+	if chatID == 0 || !s.store.IsMember(chatID, me) {
+		fail(w, 403, "无权访问该会话")
+		return
+	}
+	beforeID, _ := strconv.ParseInt(r.URL.Query().Get("before_id"), 10, 64)
+	limit := 30
+	if v := r.URL.Query().Get("limit"); v != "" {
+		if n, err := strconv.Atoi(v); err == nil && n > 0 {
+			if n > 100 {
+				n = 100
+			}
+			limit = n
+		}
+	}
+	msgs, err := s.store.ListMessages(chatID, beforeID, limit+1)
+	if err != nil {
+		fail(w, 500, "读取消息失败")
+		return
+	}
+	hasMore := false
+	if len(msgs) > limit {
+		hasMore = true
+		msgs = msgs[len(msgs)-limit:]
+	}
+	ok(w, map[string]interface{}{
+		"messages":      msgs,
+		"has_more":      hasMore,
+		"my_last_read":  s.store.LastReadOf(chatID, me),
+		"peer_last_read": s.store.PeerLastRead(chatID, me),
+	})
+}
+
+func (s *Server) handleSendMessage(w http.ResponseWriter, r *http.Request) {
+	chatID := chatIDFromPath(r)
+	me := uid(r)
+	if chatID == 0 || !s.store.IsMember(chatID, me) {
+		fail(w, 403, "无权访问该会话")
+		return
+	}
+	var req struct {
+		ClientMsgID string `json:"client_msg_id"`
+		Type        string `json:"type"`
+		Text        string `json:"text"`
+		ReplyTo     int64  `json:"reply_to"`
+	}
+	if err := decode(r, &req); err != nil {
+		fail(w, 400, "请求格式错误")
+		return
+	}
+	req.Type = strings.TrimSpace(req.Type)
+	if req.Type == "" {
+		req.Type = "text"
+	}
+	if req.Type == "text" && strings.TrimSpace(req.Text) == "" {
+		fail(w, 400, "消息内容不能为空")
+		return
+	}
+	if len([]rune(req.Text)) > 5000 {
+		fail(w, 400, "消息过长")
+		return
+	}
+	if req.ReplyTo != 0 && !s.store.MessageExists(req.ReplyTo) {
+		req.ReplyTo = 0
+	}
+	msg, err := s.deliverMessage(chatID, me, req.ClientMsgID, req.Type, req.Text, req.ReplyTo)
+	if err != nil {
+		fail(w, 500, "发送失败")
+		return
+	}
+	ok(w, msg)
+}
+
+// 统一发送：落库 + 推送给会话内所有在线成员（含自己的其它设备，实现多端同步）
+func (s *Server) deliverMessage(chatID, senderID int64, clientMsgID, typ, text string, replyTo int64) (*Message, error) {
+	if clientMsgID == "" {
+		clientMsgID = strconv.FormatInt(nowMS(), 10) + "-" + strconv.FormatInt(senderID, 10)
+	}
+	msg, err := s.store.InsertMessage(chatID, senderID, clientMsgID, typ, text, replyTo)
+	if err != nil {
+		return nil, err
+	}
+	// 带上发送者昵称，客户端在后台收到推送时直接用于通知标题
+	if u, err := s.store.GetUserByID(senderID); err == nil {
+		msg.SenderNickname = u.Nickname
+	}
+	s.hub.BroadcastChat(chatID, Event{Type: "message.new", Data: msg}, 0)
+	return msg, nil
+}
+
+func (h *Hub) sendMessageViaWS(c *wsClient, chatID int64, text string) {
+	if chatID == 0 || !h.store.IsMember(chatID, c.userID) {
+		return
+	}
+	msg, err := h.store.InsertMessage(chatID, c.userID, "", "text", text, 0)
+	if err != nil {
+		return
+	}
+	h.BroadcastChat(chatID, Event{Type: "message.new", Data: msg}, 0)
+}
+
+func (s *Server) handleRead(w http.ResponseWriter, r *http.Request) {
+	chatID := chatIDFromPath(r)
+	me := uid(r)
+	if chatID == 0 || !s.store.IsMember(chatID, me) {
+		fail(w, 403, "无权访问该会话")
+		return
+	}
+	var req struct {
+		MessageID int64 `json:"message_id"`
+	}
+	if err := decode(r, &req); err != nil || req.MessageID == 0 {
+		fail(w, 400, "缺少 message_id")
+		return
+	}
+	_ = s.store.SetLastRead(chatID, me, req.MessageID)
+	s.hub.BroadcastChat(chatID, Event{Type: "read", Data: map[string]interface{}{
+		"chat_id":              chatID,
+		"user_id":              me,
+		"last_read_message_id": req.MessageID,
+	}}, me)
+	ok(w, map[string]bool{"done": true})
+}
+
+func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
+	token := tokenFromRequest(r)
+	userID, err := parseToken(token)
+	if err != nil {
+		fail(w, 401, "未登录")
+		return
+	}
+	s.hub.HandleWS(w, r, userID)
+}
+
+func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
+	ok(w, map[string]interface{}{"status": "up", "time": nowMS()})
+}
+
+func logging(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !strings.HasPrefix(r.URL.Path, "/ws") {
+			log.Printf("%s %s", r.Method, r.URL.Path)
+		}
+		next.ServeHTTP(w, r)
+	})
+}

@@ -1,0 +1,53 @@
+package main
+
+// 用户
+type User struct {
+	ID        int64  `json:"id"`
+	Username  string `json:"username"`
+	Nickname  string `json:"nickname"`
+	Avatar    string `json:"avatar"`
+	CreatedAt int64  `json:"created_at"`
+	LastSeen  int64  `json:"last_seen"`
+	Online    bool   `json:"online"`
+}
+
+// 消息
+type Message struct {
+	ID          int64  `json:"id"`
+	ChatID      int64  `json:"chat_id"`
+	SenderID    int64  `json:"sender_id"`
+	ClientMsgID string `json:"client_msg_id"`
+	Type        string `json:"type"` // text / image / file / system
+	Text        string `json:"text"`
+	ReplyTo     int64  `json:"reply_to"`
+	CreatedAt   int64  `json:"created_at"`
+	// 仅实时推送时填充，供客户端通知栏显示"谁发的"
+	SenderNickname string `json:"sender_nickname,omitempty"`
+}
+
+// 会话（列表项）
+type Chat struct {
+	ID          int64    `json:"id"`
+	Type        string   `json:"type"` // direct / group
+	Title       string   `json:"title"`
+	Peer        *User    `json:"peer,omitempty"`
+	LastMessage *Message `json:"last_message,omitempty"`
+	UnreadCount int      `json:"unread_count"`
+	UpdatedAt   int64    `json:"updated_at"`
+}
+
+// 推送事件统一外壳
+type Event struct {
+	Type string      `json:"type"`
+	Data interface{} `json:"data,omitempty"`
+}
+
+// 客户端上行事件
+type InboundEvent struct {
+	Type string `json:"type"`
+	Data struct {
+		ChatID    int64  `json:"chat_id"`
+		MessageID int64  `json:"message_id"`
+		Text      string `json:"text"`
+	} `json:"data"`
+}

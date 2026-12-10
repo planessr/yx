@@ -1,0 +1,241 @@
+package com.yunxin.yunxin_client
+
+import android.Manifest
+import android.content.ComponentName
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.os.PowerManager
+import android.provider.Settings
+import androidx.core.app.ActivityCompat
+import androidx.core.content.ContextCompat
+import io.flutter.embedding.android.FlutterActivity
+import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.EventChannel
+import io.flutter.plugin.common.MethodChannel
+
+class MainActivity : FlutterActivity() {
+
+    companion object {
+        private const val CHANNEL_METHOD = "com.yunxin.im/service"
+        private const val CHANNEL_EVENT = "com.yunxin.im/events"
+        private const val REQ_NOTIFICATION = 2001
+    }
+
+    private var eventSink: EventChannel.EventSink? = null
+    private var pendingPermissionResult: MethodChannel.Result? = null
+
+    private val busListener: (Map<String, Any?>) -> Unit = { event ->
+        runOnUiThread {
+            try {
+                eventSink?.success(event)
+            } catch (_: Throwable) {
+                // Flutter 侧可能已销毁
+            }
+        }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        handleNotificationIntent(intent)
+    }
+
+    override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
+        super.configureFlutterEngine(flutterEngine)
+
+        EventChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL_EVENT)
+            .setStreamHandler(object : EventChannel.StreamHandler {
+                override fun onListen(arguments: Any?, events: EventChannel.EventSink?) {
+                    eventSink = events
+                    ImBus.subscribe(busListener)
+                    // 冷启动时通知点击早于 Flutter 就绪，这里补发
+                    val pending = ImBus.consumePendingChatId()
+                    if (pending > 0) {
+                        events?.success(mapOf("type" to "open_chat", "chat_id" to pending))
+                    }
+                }
+
+                override fun onCancel(arguments: Any?) {
+                    ImBus.unsubscribe(busListener)
+                    eventSink = null
+                }
+            })
+
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL_METHOD)
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "startService" -> {
+                        val baseUrl = call.argument<String>("baseUrl") ?: ""
+                        val token = call.argument<String>("token") ?: ""
+                        val userId = (call.argument<Number>("userId") ?: 0).toLong()
+                        if (baseUrl.isBlank() || token.isBlank()) {
+                            result.error("bad_args", "缺少服务器地址或登录令牌", null)
+                        } else {
+                            ImForegroundService.start(this, baseUrl, token, userId)
+                            result.success(true)
+                        }
+                    }
+
+                    "stopService" -> {
+                        ImForegroundService.stop(this)
+                        result.success(true)
+                    }
+
+                    "isRunning" -> result.success(ImForegroundService.running)
+
+                    "hasNotificationPermission" -> result.success(hasNotificationPermission())
+
+                    "requestNotificationPermission" -> requestNotificationPermission(result)
+
+                    "isIgnoringBatteryOptimizations" -> result.success(isIgnoringBatteryOptimizations())
+
+                    "requestIgnoreBatteryOptimizations" -> {
+                        openBatteryOptimizationRequest()
+                        result.success(true)
+                    }
+
+                    "openAutoStartSettings" -> result.success(openAutoStartSettings())
+
+                    "cancelNotification" -> {
+                        val chatId = (call.argument<Number>("chatId") ?: 0).toLong()
+                        if (chatId > 0) ImNotifications.cancelMessage(this, chatId)
+                        result.success(true)
+                    }
+
+                    "sendCommand" -> {
+                        val payload = call.argument<String>("payload")
+                        if (payload != null) ImForegroundService.sendRaw(payload)
+                        result.success(true)
+                    }
+
+                    else -> result.notImplemented()
+                }
+            }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleNotificationIntent(intent)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        ImBus.appInForeground = true
+    }
+
+    override fun onPause() {
+        ImBus.appInForeground = false
+        super.onPause()
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == REQ_NOTIFICATION) {
+            val granted = grantResults.isNotEmpty() &&
+                grantResults[0] == PackageManager.PERMISSION_GRANTED
+            pendingPermissionResult?.success(granted)
+            pendingPermissionResult = null
+        }
+    }
+
+    // ---------------- 通知点击 ----------------
+
+    private fun handleNotificationIntent(intent: Intent?) {
+        val chatId = intent?.getLongExtra("chat_id", 0L) ?: 0L
+        if (chatId > 0) {
+            ImBus.emitOpenChat(chatId)
+            intent?.removeExtra("chat_id")
+            ImNotifications.cancelMessage(this, chatId)
+        }
+    }
+
+    // ---------------- 权限 ----------------
+
+    private fun hasNotificationPermission(): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return true
+        return ContextCompat.checkSelfPermission(
+            this, Manifest.permission.POST_NOTIFICATIONS
+        ) == PackageManager.PERMISSION_GRANTED
+    }
+
+    private fun requestNotificationPermission(result: MethodChannel.Result) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+            result.success(true)
+            return
+        }
+        if (hasNotificationPermission()) {
+            result.success(true)
+            return
+        }
+        pendingPermissionResult = result
+        ActivityCompat.requestPermissions(
+            this,
+            arrayOf(Manifest.permission.POST_NOTIFICATIONS),
+            REQ_NOTIFICATION
+        )
+    }
+
+    private fun isIgnoringBatteryOptimizations(): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return true
+        val pm = getSystemService(POWER_SERVICE) as PowerManager
+        return pm.isIgnoringBatteryOptimizations(packageName)
+    }
+
+    private fun openBatteryOptimizationRequest() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return
+        try {
+            val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS)
+            intent.data = Uri.parse("package:$packageName")
+            startActivity(intent)
+        } catch (_: Exception) {
+            try {
+                startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    /** 逐个尝试各家厂商的自启动管理页，找不到就退回应用详情页 */
+    private fun openAutoStartSettings(): Boolean {
+        val candidates = listOf(
+            "com.miui.securitycenter" to "com.miui.permcenter.autostart.AutoStartManagementActivity",
+            "com.huawei.systemmanager" to "com.huawei.systemmanager.startupmgr.ui.StartupNormalAppListActivity",
+            "com.huawei.systemmanager" to "com.huawei.systemmanager.optimize.process.ProtectActivity",
+            "com.coloros.safecenter" to "com.coloros.safecenter.permission.startup.StartupAppListActivity",
+            "com.oppo.safe" to "com.oppo.safe.permission.startup.StartupAppListActivity",
+            "com.vivo.permissionmanager" to "com.vivo.permissionmanager.activity.BgStartUpManagerActivity",
+            "com.iqoo.secure" to "com.iqoo.secure.ui.phoneoptimize.BgStartUpManager",
+            "com.oneplus.security" to "com.oneplus.security.chainlaunch.view.ChainLaunchAppListActivity",
+            "com.samsung.android.lool" to "com.samsung.android.sm.ui.battery.BatteryActivity",
+            "com.meizu.safe" to "com.meizu.safe.security.SHOW_APPSEC"
+        )
+        for ((pkg, cls) in candidates) {
+            try {
+                val intent = Intent()
+                intent.component = ComponentName(pkg, cls)
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                startActivity(intent)
+                return true
+            } catch (_: Exception) {
+                // 该机型没有这个页面，试下一个
+            }
+        }
+        return try {
+            val intent = Intent(
+                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                Uri.parse("package:$packageName")
+            )
+            startActivity(intent)
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+}

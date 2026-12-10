@@ -1,0 +1,354 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import '../models/models.dart';
+import 'api_client.dart';
+import 'native_bridge.dart';
+import 'transport.dart';
+
+class AppState extends ChangeNotifier {
+  static const _kServer = 'server_url';
+  static const _kToken = 'auth_token';
+
+  final ApiClient api = ApiClient();
+  RealtimeTransport? _rt;
+  SharedPreferences? _prefs;
+
+  bool booting = true;
+  bool get loggedIn => api.token != null && me != null;
+  bool connecting = false;
+
+  String serverUrl = 'http://127.0.0.1:8088';
+  User? me;
+
+  List<Chat> chats = [];
+  final Map<int, List<Message>> messages = {};
+  final Map<int, bool> hasMore = {};
+  final Map<int, int> peerLastRead = {};
+  final Map<int, DateTime> _typingAt = {};
+
+  int? currentChatId;
+  String? lastError;
+
+  /// 用户点了通知栏消息，需要跳转到某个会话（由界面层消费）
+  int? pendingOpenChatId;
+
+  bool get realtimeConnected => _rt?.connected ?? false;
+
+  /// 所有会话未读总数（底部导航角标）
+  int get totalUnread => chats.fold(0, (s, c) => s + c.unreadCount);
+
+  /// 正在输入的人（会话内）
+  bool isPeerTyping(int chatId) {
+    Chat? chat;
+    for (final c in chats) {
+      if (c.id == chatId) {
+        chat = c;
+        break;
+      }
+    }
+    final peerId = chat?.peer?.id;
+    if (peerId == null) return false;
+    final at = _typingAt[peerId];
+    if (at == null) return false;
+    return DateTime.now().difference(at).inSeconds < 4;
+  }
+
+  // ---------------- 启动 ----------------
+
+  Future<void> init() async {
+    _prefs = await SharedPreferences.getInstance();
+    serverUrl = _prefs?.getString(_kServer) ?? serverUrl;
+    api.baseUrl = serverUrl;
+    final token = _prefs?.getString(_kToken);
+    if (token != null && token.isNotEmpty) {
+      api.token = token;
+      try {
+        me = await api.me();
+        _startRealtime();
+        await loadChats();
+      } catch (_) {
+        // token 失效，回到登录页
+        api.token = null;
+        await _prefs?.remove(_kToken);
+      }
+    }
+    booting = false;
+    notifyListeners();
+  }
+
+  // ---------------- 账号 ----------------
+
+  Future<void> setServer(String url) async {
+    var u = url.trim();
+    if (u.isEmpty) u = 'http://127.0.0.1:8088';
+    if (!u.startsWith('http://') && !u.startsWith('https://')) {
+      u = 'http://$u';
+    }
+    if (u.endsWith('/')) u = u.substring(0, u.length - 1);
+    serverUrl = u;
+    api.baseUrl = u;
+    await _prefs?.setString(_kServer, u);
+    notifyListeners();
+  }
+
+  Future<void> login(String username, String password) async {
+    await setServer(serverUrl);
+    final data = await api.login(username.trim(), password);
+    await _afterAuth(data);
+  }
+
+  Future<void> register(String username, String password, String nickname) async {
+    await setServer(serverUrl);
+    final data = await api.register(username.trim(), password, nickname.trim());
+    await _afterAuth(data);
+  }
+
+  Future<void> _afterAuth(Map<String, dynamic> data) async {
+    api.token = data['token'] as String;
+    me = User.fromJson(data['user'] as Map<String, dynamic>);
+    await _prefs?.setString(_kToken, api.token!);
+    _startRealtime();
+    await loadChats();
+    notifyListeners();
+  }
+
+  Future<void> logout() async {
+    _rt?.close();
+    _rt = null;
+    api.token = null;
+    me = null;
+    chats = [];
+    messages.clear();
+    peerLastRead.clear();
+    currentChatId = null;
+    await _prefs?.remove(_kToken);
+    notifyListeners();
+  }
+
+  // ---------------- 实时通道 ----------------
+
+  void _startRealtime() {
+    _rt?.close();
+    _rt = createTransport(
+      baseUrl: () => api.baseUrl,
+      wsUrl: () => api.wsUrl,
+      token: () => api.token,
+      userId: () => me?.id,
+    );
+    _rt!.onEvent = _handleEvent;
+    _rt!.onConnectionChange = (ok) {
+      connecting = !ok;
+      if (ok) {
+        // 重连成功补一次数据，防止漏消息
+        loadChats(silent: true);
+        final id = currentChatId;
+        if (id != null) loadMessages(id, silent: true);
+      }
+      notifyListeners();
+    };
+    _rt!.connect();
+  }
+
+  void _handleEvent(Map<String, dynamic> ev) {
+    switch (ev['type']) {
+      case 'message.new':
+        _onNewMessage(Message.fromJson(ev['data'] as Map<String, dynamic>));
+        break;
+      case 'read':
+        final d = ev['data'] as Map<String, dynamic>;
+        final chatId = (d['chat_id'] as num).toInt();
+        final reader = (d['user_id'] as num).toInt();
+        if (reader != me?.id) {
+          peerLastRead[chatId] = (d['last_read_message_id'] as num).toInt();
+          notifyListeners();
+        }
+        break;
+      case 'presence':
+        final d = ev['data'] as Map<String, dynamic>;
+        final uid = (d['user_id'] as num).toInt();
+        final online = d['online'] as bool? ?? false;
+        chats = chats
+            .map((c) => c.peer?.id == uid ? c.copyWith(peer: c.peer!.copyWith(online: online)) : c)
+            .toList();
+        notifyListeners();
+        break;
+      case 'typing':
+        final d = ev['data'] as Map<String, dynamic>;
+        final uid = (d['user_id'] as num).toInt();
+        if (uid != me?.id) {
+          _typingAt[uid] = DateTime.now();
+          notifyListeners();
+          Timer(const Duration(seconds: 4), notifyListeners);
+        }
+        break;
+      case 'open_chat':
+        final d = ev['data'] as Map<String, dynamic>;
+        final id = (d['chat_id'] as num?)?.toInt() ?? 0;
+        if (id > 0) {
+          pendingOpenChatId = id;
+          notifyListeners();
+        }
+        break;
+    }
+  }
+
+  void _onNewMessage(Message m) {
+    final list = messages[m.chatId] ??= [];
+    // 用 client_msg_id 或 id 去重（多端同步会收到自己发的消息）
+    final idx = list.indexWhere(
+      (x) => (x.id != 0 && x.id == m.id) || (m.clientMsgId.isNotEmpty && x.clientMsgId == m.clientMsgId),
+    );
+    if (idx >= 0) {
+      list[idx] = m;
+    } else {
+      list.add(m);
+      list.sort((a, b) => a.createdAt != b.createdAt ? a.createdAt.compareTo(b.createdAt) : a.id.compareTo(b.id));
+    }
+
+    final isMine = m.senderId == me?.id;
+    final isOpen = currentChatId == m.chatId;
+
+    // 更新会话列表
+    final ci = chats.indexWhere((c) => c.id == m.chatId);
+    if (ci >= 0) {
+      final c = chats[ci];
+      chats[ci] = c.copyWith(
+        lastMessage: m,
+        updatedAt: m.createdAt,
+        unreadCount: (!isMine && !isOpen) ? c.unreadCount + 1 : (isOpen ? 0 : c.unreadCount),
+      );
+      chats.sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
+    } else {
+      loadChats(silent: true);
+    }
+
+    if (!isMine && isOpen) {
+      markRead(m.chatId, m.id);
+    }
+    // 已经在前台看到这条消息了，把可能残留的通知栏条目清掉
+    if (!isMine) {
+      NativeBridge.cancelNotification(m.chatId);
+    }
+    notifyListeners();
+  }
+
+  // ---------------- 会话与消息 ----------------
+
+  Future<void> loadChats({bool silent = false}) async {
+    try {
+      chats = await api.listChats();
+      notifyListeners();
+    } catch (e) {
+      if (!silent) {
+        lastError = e.toString();
+        notifyListeners();
+      }
+    }
+  }
+
+  Future<Chat> startDirectChat(User peer) async {
+    final chat = await api.createDirect(peer.id);
+    if (!chats.any((c) => c.id == chat.id)) {
+      chats = [chat, ...chats];
+    }
+    notifyListeners();
+    return chat;
+  }
+
+  Future<List<User>> searchUsers(String q) => api.searchUsers(q);
+
+  Future<void> openChat(int chatId) async {
+    currentChatId = chatId;
+    NativeBridge.cancelNotification(chatId);
+    final ci = chats.indexWhere((c) => c.id == chatId);
+    if (ci >= 0 && chats[ci].unreadCount != 0) {
+      chats[ci] = chats[ci].copyWith(unreadCount: 0);
+    }
+    notifyListeners();
+    await loadMessages(chatId);
+    final list = messages[chatId];
+    if (list != null && list.isNotEmpty) {
+      markRead(chatId, list.last.id);
+    }
+  }
+
+  void closeChat() {
+    currentChatId = null;
+  }
+
+  Future<void> loadMessages(int chatId, {int beforeId = 0, bool silent = false}) async {
+    try {
+      final page = await api.messages(chatId, beforeId: beforeId);
+      peerLastRead[chatId] = page.peerLastRead;
+      final list = messages[chatId] ??= [];
+      for (final m in page.messages) {
+        if (!list.any((x) => x.id == m.id)) list.add(m);
+      }
+      list.sort((a, b) => a.createdAt != b.createdAt ? a.createdAt.compareTo(b.createdAt) : a.id.compareTo(b.id));
+      hasMore[chatId] = page.hasMore;
+      notifyListeners();
+    } catch (e) {
+      if (!silent) {
+        lastError = e.toString();
+        notifyListeners();
+      }
+    }
+  }
+
+  Future<void> loadOlder(int chatId) async {
+    final list = messages[chatId];
+    if (list == null || list.isEmpty) return;
+    if (hasMore[chatId] != true) return;
+    await loadMessages(chatId, beforeId: list.first.id);
+  }
+
+  Future<void> sendText(int chatId, String text) async {
+    final t = text.trim();
+    if (t.isEmpty) return;
+    final clientId = 'c${DateTime.now().microsecondsSinceEpoch}';
+    final list = messages[chatId] ??= [];
+    final temp = Message(
+      id: 0,
+      chatId: chatId,
+      senderId: me!.id,
+      clientMsgId: clientId,
+      type: 'text',
+      text: t,
+      replyTo: 0,
+      createdAt: DateTime.now().millisecondsSinceEpoch,
+      status: MsgStatus.sending,
+    );
+    list.add(temp);
+    notifyListeners();
+
+    try {
+      final saved = await api.sendMessage(chatId, t, clientMsgId: clientId);
+      final i = list.indexWhere((x) => x.clientMsgId == clientId);
+      if (i >= 0) list[i] = saved;
+      final ci = chats.indexWhere((c) => c.id == chatId);
+      if (ci >= 0) {
+        chats[ci] = chats[ci].copyWith(lastMessage: saved, updatedAt: saved.createdAt);
+      }
+      notifyListeners();
+    } catch (e) {
+      final i = list.indexWhere((x) => x.clientMsgId == clientId);
+      if (i >= 0) list[i] = list[i].copyWith(status: MsgStatus.failed);
+      lastError = e.toString();
+      notifyListeners();
+    }
+  }
+
+  Future<void> markRead(int chatId, int messageId) async {
+    if (messageId <= 0) return;
+    // 本地立即生效，同时走实时通道通知对方
+    _rt?.sendRead(chatId, messageId);
+    notifyListeners();
+  }
+
+  void sendTyping(int chatId) {
+    _rt?.sendTyping(chatId);
+  }
+}

@@ -1,0 +1,264 @@
+package com.yunxin.yunxin_client
+
+import android.app.NotificationManager
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.os.Build
+import android.os.Handler
+import android.os.IBinder
+import android.os.Looper
+import android.util.Log
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.Response
+import okhttp3.WebSocket
+import okhttp3.WebSocketListener
+import org.json.JSONObject
+import java.util.concurrent.TimeUnit
+
+/**
+ * 前台服务：App 退到后台后由它持有唯一一条长连接。
+ * 收到消息时，App 在后台就发通知，App 在前台就把事件交给 Flutter 刷新界面。
+ */
+class ImForegroundService : Service() {
+
+    companion object {
+        private const val TAG = "ImService"
+        const val PREFS = "im_prefs"
+        private const val K_BASE_URL = "base_url"
+        private const val K_TOKEN = "token"
+        private const val K_USER_ID = "user_id"
+        private const val K_ENABLED = "enabled"
+
+        @Volatile
+        var running: Boolean = false
+            private set
+
+        @Volatile
+        private var instance: ImForegroundService? = null
+
+        /** Flutter 侧要发已读、正在输入等指令时，交给当前连接发出去 */
+        fun sendRaw(raw: String) {
+            instance?.sendText(raw)
+        }
+
+        /** 记录参数并启动服务 */
+        fun start(ctx: Context, baseUrl: String, token: String, userId: Long) {
+            ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                .putString(K_BASE_URL, baseUrl)
+                .putString(K_TOKEN, token)
+                .putLong(K_USER_ID, userId)
+                .putBoolean(K_ENABLED, true)
+                .apply()
+            val intent = Intent(ctx, ImForegroundService::class.java)
+            try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    ctx.startForegroundService(intent)
+                } else {
+                    ctx.startService(intent)
+                }
+            } catch (e: Exception) {
+                Log.w(TAG, "启动服务失败: ${e.message}")
+            }
+        }
+
+        fun stop(ctx: Context) {
+            ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .edit().putBoolean(K_ENABLED, false).apply()
+            ctx.stopService(Intent(ctx, ImForegroundService::class.java))
+        }
+
+        /** 开机或进程被杀后，按上次保存的参数恢复 */
+        fun restartIfEnabled(ctx: Context) {
+            val p = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            if (!p.getBoolean(K_ENABLED, false)) return
+            val base = p.getString(K_BASE_URL, null) ?: return
+            val token = p.getString(K_TOKEN, null) ?: return
+            start(ctx, base, token, p.getLong(K_USER_ID, 0))
+        }
+    }
+
+    private val httpClient: OkHttpClient by lazy {
+        OkHttpClient.Builder()
+            .pingInterval(20, TimeUnit.SECONDS)
+            .connectTimeout(15, TimeUnit.SECONDS)
+            .readTimeout(0, TimeUnit.MILLISECONDS)
+            .retryOnConnectionFailure(true)
+            .build()
+    }
+
+    private val handler = Handler(Looper.getMainLooper())
+    private var socket: WebSocket? = null
+    private var reconnectTask: Runnable? = null
+    private var retryCount = 0
+    private var myUserId = 0L
+    private var wsUrl: String? = null
+    private var destroyed = false
+
+    override fun onCreate() {
+        super.onCreate()
+        destroyed = false
+        instance = this
+        ImNotifications.createChannels(this)
+        startForegroundCompat("正在连接…")
+        running = true
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        val prefs = getSharedPreferences(PREFS, MODE_PRIVATE)
+        val base = intent?.getStringExtra("base_url") ?: prefs.getString(K_BASE_URL, null)
+        val token = intent?.getStringExtra("token") ?: prefs.getString(K_TOKEN, null)
+        myUserId = prefs.getLong(K_USER_ID, 0)
+
+        if (base.isNullOrBlank() || token.isNullOrBlank()) {
+            Log.w(TAG, "缺少服务器地址或令牌，停止服务")
+            stopSelf()
+            return START_NOT_STICKY
+        }
+
+        wsUrl = buildWsUrl(base, token)
+        connect()
+        return START_STICKY
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onDestroy() {
+        destroyed = true
+        running = false
+        if (instance === this) instance = null
+        reconnectTask?.let { handler.removeCallbacks(it) }
+        handler.removeCallbacksAndMessages(null)
+        socket?.close(1000, "service destroyed")
+        socket = null
+        super.onDestroy()
+    }
+
+    /** 给 Flutter 用的发送入口，指令走同一条连接 */
+    fun sendText(raw: String) {
+        val s = socket
+        if (s == null) {
+            Log.w(TAG, "连接未就绪，指令丢弃")
+            return
+        }
+        s.send(raw)
+    }
+
+    // ---------------- 连接 ----------------
+
+    private fun buildWsUrl(base: String, token: String): String {
+        var b = base.trim().trimEnd('/')
+        b = when {
+            b.startsWith("https://") -> "wss://" + b.removePrefix("https://")
+            b.startsWith("http://") -> "ws://" + b.removePrefix("http://")
+            b.startsWith("wss://") || b.startsWith("ws://") -> b
+            else -> "ws://$b"
+        }
+        return "$b/ws?token=$token"
+    }
+
+    private fun connect() {
+        if (destroyed) return
+        val url = wsUrl ?: return
+        updateServiceNotification("正在连接…")
+
+        val request = Request.Builder().url(url).build()
+        socket = httpClient.newWebSocket(request, object : WebSocketListener() {
+            override fun onOpen(webSocket: WebSocket, response: Response) {
+                retryCount = 0
+                ImBus.emit(mapOf("type" to "_connected"))
+                updateServiceNotification("消息服务运行中")
+                Log.i(TAG, "长连接已建立")
+            }
+
+            override fun onMessage(webSocket: WebSocket, text: String) {
+                handleServerMessage(text)
+            }
+
+            override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+                webSocket.close(1000, null)
+            }
+
+            override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
+                onDisconnected("连接已关闭 ($code)")
+            }
+
+            override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+                onDisconnected("连接失败: ${t.message}")
+            }
+        })
+    }
+
+    private fun onDisconnected(reason: String) {
+        Log.w(TAG, reason)
+        ImBus.emit(mapOf("type" to "_disconnected"))
+        updateServiceNotification("连接已断开，正在重连…")
+        scheduleReconnect()
+    }
+
+    private fun scheduleReconnect() {
+        if (destroyed) return
+        reconnectTask?.let { handler.removeCallbacks(it) }
+        retryCount = (retryCount + 1).coerceAtMost(8)
+        val delays = longArrayOf(1000, 2000, 3000, 5000, 8000, 13000, 20000, 30000)
+        val delay = delays[retryCount - 1]
+        val task = Runnable { connect() }
+        reconnectTask = task
+        handler.postDelayed(task, delay)
+    }
+
+    // ---------------- 消息处理 ----------------
+
+    private fun handleServerMessage(text: String) {
+        val obj = try {
+            JSONObject(text)
+        } catch (e: Exception) {
+            return
+        }
+        val type = obj.optString("type")
+        if (type.isEmpty() || type == "pong") return
+
+        // 原样交给 Flutter 层
+        ImBus.emit(mapOf("type" to type, "raw" to text))
+
+        if (type == "message.new" && !ImBus.appInForeground) {
+            val data = obj.optJSONObject("data") ?: return
+            if (data.optLong("sender_id") == myUserId) return
+            val chatId = data.optLong("chat_id")
+            val body = data.optString("text")
+            val nick = data.optString("sender_nickname").ifBlank { "新消息" }
+            if (body.isNotBlank()) {
+                ImNotifications.showMessage(this, chatId, nick, body)
+            }
+        }
+    }
+
+    // ---------------- 通知 ----------------
+
+    private fun startForegroundCompat(text: String) {
+        val notification = ImNotifications.buildServiceNotification(this, text)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            startForeground(
+                ImNotifications.SERVICE_NOTIFICATION_ID,
+                notification,
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+            )
+        } else {
+            startForeground(ImNotifications.SERVICE_NOTIFICATION_ID, notification)
+        }
+    }
+
+    private fun updateServiceNotification(text: String) {
+        try {
+            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            nm.notify(
+                ImNotifications.SERVICE_NOTIFICATION_ID,
+                ImNotifications.buildServiceNotification(this, text)
+            )
+        } catch (_: Exception) {
+            // 通知权限被拒时忽略
+        }
+    }
+}

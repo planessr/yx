@@ -1,0 +1,379 @@
+package main
+
+import (
+	"database/sql"
+	"errors"
+	"fmt"
+	"time"
+
+	_ "modernc.org/sqlite"
+)
+
+type Store struct {
+	db *sql.DB
+}
+
+func nowMS() int64 { return time.Now().UnixMilli() }
+
+func OpenStore(path string) (*Store, error) {
+	dsn := fmt.Sprintf("file:%s?_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)", path)
+	db, err := sql.Open("sqlite", dsn)
+	if err != nil {
+		return nil, err
+	}
+	db.SetMaxOpenConns(1) // SQLite 单写，串行化最稳
+	s := &Store{db: db}
+	if err := s.migrate(); err != nil {
+		return nil, err
+	}
+	return s, nil
+}
+
+func (s *Store) migrate() error {
+	schema := `
+CREATE TABLE IF NOT EXISTS users (
+  id            INTEGER PRIMARY KEY AUTOINCREMENT,
+  username      TEXT NOT NULL UNIQUE,
+  password_hash TEXT NOT NULL,
+  nickname      TEXT NOT NULL,
+  avatar        TEXT NOT NULL DEFAULT '',
+  created_at    INTEGER NOT NULL,
+  last_seen     INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS chats (
+  id         INTEGER PRIMARY KEY AUTOINCREMENT,
+  type       TEXT NOT NULL DEFAULT 'direct',
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS chat_members (
+  chat_id      INTEGER NOT NULL,
+  user_id      INTEGER NOT NULL,
+  last_read_id INTEGER NOT NULL DEFAULT 0,
+  joined_at    INTEGER NOT NULL,
+  PRIMARY KEY (chat_id, user_id)
+);
+CREATE TABLE IF NOT EXISTS messages (
+  id            INTEGER PRIMARY KEY AUTOINCREMENT,
+  chat_id       INTEGER NOT NULL,
+  sender_id     INTEGER NOT NULL,
+  client_msg_id TEXT NOT NULL DEFAULT '',
+  type          TEXT NOT NULL DEFAULT 'text',
+  text          TEXT NOT NULL DEFAULT '',
+  reply_to      INTEGER NOT NULL DEFAULT 0,
+  created_at    INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_msg_chat ON messages(chat_id, id);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_msg_idem ON messages(sender_id, client_msg_id) WHERE client_msg_id <> '';
+CREATE INDEX IF NOT EXISTS idx_member_user ON chat_members(user_id);
+`
+	_, err := s.db.Exec(schema)
+	return err
+}
+
+// ---------- 用户 ----------
+
+func (s *Store) CreateUser(username, hash, nickname string) (*User, error) {
+	ts := nowMS()
+	res, err := s.db.Exec(`INSERT INTO users(username,password_hash,nickname,created_at,last_seen) VALUES(?,?,?,?,?)`,
+		username, hash, nickname, ts, ts)
+	if err != nil {
+		return nil, err
+	}
+	id, _ := res.LastInsertId()
+	return &User{ID: id, Username: username, Nickname: nickname, CreatedAt: ts, LastSeen: ts}, nil
+}
+
+func (s *Store) GetUserByUsername(username string) (*User, string, error) {
+	var u User
+	var hash string
+	err := s.db.QueryRow(`SELECT id,username,nickname,avatar,created_at,last_seen,password_hash FROM users WHERE username=?`, username).
+		Scan(&u.ID, &u.Username, &u.Nickname, &u.Avatar, &u.CreatedAt, &u.LastSeen, &hash)
+	if err != nil {
+		return nil, "", err
+	}
+	return &u, hash, nil
+}
+
+func (s *Store) GetUserByID(id int64) (*User, error) {
+	var u User
+	err := s.db.QueryRow(`SELECT id,username,nickname,avatar,created_at,last_seen FROM users WHERE id=?`, id).
+		Scan(&u.ID, &u.Username, &u.Nickname, &u.Avatar, &u.CreatedAt, &u.LastSeen)
+	if err != nil {
+		return nil, err
+	}
+	return &u, nil
+}
+
+func (s *Store) SearchUsers(q string, exclude int64, limit int) ([]*User, error) {
+	rows, err := s.db.Query(`SELECT id,username,nickname,avatar,created_at,last_seen FROM users
+		WHERE id<>? AND (username LIKE ? OR nickname LIKE ?) ORDER BY id LIMIT ?`,
+		exclude, "%"+q+"%", "%"+q+"%", limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []*User{}
+	for rows.Next() {
+		var u User
+		if err := rows.Scan(&u.ID, &u.Username, &u.Nickname, &u.Avatar, &u.CreatedAt, &u.LastSeen); err != nil {
+			return nil, err
+		}
+		out = append(out, &u)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) TouchLastSeen(userID int64) {
+	_, _ = s.db.Exec(`UPDATE users SET last_seen=? WHERE id=?`, nowMS(), userID)
+}
+
+// ---------- 会话 ----------
+
+// 拿到或创建两人私聊
+func (s *Store) GetOrCreateDirectChat(a, b int64) (int64, error) {
+	var chatID int64
+	err := s.db.QueryRow(`SELECT cm1.chat_id FROM chat_members cm1
+		JOIN chat_members cm2 ON cm2.chat_id=cm1.chat_id
+		JOIN chats c ON c.id=cm1.chat_id
+		WHERE cm1.user_id=? AND cm2.user_id=? AND c.type='direct' LIMIT 1`, a, b).Scan(&chatID)
+	if err == nil {
+		return chatID, nil
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return 0, err
+	}
+	ts := nowMS()
+	tx, err := s.db.Begin()
+	if err != nil {
+		return 0, err
+	}
+	res, err := tx.Exec(`INSERT INTO chats(type,created_at,updated_at) VALUES('direct',?,?)`, ts, ts)
+	if err != nil {
+		tx.Rollback()
+		return 0, err
+	}
+	chatID, _ = res.LastInsertId()
+	if _, err = tx.Exec(`INSERT INTO chat_members(chat_id,user_id,joined_at) VALUES(?,?,?)`, chatID, a, ts); err != nil {
+		tx.Rollback()
+		return 0, err
+	}
+	if _, err = tx.Exec(`INSERT INTO chat_members(chat_id,user_id,joined_at) VALUES(?,?,?)`, chatID, b, ts); err != nil {
+		tx.Rollback()
+		return 0, err
+	}
+	return chatID, tx.Commit()
+}
+
+func (s *Store) IsMember(chatID, userID int64) bool {
+	var n int
+	_ = s.db.QueryRow(`SELECT COUNT(1) FROM chat_members WHERE chat_id=? AND user_id=?`, chatID, userID).Scan(&n)
+	return n > 0
+}
+
+func (s *Store) ChatMembers(chatID int64) ([]int64, error) {
+	rows, err := s.db.Query(`SELECT user_id FROM chat_members WHERE chat_id=?`, chatID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []int64
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		out = append(out, id)
+	}
+	return out, rows.Err()
+}
+
+// 该用户所有聊天对象（用于在线状态定向广播）
+func (s *Store) PeersOf(userID int64) ([]int64, error) {
+	rows, err := s.db.Query(`SELECT DISTINCT cm2.user_id FROM chat_members cm1
+		JOIN chat_members cm2 ON cm2.chat_id=cm1.chat_id
+		WHERE cm1.user_id=? AND cm2.user_id<>?`, userID, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []int64
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		out = append(out, id)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) ListChats(userID int64) ([]*Chat, error) {
+	rows, err := s.db.Query(`
+		SELECT c.id, c.type, c.updated_at, my.last_read_id
+		FROM chats c
+		JOIN chat_members my ON my.chat_id=c.id AND my.user_id=?
+		ORDER BY c.updated_at DESC`, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	type row struct {
+		id, updated, lastRead int64
+		typ                   string
+	}
+	var rowsData []row
+	for rows.Next() {
+		var r row
+		if err := rows.Scan(&r.id, &r.typ, &r.updated, &r.lastRead); err != nil {
+			return nil, err
+		}
+		rowsData = append(rowsData, r)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+
+	out := make([]*Chat, 0, len(rowsData))
+	for _, r := range rowsData {
+		ch := &Chat{ID: r.id, Type: r.typ, UpdatedAt: r.updated}
+		// 对方
+		if r.typ == "direct" {
+			var peerID int64
+			_ = s.db.QueryRow(`SELECT user_id FROM chat_members WHERE chat_id=? AND user_id<>? LIMIT 1`, r.id, userID).Scan(&peerID)
+			if peerID > 0 {
+				if u, err := s.GetUserByID(peerID); err == nil {
+					ch.Peer = u
+					ch.Title = u.Nickname
+				}
+			}
+		}
+		// 最后一条消息
+		var m Message
+		err := s.db.QueryRow(`SELECT id,chat_id,sender_id,client_msg_id,type,text,reply_to,created_at
+			FROM messages WHERE chat_id=? ORDER BY id DESC LIMIT 1`, r.id).
+			Scan(&m.ID, &m.ChatID, &m.SenderID, &m.ClientMsgID, &m.Type, &m.Text, &m.ReplyTo, &m.CreatedAt)
+		if err == nil {
+			ch.LastMessage = &m
+		}
+		// 未读数
+		_ = s.db.QueryRow(`SELECT COUNT(1) FROM messages WHERE chat_id=? AND id>? AND sender_id<>?`,
+			r.id, r.lastRead, userID).Scan(&ch.UnreadCount)
+		out = append(out, ch)
+	}
+	return out, nil
+}
+
+// 读取单个会话（校验成员身份）
+func (s *Store) GetChat(userID, chatID int64) (*Chat, error) {
+	var typ string
+	var updated, lastRead int64
+	err := s.db.QueryRow(`SELECT c.type,c.updated_at,cm.last_read_id FROM chats c
+		JOIN chat_members cm ON cm.chat_id=c.id AND cm.user_id=? WHERE c.id=?`, userID, chatID).
+		Scan(&typ, &updated, &lastRead)
+	if err != nil {
+		return nil, err
+	}
+	ch := &Chat{ID: chatID, Type: typ, UpdatedAt: updated}
+	if typ == "direct" {
+		var peerID int64
+		_ = s.db.QueryRow(`SELECT user_id FROM chat_members WHERE chat_id=? AND user_id<>? LIMIT 1`, chatID, userID).Scan(&peerID)
+		if peerID > 0 {
+			if u, err := s.GetUserByID(peerID); err == nil {
+				ch.Peer = u
+				ch.Title = u.Nickname
+			}
+		}
+	}
+	var m Message
+	err = s.db.QueryRow(`SELECT id,chat_id,sender_id,client_msg_id,type,text,reply_to,created_at
+		FROM messages WHERE chat_id=? ORDER BY id DESC LIMIT 1`, chatID).
+		Scan(&m.ID, &m.ChatID, &m.SenderID, &m.ClientMsgID, &m.Type, &m.Text, &m.ReplyTo, &m.CreatedAt)
+	if err == nil {
+		ch.LastMessage = &m
+	}
+	_ = s.db.QueryRow(`SELECT COUNT(1) FROM messages WHERE chat_id=? AND id>? AND sender_id<>?`,
+		chatID, lastRead, userID).Scan(&ch.UnreadCount)
+	return ch, nil
+}
+
+// ---------- 消息 ----------
+
+func (s *Store) InsertMessage(chatID, senderID int64, clientMsgID, typ, text string, replyTo int64) (*Message, error) {
+	ts := nowMS()
+	res, err := s.db.Exec(`INSERT INTO messages(chat_id,sender_id,client_msg_id,type,text,reply_to,created_at)
+		VALUES(?,?,?,?,?,?,?)`, chatID, senderID, clientMsgID, typ, text, replyTo, ts)
+	if err != nil {
+		// 幂等：重复的 client_msg_id 直接返回已有那条
+		var m Message
+		e2 := s.db.QueryRow(`SELECT id,chat_id,sender_id,client_msg_id,type,text,reply_to,created_at
+			FROM messages WHERE sender_id=? AND client_msg_id=?`, senderID, clientMsgID).
+			Scan(&m.ID, &m.ChatID, &m.SenderID, &m.ClientMsgID, &m.Type, &m.Text, &m.ReplyTo, &m.CreatedAt)
+		if e2 == nil {
+			return &m, nil
+		}
+		return nil, err
+	}
+	id, _ := res.LastInsertId()
+	_, _ = s.db.Exec(`UPDATE chats SET updated_at=? WHERE id=?`, ts, chatID)
+	return &Message{ID: id, ChatID: chatID, SenderID: senderID, ClientMsgID: clientMsgID,
+		Type: typ, Text: text, ReplyTo: replyTo, CreatedAt: ts}, nil
+}
+
+func (s *Store) ListMessages(chatID, beforeID int64, limit int) ([]*Message, error) {
+	q := `SELECT id,chat_id,sender_id,client_msg_id,type,text,reply_to,created_at
+		FROM messages WHERE chat_id=?`
+	args := []interface{}{chatID}
+	if beforeID > 0 {
+		q += ` AND id<?`
+		args = append(args, beforeID)
+	}
+	q += ` ORDER BY id DESC LIMIT ?`
+	args = append(args, limit)
+
+	rows, err := s.db.Query(q, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []*Message
+	for rows.Next() {
+		var m Message
+		if err := rows.Scan(&m.ID, &m.ChatID, &m.SenderID, &m.ClientMsgID, &m.Type, &m.Text, &m.ReplyTo, &m.CreatedAt); err != nil {
+			return nil, err
+		}
+		out = append(out, &m)
+	}
+	// 返回时按时间正序
+	for i, j := 0, len(out)-1; i < j; i, j = i+1, j-1 {
+		out[i], out[j] = out[j], out[i]
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) SetLastRead(chatID, userID, msgID int64) error {
+	_, err := s.db.Exec(`UPDATE chat_members SET last_read_id=MAX(last_read_id,?) WHERE chat_id=? AND user_id=?`,
+		msgID, chatID, userID)
+	return err
+}
+
+func (s *Store) LastReadOf(chatID, userID int64) int64 {
+	var v int64
+	_ = s.db.QueryRow(`SELECT last_read_id FROM chat_members WHERE chat_id=? AND user_id=?`, chatID, userID).Scan(&v)
+	return v
+}
+
+// 会话内其他人（对方）的最大已读位置，用于展示"已读"
+func (s *Store) PeerLastRead(chatID, me int64) int64 {
+	var v int64
+	_ = s.db.QueryRow(`SELECT COALESCE(MAX(last_read_id),0) FROM chat_members WHERE chat_id=? AND user_id<>?`,
+		chatID, me).Scan(&v)
+	return v
+}
+
+func (s *Store) MessageExists(id int64) bool {
+	var n int
+	_ = s.db.QueryRow(`SELECT COUNT(1) FROM messages WHERE id=?`, id).Scan(&n)
+	return n > 0
+}

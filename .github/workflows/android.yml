@@ -1,0 +1,103 @@
+name: 安卓打包
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      create_release:
+        description: '打包完成后创建 Release 并上传安装包'
+        type: boolean
+        default: true
+
+# 只需要写仓库内容（创建 Release、上传资产），其余权限一律不给
+permissions:
+  contents: write
+
+env:
+  KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+  KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+  KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+  KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+  FLUTTER_VERSION: '3.50.2'
+
+jobs:
+  build:
+    name: 构建并签名
+    runs-on: ubuntu-latest
+    steps:
+      - name: 拉取代码
+        uses: actions/checkout@v4
+
+      - name: 准备 JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: 准备 Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+
+      - name: 还原签名密钥
+        if: env.KEYSTORE_B64 != ''
+        working-directory: client/android/app
+        run: |
+          echo "$KEYSTORE_B64" | base64 -d > yingxun-release.jks
+          cat > ../key.properties <<EOF
+          storeFile=yingxun-release.jks
+          storePassword=$KEYSTORE_PASSWORD
+          keyAlias=$KEY_ALIAS
+          keyPassword=$KEY_PASSWORD
+          EOF
+          echo "签名配置已就绪"
+
+      - name: 拉取依赖
+        working-directory: client
+        run: flutter pub get
+
+      - name: 打包
+        working-directory: client
+        run: flutter build apk --release
+
+      - name: 读取版本号
+        id: ver
+        working-directory: client
+        run: |
+          v=$(grep '^version:' pubspec.yaml | sed 's/version: *//' | cut -d'+' -f1)
+          echo "version=$v" >> $GITHUB_OUTPUT
+          echo "sha7=${GITHUB_SHA::7}" >> $GITHUB_OUTPUT
+
+      - name: 整理产物
+        run: |
+          mkdir -p out
+          cp client/build/app/outputs/flutter-apk/app-release.apk \
+             "out/萤讯-${{ steps.ver.outputs.version }}-${{ steps.ver.outputs.sha7 }}.apk"
+          ls -lh out/
+
+      - name: 上传构建产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: 萤讯-${{ steps.ver.outputs.version }}
+          path: out/*.apk
+          retention-days: 30
+
+      - name: 创建 Release
+        if: startsWith(github.ref, 'refs/tags/v') || inputs.create_release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: out/*.apk
+          tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || format('v{0}-build{1}', steps.ver.outputs.version, github.run_number) }}
+          name: 萤讯 ${{ steps.ver.outputs.version }}
+          body: |
+            自动构建的安卓安装包。
+
+            - 版本：${{ steps.ver.outputs.version }}
+            - 提交：${{ github.sha }}
+            - 构建：${{ github.run_number }}
+          draft: false
+          prerelease: false
