@@ -60,6 +60,11 @@ need_systemd() {
   fi
 }
 
+gen_password() {
+  # 只取字母数字，避免 systemd 环境文件转义问题
+  head -c 24 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c 14
+}
+
 detect_arch() {
   case "$(uname -m)" in
     x86_64|amd64)  echo "linux-amd64" ;;
@@ -127,9 +132,14 @@ write_env() {
   local port="$1"
   mkdir -p "$CONF_DIR"
   if [ -f "$ENV_FILE" ]; then
-    # 保留已有的 JWT 密钥，只改端口
+    # 保留已有的密钥，只改端口
     if grep -q '^JWT_SECRET=' "$ENV_FILE"; then
       sed -i "s|^ADDR=.*|ADDR=:$port|" "$ENV_FILE"
+      # 老版本配置没有管理员密码，补一份
+      if ! grep -q '^ADMIN_PASSWORD=' "$ENV_FILE"; then
+        echo "ADMIN_PASSWORD=$(gen_password)" >> "$ENV_FILE"
+        ok "已补充管理员密码"
+      fi
       ok "已更新端口为 $port（登录状态保持不变）"
       return
     fi
@@ -139,7 +149,10 @@ write_env() {
 ADDR=:$port
 DB_PATH=$DATA_DIR/yingxun.db
 JWT_SECRET=$secret
+ADMIN_USER=admin
+ADMIN_PASSWORD=$(gen_password)
 EOF
+  chmod 640 "$ENV_FILE"
   ok "已生成配置文件 $ENV_FILE"
 }
 
@@ -202,6 +215,19 @@ show_access() {
     echo "  ${C_G}http://$ip:$port${C_N}"
   else
     echo "  ${C_G}http://<服务器公网IP>:$port${C_N}"
+  fi
+  local admin_pw=""
+  [ -f "$ENV_FILE" ] && admin_pw=$(grep '^ADMIN_PASSWORD=' "$ENV_FILE" | cut -d= -f2-)
+
+  echo
+  echo "  管理面板（浏览器打开）："
+  if [ -n "$ip" ]; then
+    echo "  ${C_G}http://$ip:$port/admin${C_N}"
+  else
+    echo "  ${C_G}http://<服务器公网IP>:$port/admin${C_N}"
+  fi
+  if [ -n "$admin_pw" ]; then
+    echo "  管理员账号：${C_Y}admin${C_N}　密码：${C_Y}$admin_pw${C_N}"
   fi
   echo "  ${C_D}配置目录 $CONF_DIR${C_N}"
   echo "  ${C_D}数据目录 $DATA_DIR（删了聊天记录就没了）${C_N}"
@@ -321,6 +347,7 @@ do_run() {
   mv -f "$NEW_BIN" "$BIN_PATH"; chmod +x "$BIN_PATH"
   cd "$INSTALL_DIR" || exit 1
   ok "准备就绪，Ctrl+C 停止"
+  info "管理员账号密码会在下面启动日志里打印"
   show_access "$port"
   ADDR=":$port" DB_PATH="$DATA_DIR/yingxun.db" exec "$BIN_PATH"
 }

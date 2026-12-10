@@ -11,6 +11,9 @@ import (
 	"time"
 )
 
+// 版本号，构建时可用 -ldflags "-X main.appVersion=x.y.z" 覆盖
+var appVersion = "0.1.0"
+
 func main() {
 	addr := env("ADDR", ":8080")
 	dbPath := env("DB_PATH", "data/yunxin.db")
@@ -38,16 +41,38 @@ func main() {
 
 	mux.HandleFunc("POST /api/v1/auth/register", srv.handleRegister)
 	mux.HandleFunc("POST /api/v1/auth/login", srv.handleLogin)
-	mux.HandleFunc("GET /api/v1/me", authMiddleware(srv.handleMe))
-	mux.HandleFunc("GET /api/v1/users", authMiddleware(srv.handleSearchUsers))
+	mux.HandleFunc("GET /api/v1/me", srv.authMiddleware(srv.handleMe))
+	mux.HandleFunc("GET /api/v1/users", srv.authMiddleware(srv.handleSearchUsers))
 
-	mux.HandleFunc("GET /api/v1/chats", authMiddleware(srv.handleListChats))
-	mux.HandleFunc("POST /api/v1/chats/direct", authMiddleware(srv.handleCreateDirect))
-	mux.HandleFunc("GET /api/v1/chats/{id}/messages", authMiddleware(srv.handleListMessages))
-	mux.HandleFunc("POST /api/v1/chats/{id}/messages", authMiddleware(srv.handleSendMessage))
-	mux.HandleFunc("POST /api/v1/chats/{id}/read", authMiddleware(srv.handleRead))
+	mux.HandleFunc("GET /api/v1/chats", srv.authMiddleware(srv.handleListChats))
+	mux.HandleFunc("POST /api/v1/chats/direct", srv.authMiddleware(srv.handleCreateDirect))
+	mux.HandleFunc("GET /api/v1/chats/{id}/messages", srv.authMiddleware(srv.handleListMessages))
+	mux.HandleFunc("POST /api/v1/chats/{id}/messages", srv.authMiddleware(srv.handleSendMessage))
+	mux.HandleFunc("POST /api/v1/chats/{id}/read", srv.authMiddleware(srv.handleRead))
 
 	mux.HandleFunc("/ws", srv.handleWS)
+
+	// ---------- 管理面板 ----------
+	mux.HandleFunc("GET /admin", srv.handleAdminPage)
+	mux.HandleFunc("GET /admin/{$}", srv.handleAdminPage)
+	mux.HandleFunc("POST /admin/api/login", srv.handleAdminLogin)
+	mux.HandleFunc("GET /admin/api/overview", srv.adminAuth(srv.handleAdminOverview))
+	mux.HandleFunc("GET /admin/api/users", srv.adminAuth(srv.handleAdminUsers))
+	mux.HandleFunc("POST /admin/api/logout", srv.handleAdminLogout)
+	mux.HandleFunc("POST /admin/api/user/status", srv.adminAuth(srv.handleAdminSetStatus))
+	mux.HandleFunc("POST /admin/api/user/password", srv.adminAuth(srv.handleAdminResetPassword))
+	mux.HandleFunc("POST /admin/api/user/delete", srv.adminAuth(srv.handleAdminDeleteUser))
+	mux.HandleFunc("GET /admin/api/cleanup/config", srv.adminAuth(srv.handleAdminGetCleanup))
+	mux.HandleFunc("POST /admin/api/cleanup/config", srv.adminAuth(srv.handleAdminSetCleanup))
+	mux.HandleFunc("POST /admin/api/cleanup/run", srv.adminAuth(srv.handleAdminRunCleanup))
+	mux.HandleFunc("POST /admin/api/cleanup/user", srv.adminAuth(srv.handleAdminCleanupUser))
+	mux.HandleFunc("POST /admin/api/view/toggle", srv.adminAuth(srv.handleAdminToggleView))
+	mux.HandleFunc("GET /admin/api/chats", srv.adminAuth(srv.handleAdminChats))
+	mux.HandleFunc("GET /admin/api/messages", srv.adminAuth(srv.handleAdminMessages))
+
+	// 首次启动创建管理员，并启动定时清理
+	ensureAdmin(store)
+	startCleanupScheduler(srv)
 
 	// 简易 CORS，方便用浏览器/调试工具直接调
 	handler := cors(logging(mux))
@@ -58,6 +83,7 @@ func main() {
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 	log.Printf("萤讯服务已启动：http://localhost%s  (ws: /ws)", addr)
+	log.Printf("管理面板：http://localhost%s/admin", addr)
 	if err := h.ListenAndServe(); err != nil {
 		log.Fatal(err)
 	}

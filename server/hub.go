@@ -229,3 +229,28 @@ func (h *Hub) handleInbound(c *wsClient, ev InboundEvent) {
 		h.sendMessageViaWS(c, ev.Data.ChatID, ev.Data.Text)
 	}
 }
+// 当前在线人数（按用户算，一个用户多设备只算一个）
+func (h *Hub) OnlineCount() int {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	return len(h.clients)
+}
+
+// 踢下线：先发一条通知，稍等片刻再断开，让客户端能收到原因
+func (h *Hub) KickUser(userID int64, reason string) {
+	h.SendTo(userID, Event{Type: "kicked", Data: map[string]string{"reason": reason}})
+
+	h.mu.RLock()
+	targets := make([]*wsClient, 0, len(h.clients[userID]))
+	for c := range h.clients[userID] {
+		targets = append(targets, c)
+	}
+	h.mu.RUnlock()
+
+	for _, c := range targets {
+		go func(conn *websocket.Conn) {
+			time.Sleep(300 * time.Millisecond)
+			_ = conn.Close()
+		}(c.conn)
+	}
+}

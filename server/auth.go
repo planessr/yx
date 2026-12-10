@@ -64,12 +64,16 @@ func tokenFromRequest(r *http.Request) string {
 	return r.URL.Query().Get("token")
 }
 
-// HTTP 鉴权中间件
-func authMiddleware(next http.HandlerFunc) http.HandlerFunc {
+// HTTP 鉴权中间件：顺带检查账号是否被封禁
+func (s *Server) authMiddleware(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		uid, err := parseToken(tokenFromRequest(r))
 		if err != nil {
 			fail(w, 401, "未登录或登录已过期")
+			return
+		}
+		if u, err := s.store.GetUserByID(uid); err == nil && u.Status == "banned" {
+			fail(w, 403, "账号已被封禁")
 			return
 		}
 		next(w, r.WithContext(context.WithValue(r.Context(), ctxUserID, uid)))

@@ -10,7 +10,8 @@ import (
 )
 
 type Store struct {
-	db *sql.DB
+	db   *sql.DB
+	path string // 数据库文件路径，统计大小时要用
 }
 
 func nowMS() int64 { return time.Now().UnixMilli() }
@@ -22,7 +23,7 @@ func OpenStore(path string) (*Store, error) {
 		return nil, err
 	}
 	db.SetMaxOpenConns(1) // SQLite 单写，串行化最稳
-	s := &Store{db: db}
+	s := &Store{db: db, path: path}
 	if err := s.migrate(); err != nil {
 		return nil, err
 	}
@@ -66,8 +67,74 @@ CREATE TABLE IF NOT EXISTS messages (
 CREATE INDEX IF NOT EXISTS idx_msg_chat ON messages(chat_id, id);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_msg_idem ON messages(sender_id, client_msg_id) WHERE client_msg_id <> '';
 CREATE INDEX IF NOT EXISTS idx_member_user ON chat_members(user_id);
+CREATE INDEX IF NOT EXISTS idx_msg_time ON messages(created_at);
+
+-- 键值配置（清理策略等）
+CREATE TABLE IF NOT EXISTS settings (
+  key   TEXT PRIMARY KEY,
+  value TEXT NOT NULL
+);
+
+-- 管理员登录会话
+CREATE TABLE IF NOT EXISTS admin_sessions (
+  token      TEXT PRIMARY KEY,
+  user_id    INTEGER NOT NULL,
+  created_at INTEGER NOT NULL,
+  expires_at INTEGER NOT NULL
+);
+
+-- 清理执行记录
+CREATE TABLE IF NOT EXISTS cleanup_log (
+  id               INTEGER PRIMARY KEY AUTOINCREMENT,
+  ts               INTEGER NOT NULL,
+  trigger_type     TEXT NOT NULL,
+  scope            TEXT NOT NULL DEFAULT 'all',
+  retain_days      INTEGER NOT NULL DEFAULT 0,
+  deleted_messages INTEGER NOT NULL DEFAULT 0,
+  deleted_chats    INTEGER NOT NULL DEFAULT 0,
+  freed_bytes      INTEGER NOT NULL DEFAULT 0
+);
 `
-	_, err := s.db.Exec(schema)
+	if _, err := s.db.Exec(schema); err != nil {
+		return err
+	}
+	// 老库补列：账号状态与管理员标记
+	if err := s.ensureColumn("users", "status", "TEXT NOT NULL DEFAULT 'active'"); err != nil {
+		return err
+	}
+	if err := s.ensureColumn("users", "is_admin", "INTEGER NOT NULL DEFAULT 0"); err != nil {
+		return err
+	}
+	return nil
+}
+
+// SQLite 没有 ADD COLUMN IF NOT EXISTS，先查一下再补
+func (s *Store) ensureColumn(table, column, def string) error {
+	rows, err := s.db.Query(`PRAGMA table_info(` + table + `)`)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	found := false
+	for rows.Next() {
+		var cid int
+		var name, ctype string
+		var notnull, pk int
+		var dflt sql.NullString
+		if err := rows.Scan(&cid, &name, &ctype, &notnull, &dflt, &pk); err != nil {
+			return err
+		}
+		if name == column {
+			found = true
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	if found {
+		return nil
+	}
+	_, err = s.db.Exec(`ALTER TABLE ` + table + ` ADD COLUMN ` + column + ` ` + def)
 	return err
 }
 
@@ -97,11 +164,14 @@ func (s *Store) GetUserByUsername(username string) (*User, string, error) {
 
 func (s *Store) GetUserByID(id int64) (*User, error) {
 	var u User
-	err := s.db.QueryRow(`SELECT id,username,nickname,avatar,created_at,last_seen FROM users WHERE id=?`, id).
-		Scan(&u.ID, &u.Username, &u.Nickname, &u.Avatar, &u.CreatedAt, &u.LastSeen)
+	var isAdmin int
+	err := s.db.QueryRow(`SELECT id,username,nickname,avatar,created_at,last_seen,
+		COALESCE(status,'active'),COALESCE(is_admin,0) FROM users WHERE id=?`, id).
+		Scan(&u.ID, &u.Username, &u.Nickname, &u.Avatar, &u.CreatedAt, &u.LastSeen, &u.Status, &isAdmin)
 	if err != nil {
 		return nil, err
 	}
+	u.IsAdmin = isAdmin == 1
 	return &u, nil
 }
 

@@ -9,6 +9,12 @@ type User struct {
 	CreatedAt int64  `json:"created_at"`
 	LastSeen  int64  `json:"last_seen"`
 	Online    bool   `json:"online"`
+	// 账号状态：active 正常 / banned 已封禁
+	Status  string `json:"status,omitempty"`
+	IsAdmin bool   `json:"is_admin,omitempty"`
+	// 仅管理面板返回，普通接口不带
+	MessageCount int64 `json:"message_count,omitempty"`
+	ChatCount    int   `json:"chat_count,omitempty"`
 }
 
 // 消息

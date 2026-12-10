@@ -83,9 +83,13 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, "请求格式错误")
 		return
 	}
-	u, hash, err := s.store.GetUserByUsername(strings.TrimSpace(req.Username))
+	u, hash, err := s.store.GetUserForAuth(strings.TrimSpace(req.Username))
 	if err != nil || !checkPassword(hash, req.Password) {
 		fail(w, 401, "用户名或密码不正确")
+		return
+	}
+	if u.Status == "banned" {
+		fail(w, 403, "账号已被封禁，请联系管理员")
 		return
 	}
 	tok, _ := signToken(u.ID)
@@ -301,6 +305,10 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 	userID, err := parseToken(token)
 	if err != nil {
 		fail(w, 401, "未登录")
+		return
+	}
+	if u, err := s.store.GetUserByID(userID); err == nil && u.Status == "banned" {
+		fail(w, 403, "账号已被封禁")
 		return
 	}
 	s.hub.HandleWS(w, r, userID)
