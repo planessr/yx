@@ -8,6 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/models.dart';
 import 'api_client.dart';
+import 'call_manager.dart';
 import 'native_bridge.dart';
 import 'transport.dart';
 
@@ -31,6 +32,15 @@ class AppState extends ChangeNotifier {
   final Map<int, bool> hasMore = {};
   final Map<int, int> peerLastRead = {};
   final Map<int, DateTime> _typingAt = {};
+
+  /// 通知栏接听后，等来电事件到达再真正接通
+  bool _pendingAccept = false;
+
+  /// 语音通话状态机
+  late final CallManager call = CallManager(
+    sendSignal: (type, data) => _rt?.sendEvent({'type': type, 'data': data}),
+    fetchIceServers: () => api.iceServers(),
+  );
 
   /// 每条待发送媒体的上传进度，key 是 client_msg_id
   final Map<String, double> uploadProgress = {};
@@ -242,6 +252,34 @@ class AppState extends ChangeNotifier {
   }
 
   void _handleEvent(Map<String, dynamic> ev) {
+    final type = ev['type'] as String? ?? '';
+    if (type.startsWith('call_') || type.startsWith('webrtc_')) {
+      final d = ev['data'];
+      final data = d is Map ? Map<String, dynamic>.from(d) : <String, dynamic>{};
+
+      // 从通知栏点了"接听"。冷启动时来电事件可能还没到，先记下来
+      if (type == 'call_action') {
+        if (data['action'] == 'accept') {
+          if (call.state == CallState.incoming) {
+            call.accept();
+          } else {
+            _pendingAccept = true;
+          }
+        } else if (data['action'] == 'reject') {
+          if (call.inCall) call.reject();
+        }
+        return;
+      }
+
+      call.handleEvent(type, data);
+
+      // 来电刚建立，又有待处理的接听动作，直接接起来
+      if (type == 'call_incoming' && _pendingAccept) {
+        _pendingAccept = false;
+        call.accept();
+      }
+      return;
+    }
     switch (ev['type']) {
       case 'message.new':
         _onNewMessage(Message.fromJson(ev['data'] as Map<String, dynamic>));

@@ -55,6 +55,8 @@ class MainActivity : FlutterActivity() {
                     if (pending > 0) {
                         events?.success(mapOf("type" to "open_chat", "chat_id" to pending))
                     }
+                    // 冷启动时点了"接听"，等 Flutter 起来再补发
+                    ImBus.consumePendingCallAction()?.let { events?.success(it) }
                 }
 
                 override fun onCancel(arguments: Any?) {
@@ -153,6 +155,20 @@ class MainActivity : FlutterActivity() {
             ImBus.emitOpenChat(chatId)
             intent?.removeExtra("chat_id")
             ImNotifications.cancelMessage(this, chatId)
+        }
+
+        // 从通话通知点进来的：把接听动作交给 Dart 层处理
+        val callAction = intent?.getStringExtra("call_action")
+        if (!callAction.isNullOrEmpty()) {
+            val callId = intent.getStringExtra("call_id") ?: ""
+            ImBus.emitCallAction(callAction, callId)
+            ImCallNotifications.cancelCall(this)
+            intent.removeExtra("call_action")
+            intent.removeExtra("call_id")
+            // 挂断等动作要求界面可见，这里确保回到前台
+            startActivity(Intent(this, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_BROUGHT_TO_FRONT
+            })
         }
     }
 

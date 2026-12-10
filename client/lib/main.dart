@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 
 import 'core/app_state.dart';
+import 'core/call_manager.dart';
 import 'core/theme.dart';
 import 'models/models.dart';
+import 'pages/call_page.dart';
 import 'pages/chat_page.dart';
 import 'pages/home_page.dart';
 import 'pages/login_page.dart';
@@ -23,19 +25,42 @@ class _YunxinAppState extends State<YunxinApp> {
   final AppState _app = AppState();
   final GlobalKey<NavigatorState> _navKey = GlobalKey<NavigatorState>();
   int? _handledChatId;
+  bool _callPageOpen = false;
 
   @override
   void initState() {
     super.initState();
     _app.addListener(_onAppChanged);
+    _app.call.addListener(_onCallChanged);
     _app.init();
   }
 
   @override
   void dispose() {
     _app.removeListener(_onAppChanged);
+    _app.call.removeListener(_onCallChanged);
     _app.dispose();
     super.dispose();
+  }
+
+  /// 通话状态一变就把全屏界面推上来，结束后再收掉
+  void _onCallChanged() {
+    final nav = _navKey.currentState;
+    if (nav == null) return;
+    final st = _app.call.state;
+
+    if (st != CallState.idle && !_callPageOpen) {
+      _callPageOpen = true;
+      nav
+          .push(MaterialPageRoute(
+            builder: (_) => CallPage(call: _app.call),
+            fullscreenDialog: true,
+          ))
+          .then((_) => _callPageOpen = false);
+    } else if (st == CallState.idle && _callPageOpen) {
+      _callPageOpen = false;
+      nav.pop();
+    }
   }
 
   /// 收到"点通知进会话"的指令后，切到对应聊天页

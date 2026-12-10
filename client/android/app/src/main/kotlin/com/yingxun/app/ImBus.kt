@@ -25,6 +25,25 @@ object ImBus {
         listeners.remove(listener)
     }
 
+    /** 待处理的通话动作（冷启动时 Flutter 还没就绪） */
+    @Volatile
+    var pendingCallAction: Map<String, Any?>? = null
+
+    fun emitCallAction(action: String, callId: String) {
+        val payload = mapOf("type" to "call_action", "action" to action, "call_id" to callId)
+        if (listeners.isEmpty()) {
+            pendingCallAction = payload
+            return
+        }
+        emit(payload)
+    }
+
+    fun consumePendingCallAction(): Map<String, Any?>? {
+        val p = pendingCallAction
+        pendingCallAction = null
+        return p
+    }
+
     fun emit(event: Map<String, Any?>) {
         for (l in listeners) {
             try {

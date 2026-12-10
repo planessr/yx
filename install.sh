@@ -138,6 +138,10 @@ UPLOAD_DIR=$DATA_DIR/uploads
 MEDIA_GRACE_SECONDS=300
 MEDIA_TTL_HOURS=24
 MEDIA_SCAN_SECONDS=30
+# 语音通话打不通时，可在这里填自建中转服（见 README 第十六节）
+# TURN_URL=turn:你的服务器IP:3478
+# TURN_USER=yingxun
+# TURN_PASS=换成你的密码
 EOF
     ok "已补充附件相关配置（旧版本的配置文件缺这些）"
   fi
@@ -165,6 +169,10 @@ UPLOAD_DIR=$DATA_DIR/uploads
 MEDIA_GRACE_SECONDS=300
 MEDIA_TTL_HOURS=24
 MEDIA_SCAN_SECONDS=30
+# 语音通话打不通时，可在这里填自建中转服（见 README 第十六节）
+# TURN_URL=turn:你的服务器IP:3478
+# TURN_USER=yingxun
+# TURN_PASS=换成你的密码
 EOF
   chmod 640 "$ENV_FILE"
   ok "已生成配置文件 $ENV_FILE"

@@ -147,6 +147,11 @@ class _ChatPageState extends State<ChatPage> {
             ),
             actions: [
               IconButton(
+                icon: const Icon(Icons.call_rounded),
+                tooltip: '语音通话',
+                onPressed: () => _startVoiceCall(chat),
+              ),
+              IconButton(
                 icon: const Icon(Icons.more_vert_rounded),
                 onPressed: () => _showChatInfo(chat),
               ),
@@ -797,6 +802,23 @@ class _ChatPageState extends State<ChatPage> {
     if (mounted) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToBottom());
     }
+  }
+
+  void _startVoiceCall(Chat chat) {
+    final peer = chat.peer;
+    if (peer == null) {
+      _toast('群聊通话还没做，先在单聊里用');
+      return;
+    }
+    if (!widget.app.realtimeConnected) {
+      _toast('还没连上服务器，稍等一下再打');
+      return;
+    }
+    if (widget.app.call.inCall) {
+      _toast('你已经在一通电话里了');
+      return;
+    }
+    widget.app.call.start(peer.id, chat.title);
   }
 
   void _showChatInfo(Chat chat) {

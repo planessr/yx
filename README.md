@@ -426,3 +426,58 @@ MEDIA_SCAN_SECONDS=30     # 多久扫描一次
 ### 备份提醒
 
 图片视频是文件，不在数据库里。备份要连 `data/uploads` 一起拷——但注意，已经被清理掉的中转文件是拷不回来的，属于正常现象。
+
+## 十六、语音通话
+
+### 怎么用
+
+在单聊页右上角点电话图标。对方那边会收到全屏来电（锁屏时用通知亮屏），点「接听」就开始通话。
+
+通话界面提供三个操作：静音、免提、挂断。接通过后中间显示计时。
+
+### 声音怎么走
+
+声音不经过服务器，两端直连（点对点），服务器只负责把双方"介绍"给彼此，带宽和流量都不占你的服务器。这也是通话听起来延迟低的原因——延迟通常在几十毫秒，跨省也就一百多毫秒。
+
+代价是有些网络环境下两端连不上，需要一台中转服兜底，见下面「打不通怎么办」。
+
+### 已经处理的边界情况
+
+- 对方忙线、不在线、拒接、超时未接（60 秒）都有明确提示
+- 通话编号由服务器下发，第三方拿到编号也插不进别人的通话（实测被拦）
+- 挂断后媒体通道立即释放，不会偷跑流量
+- 对方 App 被系统杀掉后重新打开，如果这通电话还在响，来电会补推过来，不会白响一场
+- 来电时点通知栏的「拒绝」，不用打开 App 就能回绝对方
+
+### 打不通怎么办
+
+家用宽带、同一 WiFi 下基本都能直接通。跨运营商、或者一方在公司网络/4G 严格 NAT 后面时，可能连不上，表现是一直接不通、最后超时。
+
+这时候需要一台带公网 IP 的服务器做中转（TURN）。同一台服务器就能兼任：
+
+```bash
+sudo apt install -y coturn
+sudo sed -i 's/^#TURNSERVER_ENABLED=1/TURNSERVER_ENABLED=1/' /etc/default/coturn
+sudo sed -i 's/^#fingerprint/fingerprint/; s/^#lt-cred-mech/lt-cred-mech/' /etc/turnserver.conf
+echo 'user=yingxun:换成你的密码' | sudo tee -a /etc/turnserver.conf
+echo 'realm=yingxun' | sudo tee -a /etc/turnserver.conf
+echo 'listening-port=3478' | sudo tee -a /etc/turnserver.conf
+sudo systemctl restart coturn
+```
+
+放行 3478 端口（TCP + UDP），然后在 `/etc/yingxun/yingxun.env` 里补三行：
+
+```bash
+TURN_URL=turn:你的服务器IP:3478
+TURN_USER=yingxun
+TURN_PASS=换成你的密码
+```
+
+重启服务生效。客户端会自己去 `/api/v1/ice` 拉这份配置，不用重新打包 App。
+
+### 当前不支持
+
+- **视频通话**：留到下一版
+- **群聊通话**：只有单聊能打
+- **通话录音、通话记录列表**：都没做，服务器不留任何通话内容，也不记录谁给谁打过
+- **同时多设备响铃**：同一账号只有当前活跃的那台会响

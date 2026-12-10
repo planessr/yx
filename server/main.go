@@ -39,6 +39,9 @@ func main() {
 	if err := os.MkdirAll(uploadDir, 0o755); err != nil {
 		log.Fatalf("创建上传目录失败: %v", err)
 	}
+	// 通话登记表挂在实时通道上，语音流不经过服务器
+	hub.calls = NewCallRegistry(store, hub)
+
 	srv := &Server{store: store, hub: hub, uploadDir: uploadDir}
 
 	// 中转文件保留时长，可按需调整
@@ -67,6 +70,9 @@ func main() {
 	mux.HandleFunc("GET /api/v1/chats/{id}/messages", srv.authMiddleware(srv.handleListMessages))
 	mux.HandleFunc("POST /api/v1/chats/{id}/messages", srv.authMiddleware(srv.handleSendMessage))
 	mux.HandleFunc("POST /api/v1/chats/{id}/read", srv.authMiddleware(srv.handleRead))
+
+	// 连麦配置：走不走自建中转服由这里决定
+	mux.HandleFunc("GET /api/v1/ice", srv.authMiddleware(srv.handleICE))
 
 	mux.HandleFunc("POST /api/v1/upload", srv.authMiddleware(func(w http.ResponseWriter, r *http.Request) {
 		srv.handleUpload(w, r, uid(r))

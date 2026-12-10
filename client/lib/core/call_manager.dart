@@ -1,0 +1,404 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter_webrtc/flutter_webrtc.dart';
+
+enum CallState {
+  idle,       // 没有通话
+  outgoing,   // 我打出去，等对方接
+  incoming,   // 别人打进来，等我来接
+  connecting, // 已接听，正在建立媒体通道
+  active,     // 通话中
+  ended,      // 刚结束，显示一下结果就回到空闲
+}
+
+/// 语音通话管理：负责媒体通道和状态，界面只读这里的状态。
+class CallManager extends ChangeNotifier {
+  /// 发信令的出口，由 AppState 注入
+  final void Function(String type, Map<String, dynamic> data) sendSignal;
+
+  /// 拉取连麦配置（STUN / TURN）
+  final Future<List<Map<String, dynamic>>> Function() fetchIceServers;
+
+  CallManager({required this.sendSignal, required this.fetchIceServers});
+
+  CallState state = CallState.idle;
+  String? callId;
+  int peerId = 0;
+  String peerName = '';
+  bool muted = false;
+  bool speaker = false;
+  String endReason = '';
+
+  /// 计时起点（毫秒），接通过才有值
+  int connectedAt = 0;
+  Duration get duration {
+    if (connectedAt == 0) return Duration.zero;
+    return Duration(milliseconds: DateTime.now().millisecondsSinceEpoch - connectedAt);
+  }
+
+  RTCPeerConnection? _pc;
+  MediaStream? _local;
+  MediaStream? _remote;
+  List<Map<String, dynamic>>? _iceCache;
+  Timer? _ticker;
+  bool _offerSent = false;
+
+  bool get hasRemoteAudio => _remote != null;
+  bool get inCall => state != CallState.idle;
+
+  Future<List<Map<String, dynamic>>> _ice() async {
+    if (_iceCache != null) return _iceCache!;
+    try {
+      final list = await fetchIceServers();
+      _iceCache = list.isEmpty
+          ? [
+              {
+                'urls': ['stun:stun.l.google.com:19302'],
+              }
+            ]
+          : list;
+    } catch (_) {
+      _iceCache = [
+        {
+          'urls': ['stun:stun.l.google.com:19302'],
+        }
+      ];
+    }
+    return _iceCache!;
+  }
+
+  // ---------------- 发起与接听 ----------------
+
+  /// 主动拨打
+  Future<void> start(int toUserId, String name) async {
+    if (inCall) return;
+    _reset();
+    peerId = toUserId;
+    peerName = name;
+    state = CallState.outgoing;
+    notifyListeners();
+
+    sendSignal('call_invite', {'to': toUserId, 'media': 'audio'});
+    _startTimeout();
+  }
+
+  /// 收到来电
+  void onIncoming(Map<String, dynamic> d) {
+    if (inCall) {
+      // 已经有一通了，直接回绝
+      final id = d['call_id'] as String? ?? '';
+      if (id.isNotEmpty) sendSignal('call_reject', {'call_id': id});
+      return;
+    }
+    _reset();
+    callId = d['call_id'] as String? ?? '';
+    peerId = (d['from'] as num?)?.toInt() ?? 0;
+    peerName = d['from_name'] as String? ?? '对方';
+    state = CallState.incoming;
+    notifyListeners();
+    _startTimeout();
+  }
+
+  /// 接听
+  Future<void> accept() async {
+    if (state != CallState.incoming || callId == null) return;
+    state = CallState.connecting;
+    notifyListeners();
+    sendSignal('call_accept', {'call_id': callId});
+
+    try {
+      await _preparePeer();
+      await _openMic();
+      // 等对方的 offer 过来
+    } catch (e) {
+      _fail('接听失败：$e');
+    }
+  }
+
+  /// 拒接
+  void reject() {
+    if (callId != null) sendSignal('call_reject', {'call_id': callId});
+    _finish('已拒接');
+  }
+
+  /// 呼出后反悔
+  void cancel() {
+    if (callId != null) {
+      sendSignal('call_cancel', {'call_id': callId});
+    } else {
+      // 还没拿到通话编号，服务端按发起人清理
+      sendSignal('call_cancel', {'call_id': ''});
+    }
+    _finish('已取消');
+  }
+
+  /// 挂断
+  void hangup() {
+    if (callId != null) sendSignal('call_end', {'call_id': callId});
+    _finish('通话结束');
+  }
+
+  void toggleMute() {
+    muted = !muted;
+    _local?.getAudioTracks().forEach((t) => t.enabled = !muted);
+    notifyListeners();
+  }
+
+  Future<void> toggleSpeaker() async {
+    speaker = !speaker;
+    await Helper.setSpeakerphoneOn(speaker);
+    notifyListeners();
+  }
+
+  // ---------------- 服务端事件 ----------------
+
+  void handleEvent(String type, Map<String, dynamic> d) {
+    switch (type) {
+      case 'call_ringing':
+        // 服务端分配的通话编号，主叫在这时才知道
+        callId = d['call_id'] as String? ?? callId;
+        notifyListeners();
+        break;
+
+      case 'call_incoming':
+        onIncoming(d);
+        break;
+
+      case 'call_accepted':
+        if (state != CallState.outgoing && state != CallState.connecting) return;
+        state = CallState.connecting;
+        notifyListeners();
+        _dialerFlow();
+        break;
+
+      case 'call_rejected':
+        _finish('对方拒接');
+        break;
+
+      case 'call_canceled':
+        _finish('对方已取消');
+        break;
+
+      case 'call_ended':
+        final reason = d['reason'] as String? ?? '';
+        _finish(reason == 'timeout' ? '无人接听' : '对方已挂断');
+        break;
+
+      case 'call_failed':
+        _finish(d['reason'] as String? ?? '呼叫失败');
+        break;
+
+      case 'webrtc_offer':
+        _onOffer(d);
+        break;
+
+      case 'webrtc_answer':
+        _onAnswer(d);
+        break;
+
+      case 'webrtc_ice':
+        _onCandidate(d);
+        break;
+    }
+  }
+
+  // 主叫：建连接 + 开麦 + 发 offer
+  Future<void> _dialerFlow() async {
+    try {
+      await _preparePeer();
+      await _openMic();
+      final offer = await _pc!.createOffer({
+        'offerToReceiveAudio': true,
+        'offerToReceiveVideo': false,
+      });
+      await _pc!.setLocalDescription(offer);
+      _offerSent = true;
+      sendSignal('webrtc_offer', {
+        'call_id': callId,
+        'sdp': offer.sdp,
+        'sdp_type': 'offer',
+      });
+    } catch (e) {
+      _fail('建立连接失败：$e');
+    }
+  }
+
+  Future<void> _onOffer(Map<String, dynamic> d) async {
+    if (callId == null) return;
+    try {
+      if (_pc == null) {
+        await _preparePeer();
+        await _openMic();
+      }
+      final sdp = d['sdp'] as String? ?? '';
+      if (sdp.isEmpty) return;
+      await _pc!.setRemoteDescription(RTCSessionDescription(sdp, 'offer'));
+      final answer = await _pc!.createAnswer({'offerToReceiveAudio': true});
+      await _pc!.setLocalDescription(answer);
+      sendSignal('webrtc_answer', {
+        'call_id': callId,
+        'sdp': answer.sdp,
+        'sdp_type': 'answer',
+      });
+    } catch (e) {
+      _fail('接听协商失败：$e');
+    }
+  }
+
+  Future<void> _onAnswer(Map<String, dynamic> d) async {
+    final sdp = d['sdp'] as String? ?? '';
+    if (sdp.isEmpty || _pc == null) return;
+    try {
+      await _pc!.setRemoteDescription(RTCSessionDescription(sdp, 'answer'));
+    } catch (_) {}
+  }
+
+  Future<void> _onCandidate(Map<String, dynamic> d) async {
+    final cand = d['candidate'] as String? ?? '';
+    if (cand.isEmpty || _pc == null) return;
+    try {
+      await _pc!.addCandidate(RTCIceCandidate(
+        cand,
+        d['sdp_mid'] as String? ?? '',
+        (d['sdp_mline_index'] as num?)?.toInt() ?? 0,
+      ));
+    } catch (_) {}
+  }
+
+  // ---------------- 媒体 ----------------
+
+  Future<void> _preparePeer() async {
+    if (_pc != null) return;
+    final servers = await _ice();
+    final pc = await createPeerConnection({
+      'iceServers': servers,
+      'sdpSemantics': 'unified-plan',
+      'bundlePolicy': 'max-bundle',
+      'rtcpMuxPolicy': 'require',
+    });
+
+    pc.onIceCandidate = (cand) {
+      if (cand.candidate == null) return;
+      sendSignal('webrtc_ice', {
+        'call_id': callId,
+        'candidate': cand.candidate,
+        'sdp_mid': cand.sdpMid,
+        'sdp_mline_index': cand.sdpMLineIndex,
+      });
+    };
+
+    pc.onTrack = (event) {
+      if (event.streams.isNotEmpty) {
+        _remote = event.streams.first;
+        _markConnected();
+      }
+    };
+
+    pc.onConnectionState = (s) {
+      if (s == RTCPeerConnectionState.RTCPeerConnectionStateConnected) {
+        _markConnected();
+      } else if (s == RTCPeerConnectionState.RTCPeerConnectionStateFailed) {
+        _fail('连接中断');
+      }
+    };
+
+    _pc = pc;
+  }
+
+  Future<void> _openMic() async {
+    if (_local != null) return;
+    final stream = await navigator.mediaDevices.getUserMedia({
+      'audio': {
+        'echoCancellation': true,
+        'noiseSuppression': true,
+        'autoGainControl': true,
+      },
+      'video': false,
+    });
+    _local = stream;
+    for (final track in stream.getAudioTracks()) {
+      await _pc?.addTrack(track, stream);
+    }
+    // 默认走听筒，避免外放啸叫
+    await Helper.setSpeakerphoneOn(false);
+  }
+
+  void _markConnected() {
+    if (state == CallState.active) return;
+    if (state != CallState.connecting && state != CallState.outgoing) return;
+    state = CallState.active;
+    connectedAt = DateTime.now().millisecondsSinceEpoch;
+    _ticker?.cancel();
+    _ticker = Timer.periodic(const Duration(seconds: 1), (_) => notifyListeners());
+    notifyListeners();
+  }
+
+  // ---------------- 收尾 ----------------
+
+  Timer? _timeoutTimer;
+
+  void _startTimeout() {
+    _timeoutTimer?.cancel();
+    // 服务端 60 秒会判定超时，这里稍长一点兜底
+    _timeoutTimer = Timer(const Duration(seconds: 70), () {
+      if (state == CallState.outgoing || state == CallState.incoming) {
+        _finish('无人接听');
+      }
+    });
+  }
+
+  void _fail(String reason) {
+    if (callId != null) {
+      sendSignal('call_end', {'call_id': callId, 'reason': 'error'});
+    }
+    _finish(reason);
+  }
+
+  void _finish(String reason) {
+    endReason = reason;
+    if (state == CallState.idle) return;
+    state = CallState.ended;
+    _stopMedia();
+    notifyListeners();
+    // 让界面把结果展示两秒，再回到空闲
+    Timer(const Duration(seconds: 2), () {
+      if (state == CallState.ended) {
+        state = CallState.idle;
+        notifyListeners();
+      }
+    });
+  }
+
+  void _stopMedia() {
+    _ticker?.cancel();
+    _ticker = null;
+    _timeoutTimer?.cancel();
+    _timeoutTimer = null;
+    _local?.getTracks().forEach((t) => t.stop());
+    _local = null;
+    _remote = null;
+    _pc?.close();
+    _pc = null;
+    _offerSent = false;
+    connectedAt = 0;
+    Helper.setSpeakerphoneOn(false);
+  }
+
+  void _reset() {
+    _stopMedia();
+    callId = null;
+    peerId = 0;
+    peerName = '';
+    muted = false;
+    speaker = false;
+    endReason = '';
+    _offerSent = false;
+  }
+
+  @override
+  void dispose() {
+    _reset();
+    super.dispose();
+  }
+}

@@ -7,6 +7,13 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
 
+    <!-- 语音通话：麦克风 -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <!-- 通话时切换蓝牙耳机（Android 12 起需要） -->
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    <uses-permission android:name="android.permission.CHANGE_NETWORK_STATE" />
+
     <!-- 消息通知 -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
@@ -54,6 +61,11 @@
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="保持即时消息的实时接收" />
         </service>
+
+        <!-- 来电通知上的"拒绝"，后台直接回给对方，不用拉前台 -->
+        <receiver
+            android:name=".CallActionReceiver"
+            android:exported="false" />
 
         <!-- 开机后自动恢复消息服务 -->
         <receiver

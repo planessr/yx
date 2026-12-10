@@ -15,6 +15,9 @@ abstract class RealtimeTransport {
   void close();
   void sendTyping(int chatId);
   void sendRead(int chatId, int messageId);
+
+  /// 通用上行，通话信令走这里
+  void sendEvent(Map<String, dynamic> event);
 }
 
 /// 桌面 / 网页 / iOS：直接在当前进程里连
@@ -46,6 +49,9 @@ class DartTransport implements RealtimeTransport {
 
   @override
   void sendTyping(int chatId) => _client.sendTyping(chatId);
+
+  @override
+  void sendEvent(Map<String, dynamic> event) => _client.send(event);
 }
 
 /// Android：连接由原生前台服务持有，这里只负责转发。
@@ -90,6 +96,15 @@ class NativeTransport implements RealtimeTransport {
             break;
           case '_disconnected':
             _setConnected(false);
+            break;
+          case 'call_action':
+            onEvent?.call({
+              'type': 'call_action',
+              'data': {
+                'action': ev['action'] ?? '',
+                'call_id': ev['call_id'] ?? '',
+              },
+            });
             break;
           case 'open_chat':
             final chatId = (ev['chat_id'] as num?)?.toInt() ?? 0;
@@ -149,6 +164,9 @@ class NativeTransport implements RealtimeTransport {
       'data': {'chat_id': chatId},
     });
   }
+
+  @override
+  void sendEvent(Map<String, dynamic> event) => NativeBridge.sendCommand(event);
 }
 
 /// 按平台挑选实现

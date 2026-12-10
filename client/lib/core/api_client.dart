@@ -186,6 +186,13 @@ class ApiClient {
     return savePath;
   }
 
+  /// 拉连麦配置（STUN / TURN），服务端配了自建中转服就会带上
+  Future<List<Map<String, dynamic>>> iceServers() async {
+    final data = await _request('GET', '/api/v1/ice') as Map<String, dynamic>;
+    final list = data['ice_servers'] as List? ?? [];
+    return list.map((e) => Map<String, dynamic>.from(e as Map)).toList();
+  }
+
   /// 告诉服务端"我已经拿到了"，触发删除倒计时
   Future<void> ackMedia(int mediaId) async {
     await _request('POST', '/api/v1/media/$mediaId/ack', body: const {});

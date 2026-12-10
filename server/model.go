@@ -68,5 +68,17 @@ type InboundEvent struct {
 		ChatID    int64  `json:"chat_id"`
 		MessageID int64  `json:"message_id"`
 		Text      string `json:"text"`
+
+		// 通话相关
+		CallID    string `json:"call_id"`
+		To        int64  `json:"to"`
+		From      int64  `json:"from"`
+		Media     string `json:"media"`
+		SDP       string `json:"sdp"`
+		SDPType   string `json:"sdp_type"`
+		Candidate string `json:"candidate"`
+		MID       string `json:"sdp_mid"`
+		MLine     int    `json:"sdp_mline_index"`
+		Reason    string `json:"reason"`
 	} `json:"data"`
 }

@@ -102,6 +102,7 @@ class ImForegroundService : Service() {
         destroyed = false
         instance = this
         ImNotifications.createChannels(this)
+        ImCallNotifications.createChannel(this)
         startForegroundCompat("正在连接…")
         running = true
     }
@@ -222,6 +223,24 @@ class ImForegroundService : Service() {
 
         // 原样交给 Flutter 层
         ImBus.emit(mapOf("type" to type, "raw" to text))
+
+        // 来电：无论前后台都弹通知，锁屏时直接亮屏
+        if (type == "call_incoming") {
+            val data = obj.optJSONObject("data") ?: return
+            val callId = data.optString("call_id")
+            val fromId = data.optLong("from")
+            val nick = data.optString("from_name").ifBlank { "有人" }
+            if (callId.isNotEmpty() && fromId != myUserId) {
+                ImCallNotifications.showIncoming(this, callId, nick, fromId)
+            }
+        }
+
+        // 通话结束/被取消：把来电通知收掉
+        if (type == "call_ended" || type == "call_canceled" ||
+            type == "call_rejected" || type == "call_failed"
+        ) {
+            ImCallNotifications.cancelCall(this)
+        }
 
         if (type == "message.new" && !ImBus.appInForeground) {
             val data = obj.optJSONObject("data") ?: return

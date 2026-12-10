@@ -36,6 +36,7 @@ type Hub struct {
 	mu      sync.RWMutex
 	clients map[int64]map[*wsClient]bool
 	store   *Store
+	calls   *CallRegistry
 }
 
 func NewHub(st *Store) *Hub {
@@ -143,6 +144,24 @@ func (h *Hub) HandleWS(w http.ResponseWriter, r *http.Request, userID int64) {
 	go c.writeLoop()
 	h.SendTo(userID, Event{Type: "ready", Data: map[string]interface{}{"user_id": userID}})
 
+	// 刚上线：如果正好有人打给他，补一回来电，别让呼叫白白响到超时
+	if pending := h.calls.PendingFor(userID); pending != nil {
+		name := ""
+		if caller, err := h.store.GetUserByID(pending.Caller); err == nil && caller != nil {
+			name = caller.Nickname
+			if name == "" {
+				name = caller.Username
+			}
+		}
+		h.SendTo(userID, Event{Type: "call_incoming", Data: map[string]interface{}{
+			"call_id":   pending.ID,
+			"from":      pending.Caller,
+			"from_name": name,
+			"media":     pending.Media,
+			"resumed":   true,
+		}})
+	}
+
 	c.readLoop() // 阻塞直到断开
 
 	last := h.remove(c)
@@ -219,16 +238,130 @@ func (h *Hub) handleInbound(c *wsClient, ev InboundEvent) {
 		}
 		_ = h.store.SetLastRead(ev.Data.ChatID, c.userID, ev.Data.MessageID)
 		h.BroadcastChat(ev.Data.ChatID, Event{Type: "read", Data: map[string]interface{}{
-			"chat_id":            ev.Data.ChatID,
-			"user_id":            c.userID,
+			"chat_id":              ev.Data.ChatID,
+			"user_id":              c.userID,
 			"last_read_message_id": ev.Data.MessageID,
 		}}, c.userID)
 
 	case "message":
 		// 兜底：允许通过 WS 直接发消息（HTTP 是主通道）
 		h.sendMessageViaWS(c, ev.Data.ChatID, ev.Data.Text)
+
+	// ---- 语音通话信令 ----
+	case "call_invite":
+		h.handleCallInvite(c, ev.Data.To, ev.Data.Media)
+
+	case "call_accept":
+		if sess, ok := h.calls.get(ev.Data.CallID, c.userID); !ok || sess.State != "ringing" {
+			return
+		}
+		h.calls.MarkActive(ev.Data.CallID)
+		if peer, ok := h.calls.Peer(ev.Data.CallID, c.userID); ok {
+			h.SendTo(peer, Event{Type: "call_accepted", Data: map[string]interface{}{
+				"call_id": ev.Data.CallID,
+				"from":    c.userID,
+			}})
+		}
+
+	case "call_reject":
+		if _, ok := h.calls.get(ev.Data.CallID, c.userID); !ok {
+			return
+		}
+		if peer, ok := h.calls.Peer(ev.Data.CallID, c.userID); ok {
+			h.SendTo(peer, Event{Type: "call_rejected", Data: map[string]interface{}{
+				"call_id": ev.Data.CallID,
+				"from":    c.userID,
+			}})
+		}
+		h.calls.End(ev.Data.CallID)
+
+	case "call_cancel":
+		if _, ok := h.calls.get(ev.Data.CallID, c.userID); !ok {
+			return
+		}
+		if peer, ok := h.calls.Peer(ev.Data.CallID, c.userID); ok {
+			h.SendTo(peer, Event{Type: "call_canceled", Data: map[string]interface{}{
+				"call_id": ev.Data.CallID,
+				"from":    c.userID,
+			}})
+		}
+		h.calls.End(ev.Data.CallID)
+
+	case "call_end":
+		if _, ok := h.calls.get(ev.Data.CallID, c.userID); !ok {
+			return
+		}
+		reason := ev.Data.Reason
+		if reason == "" {
+			reason = "hangup"
+		}
+		if peer, ok := h.calls.Peer(ev.Data.CallID, c.userID); ok {
+			h.SendTo(peer, Event{Type: "call_ended", Data: map[string]interface{}{
+				"call_id": ev.Data.CallID,
+				"reason":  reason,
+				"from":    c.userID,
+			}})
+		}
+		h.calls.End(ev.Data.CallID)
+
+	// ---- 媒体通道协商，原样转给对方 ----
+	case "webrtc_offer", "webrtc_answer", "webrtc_ice":
+		if _, ok := h.calls.get(ev.Data.CallID, c.userID); !ok {
+			return
+		}
+		peer, ok := h.calls.Peer(ev.Data.CallID, c.userID)
+		if !ok {
+			return
+		}
+		h.SendTo(peer, Event{Type: ev.Type, Data: map[string]interface{}{
+			"call_id":         ev.Data.CallID,
+			"from":            c.userID,
+			"sdp":             ev.Data.SDP,
+			"sdp_type":        ev.Data.SDPType,
+			"candidate":       ev.Data.Candidate,
+			"sdp_mid":         ev.Data.MID,
+			"sdp_mline_index": ev.Data.MLine,
+		}})
 	}
 }
+
+// 发起呼叫：查对方是否在线、是否忙，再把来电推过去
+func (h *Hub) handleCallInvite(c *wsClient, to int64, media string) {
+	target, err := h.store.GetUserByID(to)
+	if err != nil || target == nil {
+		h.SendTo(c.userID, Event{Type: "call_failed", Data: map[string]interface{}{
+			"reason": "对方不存在",
+		}})
+		return
+	}
+	callID, reason := h.calls.Invite(c.userID, to, media)
+	if callID == "" {
+		h.SendTo(c.userID, Event{Type: "call_failed", Data: map[string]interface{}{
+			"reason": reason,
+		}})
+		return
+	}
+
+	name := ""
+	if me, err := h.store.GetUserByID(c.userID); err == nil && me != nil {
+		name = me.Nickname
+		if name == "" {
+			name = me.Username
+		}
+	}
+
+	h.SendTo(to, Event{Type: "call_incoming", Data: map[string]interface{}{
+		"call_id":   callID,
+		"from":      c.userID,
+		"from_name": name,
+		"media":     media,
+	}})
+	// 给主叫回执，确认已经拨出去了
+	h.SendTo(c.userID, Event{Type: "call_ringing", Data: map[string]interface{}{
+		"call_id": callID,
+	}})
+}
+
 // 当前在线人数（按用户算，一个用户多设备只算一个）
 func (h *Hub) OnlineCount() int {
 	h.mu.RLock()
