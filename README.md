@@ -1,4 +1,4 @@
-# 云信 · 自托管聊天系统
+# 萤讯 · 自托管聊天系统
 
 一套可以自己部署的即时通讯系统，功能对标 Telegram 的基础形态：注册登录、找人、一对一会话、消息实时收发、已读回执、在线状态。
 
@@ -199,7 +199,7 @@ flutter build windows --release
 
 ## 七、安卓后台常驻与消息通知
 
-安卓的进程管理比较激进，App 一退到后台就可能被回收。云信的做法是**把长连接从 Flutter 挪到原生前台服务**里，而不是让 Dart 侧硬扛。
+安卓的进程管理比较激进，App 一退到后台就可能被回收。萤讯的做法是**把长连接从 Flutter 挪到原生前台服务**里，而不是让 Dart 侧硬扛。
 
 - 登录成功后启动前台服务 `ImForegroundService`，由它持有唯一一条 WebSocket，界面关掉也照常运行
 - 服务类型用 `specialUse`。**不能用 `dataSync`**——Android 15 起这类服务每天累计只能跑 6 小时，超时被系统强制停掉，做 IM 必踩这个坑
@@ -219,7 +219,7 @@ App 内"我 → 后台消息与通知"会引导完成：
 
 另外两件手动的事，对存活率影响很大：
 
-- 最近任务界面把云信**往下拉锁定**，一键清理时不会被一起清掉
+- 最近任务界面把萤讯**往下拉锁定**，一键清理时不会被一起清掉
 - 华为/荣耀：应用启动管理改成手动管理，自启动、关联启动、后台活动全开
 
 ### 只有一条连接
@@ -249,3 +249,36 @@ sqlite3 data/yunxin.db ".backup '/backup/yunxin-$(date +%F).db'"
 图片/文件/语音消息、群聊、消息撤回与编辑、@提醒、表情与贴纸、朋友圈/动态、端到端加密、厂商离线推送、多端已读游标同步、管理后台。
 
 通知这块目前的边界要说清楚：服务在，且系统没把进程清掉，消息一定到；如果用户手动强杀 App 或者 ROM 强制清理，本地通知就发不出来，那种场景需要接厂商推送通道（小米/华为/OPPO/vivo 的推送服务或 FCM），属于另一件事。具体评估见 `可行性评估.md`。
+## 十一、签名与自动打包
+
+仓库里带了一条工作流 `.github/workflows/android.yml`，推标签或者手动点一下就能出正式签名的安装包。
+
+### 需要的四个 Secret
+
+在仓库 Settings → Secrets and variables → Actions 里添加：
+
+| Secret 名称 | 内容 |
+| --- | --- |
+| `ANDROID_KEYSTORE_BASE64` | 签名文件 `yingxun-release.jks` 用 base64 编码后的整段文本 |
+| `ANDROID_KEYSTORE_PASSWORD` | keystore 密码 |
+| `ANDROID_KEY_ALIAS` | `yingxun` |
+| `ANDROID_KEY_PASSWORD` | 密钥密码（与 keystore 密码相同） |
+
+生成 base64 的命令（Windows 用 PowerShell 的 `[Convert]::ToBase64String`，Linux/macOS 用下面这条）：
+
+```bash
+base64 -w0 yingxun-release.jks > keystore.txt
+```
+
+### 触发方式
+
+- 推 `v` 开头的标签，例如 `git tag v0.1.1 && git push origin v0.1.1`
+- 或者在 Actions 页面点「Run workflow」手动跑，可以选是否创建 Release
+
+产物会同时存到 Actions 的 Artifacts 和 Release 附件里，文件名形如 `萤讯-0.1.0-2e7eb37.apk`。
+
+### 本地打包
+
+把 `yingxun-release.jks` 放到 `client/android/app/`，把 `key.properties` 放到 `client/android/`，然后 `flutter build apk --release` 出来的就是正式签名的包。这两个文件都在 `.gitignore` 里，不会被提交。
+
+**签名文件丢了就再也无法覆盖安装升级**，务必备份，并且不要提交到任何仓库。
