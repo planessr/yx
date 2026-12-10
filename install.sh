@@ -1,0 +1,425 @@
+#!/usr/bin/env bash
+# 萤讯服务端 一键安装 / 更新 / 重装 / 卸载 脚本
+# 用法：sudo bash install.sh          进入菜单
+#       sudo bash install.sh install  直接安装或更新
+#       sudo bash install.sh status   查看状态
+#       sudo bash install.sh uninstall 卸载
+
+set -uo pipefail
+
+# ============ 可改的配置 ============
+APP_NAME="萤讯"
+SERVICE="yingxun"
+INSTALL_DIR="/opt/yingxun"
+CONF_DIR="/etc/yingxun"
+BIN_NAME="yingxun-server"
+RUN_USER="yingxun"
+REPO="planessr/yx"
+DEFAULT_PORT="8080"
+# 国内下载慢可设成镜像前缀，例如：export GH_PROXY=https://ghfast.top/
+GH_PROXY="${GH_PROXY:-}"
+# ====================================
+
+ENV_FILE="$CONF_DIR/yingxun.env"
+BIN_PATH="$INSTALL_DIR/$BIN_NAME"
+DATA_DIR="$INSTALL_DIR/data"
+SERVICE_FILE="/etc/systemd/system/$SERVICE.service"
+NEW_BIN="/tmp/$BIN_NAME.new"
+
+C_G=$'\033[32m'; C_R=$'\033[31m'; C_Y=$'\033[33m'; C_B=$'\033[36m'; C_D=$'\033[2m'; C_N=$'\033[0m'
+
+ok()   { echo "${C_G}✓${C_N} $*"; }
+err()  { echo "${C_R}✗${C_N} $*"; }
+warn() { echo "${C_Y}!${C_N} $*"; }
+info() { echo "${C_B}·${C_N} $*"; }
+line() { echo "${C_D}────────────────────────────────────────${C_N}"; }
+
+need_root() {
+  if [ "$(id -u)" -ne 0 ]; then
+    err "需要管理员权限，请用：sudo bash $0"
+    exit 1
+  fi
+}
+
+need_systemd() {
+  if ! command -v systemctl >/dev/null 2>&1; then
+    err "这台机器没有 systemd，脚本没法托管服务"
+    exit 1
+  fi
+}
+
+detect_arch() {
+  case "$(uname -m)" in
+    x86_64|amd64)  echo "linux-amd64" ;;
+    aarch64|arm64) echo "linux-arm64" ;;
+    *) err "不支持的处理器架构：$(uname -m)"; exit 1 ;;
+  esac
+}
+
+is_installed() { [ -f "$BIN_PATH" ] && [ -f "$SERVICE_FILE" ]; }
+
+current_version() { [ -f "$INSTALL_DIR/version" ] && cat "$INSTALL_DIR/version" || echo "未记录"; }
+
+current_port() {
+  if [ -f "$ENV_FILE" ]; then
+    local a; a=$(grep -E '^ADDR=' "$ENV_FILE" | head -1 | cut -d= -f2-)
+    echo "${a#:}"
+  else
+    echo "$DEFAULT_PORT"
+  fi
+}
+
+local_ip() { hostname -I 2>/dev/null | awk '{print $1}'; }
+
+# ---------- 下载 ----------
+fetch_bin() {
+  local arch url
+  arch=$(detect_arch)
+  url="${GH_PROXY}https://github.com/${REPO}/releases/latest/download/${BIN_NAME}-${arch}"
+  info "下载地址：$url"
+
+  if ! command -v curl >/dev/null 2>&1 && ! command -v wget >/dev/null 2>&1; then
+    warn "缺少下载工具，正在安装 curl"
+    if command -v apt-get >/dev/null 2>&1; then apt-get update -qq && apt-get install -y -qq curl
+    elif command -v dnf >/dev/null 2>&1; then dnf install -y -q curl
+    elif command -v yum >/dev/null 2>&1; then yum install -y -q curl
+    fi
+  fi
+
+  rm -f "$NEW_BIN"
+  if command -v curl >/dev/null 2>&1; then
+    curl -fL --connect-timeout 20 --retry 3 -o "$NEW_BIN" "$url" || return 1
+  else
+    wget -q --timeout=20 --tries=3 -O "$NEW_BIN" "$url" || return 1
+  fi
+
+  [ -s "$NEW_BIN" ] || { err "下载到的文件是空的"; return 1; }
+  chmod +x "$NEW_BIN"
+  # 简单校验：能不能识别出是 Linux 可执行文件
+  if ! head -c 4 "$NEW_BIN" | grep -q ELF; then
+    err "下载内容不是可执行程序，可能被网络拦截了"; rm -f "$NEW_BIN"; return 1
+  fi
+  ok "下载完成（$(du -h "$NEW_BIN" | cut -f1)）"
+}
+
+# ---------- 环境准备 ----------
+ensure_user() {
+  if ! id -u "$RUN_USER" >/dev/null 2>&1; then
+    useradd -r -s /usr/sbin/nologin -d "$INSTALL_DIR" "$RUN_USER" 2>/dev/null \
+      || useradd -r -s /sbin/nologin -d "$INSTALL_DIR" "$RUN_USER"
+    ok "已创建运行账号 $RUN_USER"
+  fi
+}
+
+write_env() {
+  local port="$1"
+  mkdir -p "$CONF_DIR"
+  if [ -f "$ENV_FILE" ]; then
+    # 保留已有的 JWT 密钥，只改端口
+    if grep -q '^JWT_SECRET=' "$ENV_FILE"; then
+      sed -i "s|^ADDR=.*|ADDR=:$port|" "$ENV_FILE"
+      ok "已更新端口为 $port（登录状态保持不变）"
+      return
+    fi
+  fi
+  local secret; secret=$(head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n')
+  cat > "$ENV_FILE" <<EOF
+ADDR=:$port
+DB_PATH=$DATA_DIR/yingxun.db
+JWT_SECRET=$secret
+EOF
+  ok "已生成配置文件 $ENV_FILE"
+}
+
+write_service() {
+  cat > "$SERVICE_FILE" <<EOF
+[Unit]
+Description=$APP_NAME 服务端
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=$RUN_USER
+Group=$RUN_USER
+WorkingDirectory=$INSTALL_DIR
+EnvironmentFile=$ENV_FILE
+ExecStart=$BIN_PATH
+Restart=always
+RestartSec=3
+LimitNOFILE=65535
+NoNewPrivileges=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target
+EOF
+  systemctl daemon-reload
+  systemctl enable "$SERVICE" >/dev/null 2>&1
+  ok "已注册系统服务"
+}
+
+wait_health() {
+  local port="$1" i
+  for i in $(seq 1 20); do
+    sleep 1
+    if command -v curl >/dev/null 2>&1; then
+      curl -fsS "http://127.0.0.1:$port/healthz" >/dev/null 2>&1 && return 0
+    else
+      (echo > /dev/tcp/127.0.0.1/"$port") >/dev/null 2>&1 && return 0
+    fi
+  done
+  return 1
+}
+
+open_firewall() {
+  local port="$1"
+  if command -v ufw >/dev/null 2>&1 && ufw status 2>/dev/null | grep -q "Status: active"; then
+    ufw allow "$port"/tcp >/dev/null 2>&1 && ok "防火墙已放行 $port 端口"
+  elif command -v firewall-cmd >/dev/null 2>&1 && systemctl is-active --quiet firewalld; then
+    firewall-cmd --permanent --add-port="$port"/tcp >/dev/null 2>&1
+    firewall-cmd --reload >/dev/null 2>&1 && ok "防火墙已放行 $port 端口"
+  fi
+}
+
+show_access() {
+  local port="$1" ip; ip=$(local_ip)
+  line
+  echo "  服务地址（手机端填写）："
+  if [ -n "$ip" ]; then
+    echo "  ${C_G}http://$ip:$port${C_N}"
+  else
+    echo "  ${C_G}http://<服务器公网IP>:$port${C_N}"
+  fi
+  echo "  ${C_D}配置目录 $CONF_DIR${C_N}"
+  echo "  ${C_D}数据目录 $DATA_DIR（删了聊天记录就没了）${C_N}"
+  line
+}
+
+# ---------- 安装 / 更新 ----------
+do_install() {
+  local fresh="$1"   # 1=全新安装  0=更新
+  need_root; need_systemd
+  echo
+  info "${APP_NAME}服务端部署开始"
+
+  if [ "$fresh" = "1" ] && is_installed; then
+    warn "检测到已经装过了，改用更新流程"
+    fresh=0
+  fi
+
+  local port
+  if [ "$fresh" = "1" ]; then
+    port=$(current_port)
+    read -r -p "监听端口 [回车默认 $port]：" ans
+    [ -n "${ans:-}" ] && port="$ans"
+    if ! echo "$port" | grep -qE '^[0-9]+$' || [ "$port" -lt 1 ] || [ "$port" -gt 65535 ]; then
+      err "端口不合法"; return 1
+    fi
+  else
+    port=$(current_port)
+  fi
+
+  mkdir -p "$INSTALL_DIR" "$DATA_DIR"
+  ensure_user
+  write_env "$port"
+
+  # 更新时先备份，出事能回滚
+  if [ "$fresh" = "0" ] && [ -f "$BIN_PATH" ]; then
+    cp -f "$BIN_PATH" "$BIN_PATH.bak" && info "已备份旧程序"
+  fi
+
+  fetch_bin || { err "下载失败，什么都没改"; return 1; }
+
+  systemctl stop "$SERVICE" >/dev/null 2>&1
+  mv -f "$NEW_BIN" "$BIN_PATH"
+  chmod +x "$BIN_PATH"
+  chown -R "$RUN_USER:$RUN_USER" "$INSTALL_DIR" 2>/dev/null
+
+  write_service
+  systemctl restart "$SERVICE"
+
+  if wait_health "$port"; then
+    date '+%Y-%m-%d %H:%M:%S' > "$INSTALL_DIR/version"
+    ok "服务已启动，健康检查通过"
+    open_firewall "$port"
+    show_access "$port"
+    [ "$fresh" = "0" ] && ok "更新完成，聊天数据未动"
+  else
+    err "启动后没响应，正在回滚"
+    if [ -f "$BIN_PATH.bak" ]; then
+      mv -f "$BIN_PATH.bak" "$BIN_PATH"
+      systemctl restart "$SERVICE"
+      warn "已恢复到更新前的版本"
+    fi
+    echo
+    warn "下面是最近的日志，方便排查："
+    journalctl -u "$SERVICE" -n 20 --no-pager
+    return 1
+  fi
+}
+
+# ---------- 重装 ----------
+do_reinstall() {
+  need_root
+  if ! is_installed; then warn "还没装过，直接走安装"; do_install 1; return; fi
+  echo
+  warn "重装会把程序整个替换掉，聊天数据保留"
+  read -r -p "确认继续？(y/N)：" c
+  [ "${c:-N}" = "y" ] || [ "${c:-N}" = "Y" ] || { info "已取消"; return 0; }
+  do_install 0
+}
+
+# ---------- 卸载 ----------
+do_uninstall() {
+  need_root
+  if ! is_installed; then warn "没检测到安装记录"; return 0; fi
+  echo
+  warn "即将停止并移除服务"
+  read -r -p "确认卸载？(y/N)：" c
+  [ "${c:-N}" = "y" ] || [ "${c:-N}" = "Y" ] || { info "已取消"; return 0; }
+
+  systemctl stop "$SERVICE" >/dev/null 2>&1
+  systemctl disable "$SERVICE" >/dev/null 2>&1
+  rm -f "$SERVICE_FILE"; systemctl daemon-reload
+  ok "服务已移除"
+
+  read -r -p "要不要连聊天数据一起删掉？删了无法恢复 (y/N)：" d
+  if [ "${d:-N}" = "y" ] || [ "${d:-N}" = "Y" ]; then
+    rm -rf "$DATA_DIR" && ok "数据已删除"
+  else
+    info "数据保留在 $DATA_DIR"
+  fi
+
+  rm -f "$BIN_PATH" "$BIN_PATH.bak" "$INSTALL_DIR/version"
+  read -r -p "配置文件（含登录密钥）也删掉？(y/N)：" e
+  if [ "${e:-N}" = "y" ] || [ "${e:-N}" = "Y" ]; then
+    rm -rf "$CONF_DIR" && ok "配置已删除"
+  else
+    info "配置保留在 $CONF_DIR"
+  fi
+  ok "卸载完成"
+}
+
+# ---------- 状态 ----------
+do_status() {
+  need_root
+  if ! is_installed; then warn "还没安装"; return 0; fi
+  local port; port=$(current_port)
+  line
+  echo "  ${APP_NAME}服务端"
+  echo "  运行状态：$(systemctl is-active "$SERVICE" 2>/dev/null)"
+  echo "  开机自启：$(systemctl is-enabled "$SERVICE" 2>/dev/null)"
+  echo "  监听端口：$port"
+  echo "  安装时间：$(current_version)"
+  echo "  程序大小：$(du -h "$BIN_PATH" 2>/dev/null | cut -f1)"
+  echo "  数据大小：$(du -sh "$DATA_DIR" 2>/dev/null | cut -f1)"
+  line
+  show_access "$port"
+}
+
+# ---------- 日志 ----------
+do_logs() {
+  need_root
+  is_installed || { warn "还没安装"; return 0; }
+  warn "进入日志后按 q 退出"
+  journalctl -u "$SERVICE" -n 100 -f
+}
+
+# ---------- 改端口 ----------
+do_port() {
+  need_root
+  is_installed || { warn "还没安装"; return 0; }
+  local old; old=$(current_port)
+  read -r -p "新的端口 [当前 $old]：" p
+  [ -z "${p:-}" ] && { info "没改"; return 0; }
+  if ! echo "$p" | grep -qE '^[0-9]+$' || [ "$p" -lt 1 ] || [ "$p" -gt 65535 ]; then
+    err "端口不合法"; return 1
+  fi
+  sed -i "s|^ADDR=.*|ADDR=:$p|" "$ENV_FILE"
+  systemctl restart "$SERVICE"
+  if wait_health "$p"; then
+    ok "端口已改为 $p"
+    open_firewall "$p"
+    show_access "$p"
+  else
+    err "改完起不来，正在还原"
+    sed -i "s|^ADDR=.*|ADDR=:$old|" "$ENV_FILE"
+    systemctl restart "$SERVICE"
+    warn "已恢复为 $old"
+  fi
+}
+
+# ---------- 菜单 ----------
+menu() {
+  while true; do
+    echo
+    line
+    echo "  ${C_B}${APP_NAME}服务端管理${C_N}"
+    line
+    if is_installed; then
+      local st; st=$(systemctl is-active "$SERVICE" 2>/dev/null)
+      if [ "$st" = "active" ]; then
+        echo "  当前状态：${C_G}运行中${C_N} · 端口 $(current_port)"
+      else
+        echo "  当前状态：${C_R}$st${C_N}"
+      fi
+    else
+      echo "  当前状态：${C_Y}未安装${C_N}"
+    fi
+    line
+    if is_installed; then
+      echo "  1) 更新到最新版（保留数据）"
+      echo "  2) 重新安装（保留数据）"
+      echo "  3) 卸载"
+      echo "  4) 查看运行状态"
+      echo "  5) 实时日志"
+      echo "  6) 修改端口"
+    else
+      echo "  1) 立即安装"
+      echo "  2) 查看安装说明"
+    fi
+    echo "  0) 退出"
+    line
+    read -r -p "请选择：" choice
+    if is_installed; then
+      case "${choice:-}" in
+        1) do_install 0 ;;
+        2) do_reinstall ;;
+        3) do_uninstall ;;
+        4) do_status ;;
+        5) do_logs ;;
+        6) do_port ;;
+        0|q|Q) echo "再见"; exit 0 ;;
+        *) warn "没有这个选项" ;;
+      esac
+    else
+      case "${choice:-}" in
+        1) do_install 1 ;;
+        2) help_text ;;
+        0|q|Q) echo "再见"; exit 0 ;;
+        *) warn "没有这个选项" ;;
+      esac
+    fi
+  done
+}
+
+help_text() {
+  echo
+  echo "  安装位置：$INSTALL_DIR"
+  echo "  配置位置：$CONF_DIR/yingxun.env（端口、数据库路径、登录密钥）"
+  echo "  数据位置：$DATA_DIR（聊天记录和账号都在这）"
+  echo "  系统服务：$SERVICE.service，开机自启、崩了自动拉起"
+  echo
+  echo "  装完手机端填：http://服务器IP:端口"
+  echo
+}
+
+case "${1:-}" in
+  install)   do_install 1 ;;
+  update)    do_install 0 ;;
+  reinstall) do_reinstall ;;
+  uninstall) do_uninstall ;;
+  status)    do_status ;;
+  *)         need_root; menu ;;
+esac
