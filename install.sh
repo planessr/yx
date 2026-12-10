@@ -42,9 +42,21 @@ need_root() {
 }
 
 need_systemd() {
-  if ! command -v systemctl >/dev/null 2>&1; then
-    err "这台机器没有 systemd，脚本没法托管服务"
+  if [ ! -d /run/systemd/system ]; then
+    err "这台机器没有运行 systemd，没法把服务装成开机自启的后台服务"
+    echo
+    info "常见于 Docker 容器、WSL、精简系统。"
+    info "如果是容器，直接在容器里跑程序更合适："
+    echo "     ${BIN_NAME} 配合环境变量 ADDR、DB_PATH、JWT_SECRET"
+    info "如果是正常的云服务器或物理机，请确认是 Ubuntu/Debian/CentOS 等标准系统"
     exit 1
+  fi
+  if ! systemctl is-system-running >/dev/null 2>&1; then
+    if [ "$(systemctl is-system-running 2>/dev/null)" != "running" ] && \
+       [ "$(systemctl is-system-running 2>/dev/null)" != "degraded" ]; then
+      err "systemd 状态异常：$(systemctl is-system-running 2>&1 | head -1)"
+      exit 1
+    fi
   fi
 }
 
@@ -301,6 +313,18 @@ do_uninstall() {
   ok "卸载完成"
 }
 
+# ---------- 前台运行（容器、没有 systemd 的环境） ----------
+do_run() {
+  local port="${2:-$DEFAULT_PORT}"
+  mkdir -p "$INSTALL_DIR" "$DATA_DIR"
+  fetch_bin || exit 1
+  mv -f "$NEW_BIN" "$BIN_PATH"; chmod +x "$BIN_PATH"
+  cd "$INSTALL_DIR" || exit 1
+  ok "准备就绪，Ctrl+C 停止"
+  show_access "$port"
+  ADDR=":$port" DB_PATH="$DATA_DIR/yingxun.db" exec "$BIN_PATH"
+}
+
 # ---------- 状态 ----------
 do_status() {
   need_root
@@ -421,5 +445,6 @@ case "${1:-}" in
   reinstall) do_reinstall ;;
   uninstall) do_uninstall ;;
   status)    do_status ;;
+  run)       do_run "$@" ;;
   *)         need_root; menu ;;
 esac
