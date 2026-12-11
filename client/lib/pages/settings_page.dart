@@ -62,6 +62,51 @@ class _SettingsPageState extends State<SettingsPage> {
     );
   }
 
+  String get _themeLabel {
+    switch (app.themeMode) {
+      case ThemeMode.light:
+        return '浅色';
+      case ThemeMode.dark:
+        return '深色';
+      default:
+        return '跟随系统';
+    }
+  }
+
+  Future<void> _pickTheme() async {
+    final v = await showModalBottomSheet<ThemeMode>(
+      context: context,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => Container(
+        decoration: BoxDecoration(
+          color: Yx.card(ctx),
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(18)),
+        ),
+        padding: const EdgeInsets.fromLTRB(8, 12, 8, 20),
+        child: SafeArea(
+          top: false,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (final m in [ThemeMode.system, ThemeMode.light, ThemeMode.dark])
+                ListTile(
+                  title: Text(
+                    m == ThemeMode.system ? '跟随系统' : (m == ThemeMode.light ? '浅色' : '深色'),
+                    style: const TextStyle(fontSize: 15),
+                  ),
+                  trailing: app.themeMode == m
+                      ? const Icon(Icons.check_rounded, color: kBrand, size: 20)
+                      : null,
+                  onTap: () => Navigator.pop(ctx, m),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (v != null) await app.setThemeMode(v);
+  }
+
   @override
   Widget build(BuildContext context) {
     final me = app.me;
@@ -94,6 +139,14 @@ class _SettingsPageState extends State<SettingsPage> {
           ),
           const SizedBox(height: 24),
           const Divider(height: 1),
+          ListTile(
+            leading: Icon(Yx.dark(context) ? Icons.dark_mode_rounded : Icons.light_mode_rounded, color: Yx.dim(context)),
+            title: const Text('外观', style: TextStyle(fontSize: 15)),
+            subtitle: Text(_themeLabel, style: const TextStyle(fontSize: 13)),
+            trailing: const Icon(Icons.chevron_right_rounded, color: Color(0xFFB0B7C3)),
+            onTap: _pickTheme,
+          ),
+          const Divider(height: 1, indent: 56),
           ListTile(
             leading: Icon(Icons.edit_outlined, color: Yx.dim(context)),
             title: const Text('编辑资料', style: TextStyle(fontSize: 15)),

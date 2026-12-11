@@ -23,6 +23,9 @@ class UserAvatar extends StatelessWidget {
     this.avatar = '',
   });
 
+  /// 只要知道是谁，就试着拉一次，服务端没有会回 404，那时候再显示首字母
+  bool get _tryNetwork => avatar.isNotEmpty || id > 0;
+
   /// 头像地址。带上版本号，换了头像立刻换图，不会被旧缓存挡住
   String get _avatarUrl {
     if (avatar.startsWith('http')) return avatar;
@@ -50,7 +53,7 @@ class UserAvatar extends StatelessWidget {
             shape: BoxShape.circle,
           ),
           alignment: Alignment.center,
-          child: avatar.isEmpty
+          child: !_tryNetwork
           ? Text(
             _initial,
             style: TextStyle(

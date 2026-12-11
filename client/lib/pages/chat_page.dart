@@ -155,7 +155,7 @@ class _ChatPageState extends State<ChatPage> {
         final typing = app.isPeerTyping(chat.id);
 
         return Scaffold(
-          backgroundColor: kChatBg,
+          backgroundColor: Yx.dark(context) ? const Color(0xFF10151B) : kChatBg,
           appBar: AppBar(
             titleSpacing: 0,
             title: Row(
@@ -166,6 +166,7 @@ class _ChatPageState extends State<ChatPage> {
                   size: 38,
                   online: peer?.online ?? false,
                   showOnlineDot: true,
+                  avatar: peer?.avatar ?? '',
                 ),
                 const SizedBox(width: 10),
                 Expanded(
@@ -261,7 +262,7 @@ class _ChatPageState extends State<ChatPage> {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          UserAvatar(name: chat.title, id: chat.peer?.id ?? chat.id, size: 80),
+          UserAvatar(name: chat.title, id: chat.peer?.id ?? chat.id, size: 80, avatar: chat.peer?.avatar ?? ''),
           const SizedBox(height: 14),
           Text(chat.title, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
           const SizedBox(height: 6),
@@ -294,20 +295,36 @@ class _ChatPageState extends State<ChatPage> {
     final isMedia = m.type == 'image' || m.type == 'video';
     final isVoice = m.type == 'audio';
 
-    return Align(
-      alignment: mine ? Alignment.centerRight : Alignment.centerLeft,
+    final peer = chat.peer;
+    final avatarSize = 30.0;
+    final avatar = mine
+        ? UserAvatar(
+            name: widget.app.me?.nickname ?? '我',
+            id: widget.app.me?.id ?? 0,
+            size: avatarSize,
+            avatar: widget.app.me?.avatar ?? '',
+          )
+        : UserAvatar(
+            name: peer?.nickname ?? chat.title,
+            id: peer?.id ?? chat.id,
+            size: avatarSize,
+            avatar: peer?.avatar ?? '',
+          );
+
+    return Row(
+      mainAxisAlignment: mine ? MainAxisAlignment.end : MainAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.end,
+      children: [
+        if (!mine) ...[avatar, const SizedBox(width: 6)],
+        Flexible(
       child: ConstrainedBox(
         constraints: BoxConstraints(
-          maxWidth: MediaQuery.of(context).size.width * 0.78,
+          maxWidth: MediaQuery.of(context).size.width * 0.70,
         ),
         child: GestureDetector(
           onLongPress: () => _showMessageMenu(m),
           child: Container(
-          margin: EdgeInsets.only(
-            left: mine ? 24 : 0,
-            right: mine ? 0 : 24,
-            bottom: 6,
-          ),
+          margin: const EdgeInsets.only(bottom: 6),
           padding: isMedia
               ? const EdgeInsets.all(4)
               : isVoice
@@ -374,6 +391,9 @@ class _ChatPageState extends State<ChatPage> {
           ),
         ),
       ),
+        ),
+        if (mine) ...[const SizedBox(width: 6), avatar],
+      ],
     );
   }
 
@@ -961,7 +981,11 @@ class _ChatPageState extends State<ChatPage> {
     }
     final mine = m.senderId == widget.app.me?.id;
     final canEdit = mine && m.type == 'text';
-    final isMedia = m.type == 'image' || m.type == 'video' || m.type == 'file';
+    final isMedia = m.type == 'image' ||
+        m.type == 'video' ||
+        m.type == 'file' ||
+        m.type == 'audio';
+    final toGallery = m.type == 'image' || m.type == 'video';
 
     showModalBottomSheet(
       context: context,
@@ -999,7 +1023,7 @@ class _ChatPageState extends State<ChatPage> {
               if (isMedia)
                 ListTile(
                   leading: const Icon(Icons.download_rounded, size: 21),
-                  title: Text(m.type == 'file' ? '保存到手机' : '保存到相册',
+                  title: Text(toGallery ? '保存到相册' : '保存到手机',
                       style: const TextStyle(fontSize: 15)),
                   onTap: () async {
                     Navigator.pop(ctx);
@@ -1092,6 +1116,11 @@ class _ChatPageState extends State<ChatPage> {
     } else if (m.type == 'video') {
       final ok = await _saveVideoToGallery(local);
       _toast(ok ? '已保存到相册' : '保存失败，检查相册权限');
+    } else if (m.type == 'audio') {
+      final secs = m.media?.duration ?? 0;
+      final ok = await NativeBridge.saveToDownloads(
+          local, '语音_${DateTime.now().millisecondsSinceEpoch}_${secs}s.m4a');
+      _toast(ok ? '已保存到下载目录' : '保存失败');
     } else {
       final name = (m.media?.name.isNotEmpty ?? false) ? m.media!.name : '文件';
       final ok = await NativeBridge.saveToDownloads(local, name);
@@ -1409,7 +1438,7 @@ class _ChatPageState extends State<ChatPage> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            UserAvatar(name: chat.title, id: chat.peer?.id ?? 0, size: 72),
+            UserAvatar(name: chat.title, id: chat.peer?.id ?? 0, size: 72, avatar: chat.peer?.avatar ?? ''),
             const SizedBox(height: 12),
             Text(chat.title, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
             const SizedBox(height: 4),

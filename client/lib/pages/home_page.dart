@@ -222,6 +222,7 @@ class _ChatTile extends StatelessWidget {
               size: 54,
               online: (chat.peer?.online as bool?) ?? false,
               showOnlineDot: true,
+              avatar: (chat.peer?.avatar as String?) ?? '',
             ),
             const SizedBox(width: 12),
             Expanded(

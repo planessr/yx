@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart' show ThemeMode;
 import 'package:flutter_image_compress/flutter_image_compress.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -25,6 +26,15 @@ class AppState extends ChangeNotifier {
   SharedPreferences? _prefs;
 
   bool booting = true;
+
+  /// 外观：跟随系统 / 浅色 / 深色
+  ThemeMode themeMode = ThemeMode.system;
+
+  Future<void> setThemeMode(ThemeMode m) async {
+    themeMode = m;
+    await _prefs?.setString('theme_mode', m.name);
+    notifyListeners();
+  }
   bool get loggedIn => api.token != null && me != null;
   bool connecting = false;
 
@@ -222,6 +232,14 @@ class AppState extends ChangeNotifier {
         ? saved
         : kServer;
     api.baseUrl = serverUrl;
+    // 外观偏好
+    final tm = _prefs?.getString('theme_mode');
+    themeMode = switch (tm) {
+      'light' => ThemeMode.light,
+      'dark' => ThemeMode.dark,
+      _ => ThemeMode.system,
+    };
+
     final token = _prefs?.getString(_kToken);
     if (token != null && token.isNotEmpty) {
       api.token = token;
@@ -494,6 +512,16 @@ class AppState extends ChangeNotifier {
           }
           if (me != null && me!.id == uid) {
             me = me!.copyWith(nickname: nick, avatar: av);
+          }
+          // 会话列表里的对方资料也跟着换
+          for (var i = 0; i < chats.length; i++) {
+            final p = chats[i].peer;
+            if (p != null && p.id == uid) {
+              chats[i] = chats[i].copyWith(
+                title: nick.isEmpty ? chats[i].title : nick,
+                peer: p.copyWith(nickname: nick, avatar: av),
+              );
+            }
           }
           notifyListeners();
         }
