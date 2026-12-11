@@ -44,6 +44,13 @@ func main() {
 
 	srv := &Server{store: store, hub: hub, uploadDir: uploadDir}
 
+	// 对象存储配置存在库里，由管理员在后台页面填
+	if err := store.initSettings(); err != nil {
+		log.Printf("[存储] 配置表初始化失败：%v", err)
+	}
+	initCos()
+	srv.applyCosFromSettings()
+
 	// 中转文件保留时长，可按需调整
 	if v := envInt("MEDIA_GRACE_SECONDS", 300); v > 0 {
 		mediaGrace = time.Duration(v) * time.Second
@@ -74,6 +81,13 @@ func main() {
 	// 连麦配置：走不走自建中转服由这里决定
 	mux.HandleFunc("GET /api/v1/ice", srv.authMiddleware(srv.handleICE))
 
+	// 手机直传对象存储：先要地址，传完回报
+	mux.HandleFunc("POST /api/v1/media/presign", srv.authMiddleware(func(w http.ResponseWriter, r *http.Request) {
+		srv.handleMediaPresign(w, r, uid(r))
+	}))
+	mux.HandleFunc("POST /api/v1/media/{id}/commit", srv.authMiddleware(func(w http.ResponseWriter, r *http.Request) {
+		srv.handleMediaCommit(w, r, uid(r))
+	}))
 	mux.HandleFunc("POST /api/v1/upload", srv.authMiddleware(func(w http.ResponseWriter, r *http.Request) {
 		srv.handleUpload(w, r, uid(r))
 	}))
@@ -99,6 +113,9 @@ func main() {
 	mux.HandleFunc("POST /admin/api/user/password", srv.adminAuth(srv.handleAdminResetPassword))
 	mux.HandleFunc("POST /admin/api/user/delete", srv.adminAuth(srv.handleAdminDeleteUser))
 	mux.HandleFunc("POST /admin/api/user/admin", srv.adminAuth(srv.handleAdminSetAdmin))
+	mux.HandleFunc("GET /admin/api/storage", srv.adminAuth(srv.handleAdminGetStorage))
+	mux.HandleFunc("POST /admin/api/storage", srv.adminAuth(srv.handleAdminSetStorage))
+	mux.HandleFunc("POST /admin/api/storage/test", srv.adminAuth(srv.handleAdminTestStorage))
 	mux.HandleFunc("GET /admin/api/cleanup/config", srv.adminAuth(srv.handleAdminGetCleanup))
 	mux.HandleFunc("POST /admin/api/cleanup/config", srv.adminAuth(srv.handleAdminSetCleanup))
 	mux.HandleFunc("POST /admin/api/cleanup/run", srv.adminAuth(srv.handleAdminRunCleanup))

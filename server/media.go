@@ -24,7 +24,8 @@ var (
 // 一条待中转的文件记录
 type MediaFile struct {
 	ID          int64
-	Path        string // 相对 uploadDir
+	Path        string // 本地相对路径，或对象存储里的键
+	Storage     string // local / cos
 	Kind        string // image / video
 	Size        int64
 	UploaderID  int64
@@ -46,19 +47,25 @@ func (s *Store) mediaMigrate() error {
 		message_id INTEGER NOT NULL DEFAULT 0,
 		created_at INTEGER NOT NULL,
 		delivered_at INTEGER NOT NULL DEFAULT 0,
-		deleted_at INTEGER NOT NULL DEFAULT 0
+		deleted_at INTEGER NOT NULL DEFAULT 0,
+		storage TEXT NOT NULL DEFAULT 'local'
 	)`)
 	if err != nil {
 		return err
 	}
+	// 老库没有 storage 列，补上
+	_, _ = s.db.Exec(`ALTER TABLE media_files ADD COLUMN storage TEXT NOT NULL DEFAULT 'local'`)
 	_, err = s.db.Exec(`CREATE INDEX IF NOT EXISTS idx_media_created ON media_files(created_at)`)
 	return err
 }
 
 // 上传完成后先占个位，此时还不知道属于哪个会话
-func (s *Store) CreateMediaFile(path, kind string, size, uploaderID int64) (int64, error) {
-	res, err := s.db.Exec(`INSERT INTO media_files(path,kind,size,uploader_id,created_at)
-		VALUES(?,?,?,?,?)`, path, kind, size, uploaderID, nowMS())
+func (s *Store) CreateMediaFile(path, storage, kind string, size, uploaderID int64) (int64, error) {
+	if storage == "" {
+		storage = "local"
+	}
+	res, err := s.db.Exec(`INSERT INTO media_files(path,storage,kind,size,uploader_id,created_at)
+		VALUES(?,?,?,?,?,?)`, path, storage, kind, size, uploaderID, nowMS())
 	if err != nil {
 		return 0, err
 	}
@@ -81,9 +88,9 @@ func (s *Store) BindMediaFile(id, chatID, messageID, uploaderID int64) error {
 
 func (s *Store) GetMediaFile(id int64) (*MediaFile, error) {
 	m := &MediaFile{}
-	err := s.db.QueryRow(`SELECT id,path,kind,size,uploader_id,chat_id,message_id,created_at,delivered_at,deleted_at
+	err := s.db.QueryRow(`SELECT id,path,storage,kind,size,uploader_id,chat_id,message_id,created_at,delivered_at,deleted_at
 		FROM media_files WHERE id=?`, id).
-		Scan(&m.ID, &m.Path, &m.Kind, &m.Size, &m.UploaderID, &m.ChatID, &m.MessageID,
+		Scan(&m.ID, &m.Path, &m.Storage, &m.Kind, &m.Size, &m.UploaderID, &m.ChatID, &m.MessageID,
 			&m.CreatedAt, &m.DeliveredAt, &m.DeletedAt)
 	if err != nil {
 		return nil, err
@@ -102,7 +109,7 @@ func (s *Store) AckMediaFile(id, userID int64) error {
 // 找出一批该删的记录：已投递过了等待期，或长期没人领
 func (s *Store) ExpiredMediaFiles(graceMS, ttlMS int64) ([]*MediaFile, error) {
 	now := nowMS()
-	rows, err := s.db.Query(`SELECT id,path,kind,size,uploader_id,chat_id,message_id,created_at,delivered_at,deleted_at
+	rows, err := s.db.Query(`SELECT id,path,storage,kind,size,uploader_id,chat_id,message_id,created_at,delivered_at,deleted_at
 		FROM media_files
 		WHERE deleted_at=0 AND (
 			(delivered_at>0 AND delivered_at < ?) OR
@@ -115,7 +122,7 @@ func (s *Store) ExpiredMediaFiles(graceMS, ttlMS int64) ([]*MediaFile, error) {
 	var out []*MediaFile
 	for rows.Next() {
 		m := &MediaFile{}
-		if err := rows.Scan(&m.ID, &m.Path, &m.Kind, &m.Size, &m.UploaderID, &m.ChatID,
+		if err := rows.Scan(&m.ID, &m.Path, &m.Storage, &m.Kind, &m.Size, &m.UploaderID, &m.ChatID,
 			&m.MessageID, &m.CreatedAt, &m.DeliveredAt, &m.DeletedAt); err != nil {
 			continue
 		}
@@ -130,9 +137,37 @@ func (s *Store) MarkMediaDeleted(id int64) {
 
 // 删掉磁盘上的文件，同时记一笔
 func (s *Server) removeMediaFile(m *MediaFile) {
+	if m.Storage == "cos" {
+		s.removeCosObject(m)
+		return
+	}
 	full := filepath.Join(s.uploadDir, filepath.FromSlash(m.Path))
 	if err := os.Remove(full); err != nil && !os.IsNotExist(err) {
 		log.Printf("[清理] 删除文件失败 %s：%v", m.Path, err)
+		return
+	}
+	s.store.MarkMediaDeleted(m.ID)
+}
+
+// 删掉对象存储里的对象
+func (s *Server) removeCosObject(m *MediaFile) {
+	if cosStore == nil || !cosStore.Enabled {
+		return
+	}
+	req, err := http.NewRequest("DELETE", cosStore.DeleteURL(m.Path), nil)
+	if err != nil {
+		log.Printf("[清理] 构造删除请求失败：%v", err)
+		return
+	}
+	client := &http.Client{Timeout: 20 * time.Second}
+	resp, err := client.Do(req)
+	if err != nil {
+		log.Printf("[清理] 删除对象失败 %s：%v", m.Path, err)
+		return
+	}
+	resp.Body.Close()
+	if resp.StatusCode >= 300 && resp.StatusCode != 404 {
+		log.Printf("[清理] 删除对象返回 %d：%s", resp.StatusCode, m.Path)
 		return
 	}
 	s.store.MarkMediaDeleted(m.ID)
@@ -185,6 +220,12 @@ func (s *Server) handleGetMedia(w http.ResponseWriter, r *http.Request, me int64
 			fail(w, 403, "无权访问这个文件")
 			return
 		}
+	}
+
+	// 放在对象存储上的，给个带签名的临时地址让他自己去拿，本机不落任何流量
+	if m.Storage == "cos" && cosStore != nil && cosStore.Enabled {
+		http.Redirect(w, r, cosStore.DownloadURL(m.Path, 30*time.Minute), http.StatusFound)
+		return
 	}
 
 	full := filepath.Join(s.uploadDir, filepath.FromSlash(m.Path))

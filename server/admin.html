@@ -132,6 +132,7 @@
       <button class="tab on" data-tab="users" onclick="switchTab('users')">用户管理</button>
       <button class="tab" data-tab="clean" onclick="switchTab('clean')">数据清理</button>
       <button class="tab" data-tab="chats" onclick="switchTab('chats')">聊天记录</button>
+      <button class="tab" data-tab="storage" onclick="switchTab('storage')">对象存储</button>
       <button class="tab" data-tab="sys" onclick="switchTab('sys')">系统</button>
     </div>
 
@@ -238,6 +239,43 @@
       </div>
     </div>
 
+    <!-- 对象存储 -->
+    <div id="tab-storage" class="hidden">
+      <div class="panel">
+        <h2>腾讯云对象存储</h2>
+        <div class="hint">
+          填完保存即刻生效，不用重启服务。开启后手机发图片会直接传到对象存储，
+          一个字节都不经过这台服务器，家里宽带的上行完全不占用。
+        </div>
+        <div class="row" style="margin-top:14px">
+          <div class="grow"><label>地域</label><input id="cosRegion" placeholder="如 ap-guangzhou"></div>
+          <div class="grow"><label>存储桶</label><input id="cosBucket" placeholder="如 yingxun-1300000000"></div>
+        </div>
+        <div class="row" style="margin-top:10px">
+          <div class="grow"><label>SecretId</label><input id="cosSecretID" placeholder="访问密钥 ID"></div>
+          <div class="grow"><label>SecretKey</label><input id="cosSecretKey" type="password" placeholder="留空表示不修改"></div>
+        </div>
+        <div class="row" style="margin-top:10px">
+          <div class="grow"><label>目录前缀</label><input id="cosPrefix" placeholder="media"></div>
+          <div style="width:200px;display:flex;align-items:flex-end">
+            <button class="ghost grow" onclick="testStorage()">测试连接</button>
+          </div>
+        </div>
+        <div class="row" style="margin-top:16px">
+          <button onclick="saveStorage()">保存</button>
+          <span id="cosState" style="font-size:13px;color:var(--dim)"></span>
+        </div>
+      </div>
+      <div class="panel">
+        <h2>怎么开通</h2>
+        <div class="hint" style="margin-bottom:0;line-height:2">
+          腾讯云控制台 → 对象存储 → 存储桶列表，复制桶名和所属地域。<br>
+          再进「访问管理 → API 密钥管理」创建一对密钥，填到上面。<br>
+          存储桶权限用私有读写即可，服务端会给每个文件单独发临时通行证。<br>
+          手机上传和下载都不经过本服务器，只占对象存储的流量包。
+        </div>
+      </div>
+    </div>
     <!-- 系统 -->
     <div id="tab-sys" class="hidden">
       <div class="panel">
@@ -371,11 +409,51 @@ function renderSys(){
 }
 
 function switchTab(name){
-  ['users','clean','chats','sys'].forEach(t=>{
+  ['users','clean','chats','storage','sys'].forEach(t=>{
     document.getElementById('tab-'+t).classList.toggle('hidden', t!==name);
     const btn = document.querySelector(`.tab[data-tab="${t}"]`);
     if(btn) btn.classList.toggle('on', t===name);
   });
+  if(name === 'storage') loadStorage();
+}
+
+/* ---------- 对象存储 ---------- */
+async function loadStorage(){
+  try{
+    const d = await api('/storage');
+    document.getElementById('cosRegion').value = d.region || '';
+    document.getElementById('cosBucket').value = d.bucket || '';
+    document.getElementById('cosSecretID').value = d.secret_id || '';
+    document.getElementById('cosSecretKey').value = '';
+    document.getElementById('cosPrefix').value = d.prefix || 'media';
+    document.getElementById('cosState').textContent = d.enabled
+      ? '当前已启用'
+      : '当前未启用，图片仍存在本机';
+    document.getElementById('cosState').style.color = d.enabled ? 'var(--ok)' : 'var(--dim)';
+  }catch(e){}
+}
+
+async function saveStorage(){
+  const body = {
+    region: document.getElementById('cosRegion').value.trim(),
+    bucket: document.getElementById('cosBucket').value.trim(),
+    secret_id: document.getElementById('cosSecretID').value.trim(),
+    secret_key: document.getElementById('cosSecretKey').value,
+    prefix: document.getElementById('cosPrefix').value.trim()
+  };
+  try{
+    const d = await api('/storage', {method:'POST', body: JSON.stringify(body)});
+    toast(d.enabled ? '已保存并启用' : '已保存，配置还不完整', d.enabled ? 'ok' : 'warn');
+    loadStorage();
+  }catch(e){ toast(e.message || '保存失败', 'err'); }
+}
+
+async function testStorage(){
+  toast('正在测试…');
+  try{
+    const d = await api('/storage/test', {method:'POST'});
+    toast(d.message || '读写正常', 'ok');
+  }catch(e){ toast(e.message || '测试失败', 'err'); }
 }
 
 /* ---------- 用户 ---------- */

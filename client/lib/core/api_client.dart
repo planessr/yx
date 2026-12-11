@@ -6,6 +6,13 @@ import 'package:http/http.dart' as http;
 
 import '../models/models.dart';
 
+/// 直传凭证：往 uploadUrl 推文件，成功后用 id 发消息
+class PresignTicket {
+  final int id;
+  final String uploadUrl;
+  PresignTicket({required this.id, required this.uploadUrl});
+}
+
 class ApiException implements Exception {
   final String message;
   ApiException(this.message);
@@ -154,6 +161,75 @@ class ApiClient {
       throw ApiException(json['error']?.toString() ?? '上传失败');
     }
     return (json['data'] as Map<String, dynamic>)['id'] as int;
+  }
+
+  /// 问服务端要一个直传地址。服务端没配对象存储会返回 501。
+  /// 返回 null 表示走老的本机上传。
+  Future<PresignTicket?> presign(String filename, int size, int chatId) async {
+    final resp = await http.post(
+      _uri('/api/v1/media/presign'),
+      headers: {
+        'Content-Type': 'application/json',
+        if (token != null) 'Authorization': 'Bearer $token',
+      },
+      body: jsonEncode({'filename': filename, 'size': size, 'chat_id': chatId}),
+    );
+    if (resp.statusCode == 501) return null;
+    Map<String, dynamic> json;
+    try {
+      json = jsonDecode(resp.body) as Map<String, dynamic>;
+    } catch (_) {
+      throw ApiException('上传失败，请稍后再试');
+    }
+    if (json['ok'] != true) {
+      throw ApiException(json['error']?.toString() ?? '上传失败');
+    }
+    final d = json['data'] as Map<String, dynamic>;
+    return PresignTicket(
+      id: d['id'] as int,
+      uploadUrl: d['upload_url'] as String,
+    );
+  }
+
+  /// 直接把文件推给对象存储，不经过自己的服务器
+  Future<void> uploadDirect(
+    String uploadUrl,
+    File file, {
+    void Function(double)? onProgress,
+  }) async {
+    final size = await file.length();
+    var sent = 0;
+    final stream = file.openRead().transform(
+      StreamTransformer<List<int>, List<int>>.fromHandlers(
+        handleData: (chunk, sink) {
+          sent += chunk.length;
+          if (onProgress != null && size > 0) {
+            onProgress((sent / size).clamp(0.0, 1.0));
+          }
+          sink.add(chunk);
+        },
+      ),
+    );
+    final req = http.StreamedRequest('PUT', Uri.parse(uploadUrl));
+    req.contentLength = size;
+    stream.listen(req.sink.add, onDone: req.sink.close, onError: req.sink.addError);
+    http.StreamedResponse res;
+    try {
+      res = await req.send().timeout(const Duration(minutes: 15));
+    } catch (e) {
+      throw ApiException('上传失败，请检查网络后重试');
+    }
+    await res.stream.drain<void>();
+    if (res.statusCode >= 300) {
+      throw ApiException('上传失败，请稍后再试');
+    }
+  }
+
+  /// 传完回报服务端，让它确认文件真的在
+  Future<int> commitMedia(int id) async {
+    final data = await _request('POST', '/api/v1/media/$id/commit');
+    final d = data as Map<String, dynamic>;
+    return (d['size'] as num?)?.toInt() ?? 0;
   }
 
   /// 下载中转文件到本地，返回保存路径。

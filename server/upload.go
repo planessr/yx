@@ -106,7 +106,7 @@ func (s *Server) handleUpload(w http.ResponseWriter, r *http.Request, me int64) 
 	}
 
 	rel := fmt.Sprintf("%s/%s", month, name)
-	id, err := s.store.CreateMediaFile(rel, kind, written, me)
+	id, err := s.store.CreateMediaFile(rel, "local", kind, written, me)
 	if err != nil {
 		_ = os.Remove(dst)
 		fail(w, 500, "登记文件失败")

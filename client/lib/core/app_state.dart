@@ -558,10 +558,30 @@ class AppState extends ChangeNotifier {
       uploadProgress[clientId] = 0;
       notifyListeners();
 
-      final mediaId = await api.uploadFile(toSend, onProgress: (p) {
-        uploadProgress[clientId] = p;
-        notifyListeners();
-      });
+      // 服务端配了对象存储就直接传过去，不占自己服务器的上行
+      int mediaId;
+      final filename = toSend.path.split(Platform.pathSeparator).last;
+      final total = await toSend.length();
+      PresignTicket? ticket;
+      try {
+        ticket = await api.presign(filename, total, chatId);
+      } catch (_) {
+        // 对象存储那边出问题就退回本机上传，别让消息发不出去
+        ticket = null;
+      }
+      if (ticket != null) {
+        await api.uploadDirect(ticket.uploadUrl, toSend, onProgress: (p) {
+          uploadProgress[clientId] = p;
+          notifyListeners();
+        });
+        await api.commitMedia(ticket.id);
+        mediaId = ticket.id;
+      } else {
+        mediaId = await api.uploadFile(toSend, onProgress: (p) {
+          uploadProgress[clientId] = p;
+          notifyListeners();
+        });
+      }
 
       final size = await toSend.length();
       final media = Media(

@@ -1,0 +1,126 @@
+package main
+
+import (
+	"encoding/json"
+	"log"
+	"net/http"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// 手机直传流程：
+//   1. POST /api/v1/media/presign  拿到一个临时上传地址
+//   2. 手机自己把文件 PUT 到这个地址
+//   3. POST /api/v1/media/{id}/commit 告诉服务端传完了
+// 文件全程不经过本机。
+
+type presignReq struct {
+	Filename string `json:"filename"`
+	Size     int64  `json:"size"`
+	ChatID   int64  `json:"chat_id"`
+}
+
+func (s *Server) handleMediaPresign(w http.ResponseWriter, r *http.Request, me int64) {
+	if cosStore == nil || !cosStore.Enabled {
+		// 没配对象存储就告诉客户端走老路子
+		fail(w, 501, "未启用对象存储")
+		return
+	}
+	var req presignReq
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		fail(w, 400, "参数不对")
+		return
+	}
+	ext := strings.ToLower(filepath.Ext(req.Filename))
+	kind, okExt := allowExt[ext]
+	if !okExt {
+		fail(w, 415, "不支持这种文件格式")
+		return
+	}
+	if kind == "video" {
+		fail(w, 415, "暂不支持发送视频")
+		return
+	}
+	if req.Size > maxImageBytes {
+		fail(w, 413, "图片不能超过 20MB")
+		return
+	}
+	if req.ChatID > 0 && !s.store.IsMember(req.ChatID, me) {
+		fail(w, 403, "不在这个会话里")
+		return
+	}
+
+	key := cosKey(cosStore.Prefix, ext)
+	id, err := s.store.CreateMediaFile(key, "cos", kind, req.Size, me)
+	if err != nil {
+		fail(w, 500, "创建失败")
+		return
+	}
+
+	ok(w, map[string]interface{}{
+		"id":         id,
+		"upload_url": cosStore.UploadURL(key, 15*time.Minute),
+		"expires_in": 900,
+	})
+}
+
+// 手机传完后回报，这里核对一下对象真的在
+func (s *Server) handleMediaCommit(w http.ResponseWriter, r *http.Request, me int64) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil || id <= 0 {
+		fail(w, 400, "参数不对")
+		return
+	}
+	m, err := s.store.GetMediaFile(id)
+	if err != nil {
+		fail(w, 404, "文件不存在")
+		return
+	}
+	if m.UploaderID != me {
+		fail(w, 403, "不是你的文件")
+		return
+	}
+	if m.Storage != "cos" {
+		ok(w, map[string]interface{}{"size": m.Size})
+		return
+	}
+
+	size, err := cosHeadSize(m.Path)
+	if err != nil {
+		log.Printf("[对象存储] 校验失败 %s：%v", m.Path, err)
+		fail(w, 422, "文件没有传成功")
+		return
+	}
+	ok(w, map[string]interface{}{"size": size})
+}
+
+// 问对象存储这个文件多大，顺便确认它真存在
+func cosHeadSize(key string) (int64, error) {
+	req, err := http.NewRequest("HEAD", cosStore.DownloadURL(key, 10*time.Minute), nil)
+	if err != nil {
+		return 0, err
+	}
+	client := &http.Client{Timeout: 20 * time.Second}
+	resp, err := client.Do(req)
+	if err != nil {
+		return 0, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode == 404 {
+		return 0, errNotUploaded
+	}
+	if resp.StatusCode >= 300 {
+		return 0, errStatus(resp.StatusCode)
+	}
+	return resp.ContentLength, nil
+}
+
+type simpleErr string
+
+func (e simpleErr) Error() string { return string(e) }
+
+var errNotUploaded = simpleErr("对象不存在")
+
+func errStatus(code int) simpleErr { return simpleErr("状态码 " + strconv.Itoa(code)) }
