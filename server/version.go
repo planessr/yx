@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"strconv"
 	"sync"
 	"time"
 )
@@ -53,7 +54,8 @@ func fetchManifest() *updateManifest {
 
 	for _, prefix := range ghMirrors {
 		go func(prefix string) {
-			url := prefix + ghReleaseBase + "latest.json"
+			// 加时间戳破掉加速源的 CDN 缓存，否则刚发布的版本要等好几分钟才认得出
+			url := prefix + ghReleaseBase + "latest.json?t=" + strconv.FormatInt(time.Now().Unix(), 10)
 			resp, err := client.Get(url)
 			if err != nil {
 				ch <- result{}
