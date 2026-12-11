@@ -260,8 +260,6 @@ class _SettingsPageState extends State<SettingsPage> {
               style: TextStyle(fontSize: 13, color: Yx.dim(context)),
             ),
           ),
-          const SizedBox(height: 10),
-          Center(child: LinkStatus.dotOnly(context, app.linkState, size: 10)),
           const SizedBox(height: 22),
           _group(context, [
             _tile(context,
@@ -318,9 +316,20 @@ class _SettingsPageState extends State<SettingsPage> {
           GestureDetector(
             onTap: _tapVersion,
             child: Center(
-              child: Text(
-                '萤讯 $buildVersionText',
-                style: TextStyle(fontSize: 11.5, color: Yx.dim(context).withValues(alpha: 0.8)),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  LinkStatus.dotOnly(context, app.linkState, size: 5.5),
+                  Flexible(
+                    child: Text(
+                      '萤讯 $buildVersionText',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        color: Yx.dim(context).withValues(alpha: 0.8),
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ),
           ),

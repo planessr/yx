@@ -54,19 +54,22 @@ class _ContactsPageState extends State<ContactsPage> {
       if (!mounted) return;
       setState(() => _opening = false);
       await Navigator.of(context).push(
-        MaterialPageRoute(builder: (_) => ChatPage(app: widget.app, chat: chat)),
+        MaterialPageRoute(
+          builder: (_) => ChatPage(app: widget.app, chat: chat),
+        ),
       );
     } catch (e) {
       if (!mounted) return;
       setState(() => _opening = false);
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString())));
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(e.toString())));
     }
   }
 
   Future<void> _goAddFriend() async {
-    await Navigator.of(context).push(
-      MaterialPageRoute(builder: (_) => AddFriendPage(app: widget.app)),
-    );
+    await Navigator.of(
+      context,
+    ).push(MaterialPageRoute(builder: (_) => AddFriendPage(app: widget.app)));
     _refresh();
   }
 
@@ -75,7 +78,8 @@ class _ContactsPageState extends State<ContactsPage> {
       await widget.app.respondFriend(r.id, accept);
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString())));
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(e.toString())));
     }
   }
 
@@ -102,47 +106,94 @@ class _ContactsPageState extends State<ContactsPage> {
           physics: const AlwaysScrollableScrollPhysics(),
           children: [
             // 新的朋友
-            ListTile(
-              contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 2),
-              leading: Container(
-                width: 46,
-                height: 46,
-                decoration: BoxDecoration(
-                  color: const Color(0xFFFF9F43),
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: const Icon(Icons.person_add_alt_1_rounded, color: Colors.white, size: 24),
-              ),
-              title: const Text('新的朋友', style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w500)),
-              trailing: reqs.isEmpty
-                  ? const Icon(Icons.chevron_right_rounded, color: Color(0xFFC4CBD4))
-                  : Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                      decoration: BoxDecoration(color: const Color(0xFFF04438), borderRadius: BorderRadius.circular(10)),
-                      child: Text('${reqs.length}',
-                          style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w600)),
-                    ),
-              onTap: () async {
-                await showModalBottomSheet(
-                  context: context,
-                  backgroundColor: Colors.transparent,
-                  builder: (_) => _RequestSheet(
-                    app: widget.app,
-                    requests: reqs,
-                    onAccept: (r) => _respond(r, true),
-                    onReject: (r) => _respond(r, false),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 3),
+              child: Material(
+                color: Yx.card(context),
+                borderRadius: BorderRadius.circular(16),
+                clipBehavior: Clip.antiAlias,
+                child: Container(
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(color: Yx.line(context), width: 0.7),
                   ),
-                );
-                _refresh();
-              },
+                  child: ListTile(
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 2,
+                    ),
+                    leading: Container(
+                      width: 46,
+                      height: 46,
+                      decoration: BoxDecoration(
+                        color: Yx.accent(context).withValues(alpha: 0.16),
+                        borderRadius: BorderRadius.circular(13),
+                      ),
+                      child: Icon(
+                        Icons.person_add_alt_1_rounded,
+                        color: Yx.accent(context),
+                        size: 23,
+                      ),
+                    ),
+                    title: const Text(
+                      '新的朋友',
+                      style: TextStyle(
+                        fontSize: 15.5,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                    trailing: reqs.isEmpty
+                        ? const Icon(
+                            Icons.chevron_right_rounded,
+                            color: Color(0xFFC4CBD4),
+                          )
+                        : Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 7,
+                              vertical: 2,
+                            ),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFF04438),
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            child: Text(
+                              '${reqs.length}',
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                    onTap: () async {
+                      await showModalBottomSheet(
+                        context: context,
+                        backgroundColor: Colors.transparent,
+                        builder: (_) => _RequestSheet(
+                          app: widget.app,
+                          requests: reqs,
+                          onAccept: (r) => _respond(r, true),
+                          onReject: (r) => _respond(r, false),
+                        ),
+                      );
+                      _refresh();
+                    },
+                  ),
+                ),
+              ),
             ),
-            const Divider(height: 1, indent: 72),
-            if (_loading) const LinearProgressIndicator(minHeight: 2, color: kBrand),
+            const SizedBox(height: 8),
+            if (_loading)
+              const LinearProgressIndicator(minHeight: 2, color: kBrand),
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 14, 16, 6),
               child: Text(
                 friends.isEmpty ? '还没有好友' : '好友 · ${friends.length}',
-                style: const TextStyle(fontSize: 12.5, color: Color(0xFF9AA3AF), fontWeight: FontWeight.w500),
+                style: const TextStyle(
+                  fontSize: 12.5,
+                  color: Color(0xFF9AA3AF),
+                  fontWeight: FontWeight.w500,
+                ),
               ),
             ),
             if (friends.isEmpty && !_loading)
@@ -158,24 +209,91 @@ class _ContactsPageState extends State<ContactsPage> {
                     const SizedBox(height: 18),
                     OutlinedButton.icon(
                       onPressed: _goAddFriend,
-                      icon: const Icon(Icons.person_add_alt_1_rounded, size: 18),
+                      icon: const Icon(
+                        Icons.person_add_alt_1_rounded,
+                        size: 18,
+                      ),
                       label: const Text('添加朋友'),
                     ),
                   ],
                 ),
               ),
-            ...friends.map((u) => ListTile(
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
-                  leading: UserAvatar(name: u.nickname, id: u.id, size: 46, avatar: u.avatar, online: u.online, showOnlineDot: true),
-                  title: Text(u.nickname, style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w500)),
-                  subtitle: Text('@${u.username}',
-                      style: const TextStyle(fontSize: 13, color: Color(0xFF8A939F))),
-                  trailing: _opening
-                      ? const SizedBox(
-                          width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: kBrand))
-                      : Icon(Icons.chat_bubble_outline_rounded, size: 20, color: Yx.accent(context)),
-                  onTap: () => _open(u),
-                )),
+            ...friends.map(
+              (u) => Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 3,
+                ),
+                child: Material(
+                  color: Yx.card(context),
+                  borderRadius: BorderRadius.circular(16),
+                  clipBehavior: Clip.antiAlias,
+                  child: InkWell(
+                    onTap: _opening ? null : () => _open(u),
+                    child: Container(
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(color: Yx.line(context), width: 0.7),
+                      ),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 12,
+                      ),
+                      child: Row(
+                        children: [
+                          UserAvatar(
+                            name: u.nickname,
+                            id: u.id,
+                            size: 46,
+                            avatar: u.avatar,
+                            online: u.online,
+                            showOnlineDot: true,
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  u.nickname,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 16,
+                                    fontWeight: FontWeight.w600,
+                                    color: Yx.fg(context),
+                                  ),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  '@${u.username}',
+                                  style: TextStyle(
+                                    fontSize: 12.5,
+                                    color: Yx.dim(context),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          if (_opening)
+                            const SizedBox(
+                              width: 18,
+                              height: 18,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          else
+                            Icon(
+                              Icons.chat_bubble_outline_rounded,
+                              size: 20,
+                              color: Yx.accent(context),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
           ],
         ),
       ),
@@ -210,15 +328,24 @@ class _RequestSheet extends StatelessWidget {
           Container(
             width: 38,
             height: 4,
-            decoration: BoxDecoration(color: const Color(0xFFE3E7ED), borderRadius: BorderRadius.circular(2)),
+            decoration: BoxDecoration(
+              color: const Color(0xFFE3E7ED),
+              borderRadius: BorderRadius.circular(2),
+            ),
           ),
           const SizedBox(height: 14),
-          const Text('新的朋友', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
+          const Text(
+            '新的朋友',
+            style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+          ),
           const SizedBox(height: 8),
           if (requests.isEmpty)
             const Padding(
               padding: EdgeInsets.symmetric(vertical: 30),
-              child: Text('没有待处理的申请', style: TextStyle(fontSize: 14, color: Color(0xFF9AA3AF))),
+              child: Text(
+                '没有待处理的申请',
+                style: TextStyle(fontSize: 14, color: Color(0xFF9AA3AF)),
+              ),
             )
           else
             ConstrainedBox(
@@ -232,19 +359,34 @@ class _RequestSheet extends StatelessWidget {
                   final p = r.peer;
                   return Row(
                     children: [
-                      UserAvatar(name: p?.nickname ?? '?', id: p?.id ?? 0, size: 44, avatar: p?.avatar ?? ''),
+                      UserAvatar(
+                        name: p?.nickname ?? '?',
+                        id: p?.id ?? 0,
+                        size: 44,
+                        avatar: p?.avatar ?? '',
+                      ),
                       const SizedBox(width: 12),
                       Expanded(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text(p?.nickname ?? '未知用户',
-                                style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w500)),
+                            Text(
+                              p?.nickname ?? '未知用户',
+                              style: const TextStyle(
+                                fontSize: 15,
+                                fontWeight: FontWeight.w500,
+                              ),
+                            ),
                             if (r.message.isNotEmpty)
-                              Text(r.message,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(fontSize: 12.5, color: Color(0xFF8A939F))),
+                              Text(
+                                r.message,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 12.5,
+                                  color: Color(0xFF8A939F),
+                                ),
+                              ),
                           ],
                         ),
                       ),
@@ -260,7 +402,11 @@ class _RequestSheet extends StatelessWidget {
                           onReject(r);
                           Navigator.of(context).pop();
                         },
-                        icon: const Icon(Icons.close_rounded, size: 20, color: Color(0xFF9AA3AF)),
+                        icon: const Icon(
+                          Icons.close_rounded,
+                          size: 20,
+                          color: Color(0xFF9AA3AF),
+                        ),
                       ),
                     ],
                   );
