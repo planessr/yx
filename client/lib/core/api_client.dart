@@ -39,14 +39,14 @@ class ApiClient {
             .timeout(const Duration(seconds: 15));
       }
     } catch (e) {
-      throw ApiException('连不上服务器，请检查地址和网络（$e）');
+      throw ApiException('连不上服务器，请检查网络后重试');
     }
 
     Map<String, dynamic> json;
     try {
       json = jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>;
     } catch (_) {
-      throw ApiException('服务器返回异常（HTTP ${res.statusCode}）');
+      throw ApiException('服务器开小差了，请稍后再试');
     }
     if (json['ok'] != true) {
       throw ApiException(json['error']?.toString() ?? '请求失败');
@@ -140,7 +140,7 @@ class ApiClient {
     try {
       res = await req.send().timeout(const Duration(minutes: 10));
     } catch (e) {
-      throw ApiException('上传失败，请检查网络（$e）');
+      throw ApiException('上传失败，请检查网络后重试');
     }
 
     final body = await res.stream.bytesToString();
@@ -148,7 +148,7 @@ class ApiClient {
     try {
       json = jsonDecode(body) as Map<String, dynamic>;
     } catch (_) {
-      throw ApiException('上传失败（HTTP ${res.statusCode}）');
+      throw ApiException('上传失败，请稍后再试');
     }
     if (json['ok'] != true) {
       throw ApiException(json['error']?.toString() ?? '上传失败');
@@ -165,10 +165,10 @@ class ApiClient {
     if (token != null) req.headers['Authorization'] = 'Bearer $token';
     final res = await http.Client().send(req);
     if (res.statusCode == 410) {
-      throw ApiException('文件已被清理');
+      throw ApiException('文件已过期');
     }
     if (res.statusCode != 200) {
-      throw ApiException('下载失败（HTTP ${res.statusCode}）');
+      throw ApiException('下载失败，请稍后再试');
     }
     final total = res.contentLength ?? 0;
     final file = File(savePath);

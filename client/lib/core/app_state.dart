@@ -15,6 +15,10 @@ import 'transport.dart';
 class AppState extends ChangeNotifier {
   static const _kServer = 'server_url';
   static const _kToken = 'auth_token';
+  static const _kCustom = 'custom_server_on';
+
+  /// 内置服务器地址，界面上不再展示也不允许普通用户改
+  static const kServer = 'https://yx.xbone.fyi';
 
   final ApiClient api = ApiClient();
   RealtimeTransport? _rt;
@@ -24,7 +28,13 @@ class AppState extends ChangeNotifier {
   bool get loggedIn => api.token != null && me != null;
   bool connecting = false;
 
-  String serverUrl = 'http://127.0.0.1:8088';
+  /// 曾经连上过：用来区分「连接中」和「连接失败」
+  bool hasEverConnected = false;
+
+  /// 是否放开自定义地址（连点版本号七次打开，平时是关的）
+  bool customServerEnabled = false;
+
+  String serverUrl = kServer;
   User? me;
 
   List<Chat> chats = [];
@@ -134,6 +144,35 @@ class AppState extends ChangeNotifier {
 
   bool get realtimeConnected => _rt?.connected ?? false;
 
+  /// 顶部状态条文案：连上就返回 null，不占位置
+  String? get linkHint {
+    if (realtimeConnected) return null;
+    return hasEverConnected ? '连接失败，点此重试' : '连接中…';
+  }
+
+  /// 手动重连（点顶部提示条时调用）
+  void reconnect() {
+    if (api.token == null || me == null) return;
+    connecting = true;
+    hasEverConnected = false;
+    notifyListeners();
+    _rt?.close();
+    _rt = null;
+    _startRealtime();
+  }
+
+  /// 隐藏入口开关：打开后才允许改地址
+  Future<void> setCustomServerEnabled(bool on) async {
+    customServerEnabled = on;
+    await _prefs?.setBool(_kCustom, on);
+    if (!on) {
+      serverUrl = kServer;
+      api.baseUrl = kServer;
+      await _prefs?.setString(_kServer, kServer);
+    }
+    notifyListeners();
+  }
+
   /// 所有会话未读总数（底部导航角标）
   int get totalUnread => chats.fold(0, (s, c) => s + c.unreadCount);
 
@@ -159,7 +198,12 @@ class AppState extends ChangeNotifier {
     _prefs = await SharedPreferences.getInstance();
     // 上次存的附件先认回来，省得重复下载（服务端那份可能已经被清了）
     await _loadLocalMedia();
-    serverUrl = _prefs?.getString(_kServer) ?? serverUrl;
+    customServerEnabled = _prefs?.getBool(_kCustom) ?? false;
+    // 地址写死在内置域名上，老版本存的内网 IP 一律不再使用
+    final saved = _prefs?.getString(_kServer);
+    serverUrl = (customServerEnabled && saved != null && saved.isNotEmpty)
+        ? saved
+        : kServer;
     api.baseUrl = serverUrl;
     final token = _prefs?.getString(_kToken);
     if (token != null && token.isNotEmpty) {
@@ -248,6 +292,7 @@ class AppState extends ChangeNotifier {
     _rt!.onConnectionChange = (ok) {
       connecting = !ok;
       if (ok) {
+        hasEverConnected = true;
         // 重连成功补一次数据，防止漏消息
         loadChats(silent: true);
         final id = currentChatId;

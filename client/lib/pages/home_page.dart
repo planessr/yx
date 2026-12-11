@@ -120,6 +120,24 @@ class _ChatsTab extends StatelessWidget {
             ),
           ),
         ],
+        // 断线时像电报那样在标题下压一条细提示，连上就自动消失
+        bottom: app.linkHint == null
+            ? null
+            : PreferredSize(
+                preferredSize: const Size.fromHeight(22),
+                child: InkWell(
+                  onTap: app.reconnect,
+                  child: SizedBox(
+                    height: 22,
+                    child: Center(
+                      child: Text(
+                        app.linkHint!,
+                        style: const TextStyle(fontSize: 12, color: Color(0xFF8A939F)),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
       ),
       body: RefreshIndicator(
         color: kBrand,

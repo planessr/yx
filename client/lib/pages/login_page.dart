@@ -15,7 +15,6 @@ class _LoginPageState extends State<LoginPage> {
   final _user = TextEditingController();
   final _pass = TextEditingController();
   final _nick = TextEditingController();
-  final _server = TextEditingController();
 
   bool _isRegister = false;
   bool _busy = false;
@@ -23,17 +22,10 @@ class _LoginPageState extends State<LoginPage> {
   String? _error;
 
   @override
-  void initState() {
-    super.initState();
-    _server.text = widget.app.serverUrl;
-  }
-
-  @override
   void dispose() {
     _user.dispose();
     _pass.dispose();
     _nick.dispose();
-    _server.dispose();
     super.dispose();
   }
 
@@ -52,7 +44,6 @@ class _LoginPageState extends State<LoginPage> {
       _error = null;
     });
     try {
-      await widget.app.setServer(_server.text);
       if (_isRegister) {
         await widget.app.register(_user.text, _pass.text, _nick.text);
       } else {
@@ -146,14 +137,6 @@ class _LoginPageState extends State<LoginPage> {
                     dark: true,
                   ),
                 ],
-                const SizedBox(height: 12),
-                _field(
-                  controller: _server,
-                  hint: '服务器地址，如 http://192.168.1.10:8080',
-                  icon: Icons.dns_outlined,
-                  dark: true,
-                  keyboard: TextInputType.url,
-                ),
 
                 if (_error != null) ...[
                   const SizedBox(height: 14),
