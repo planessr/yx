@@ -62,7 +62,7 @@ jobs:
 
       - name: 打包
         working-directory: client
-        run: flutter build apk --release
+        run: flutter build apk --release --target-platform android-arm64 --tree-shake-icons
 
       - name: 读取版本号
         id: ver

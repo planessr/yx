@@ -44,6 +44,8 @@ android {
         }
     }
 
+    // 只打 64 位这件事交给打包命令的 --target-platform android-arm64 控制，
+    // 这里再写 abiFilters 会和 Flutter 插件自己设的冲突
     buildTypes {
         release {
             signingConfig = if (hasReleaseKey) {
@@ -51,6 +53,20 @@ android {
             } else {
                 signingConfigs.getByName("debug")
             }
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro"
+            )
+        }
+    }
+
+    // 插件（尤其是语音通话用的 WebRTC）会把自己的 32 位和模拟器库一起塞进来，
+    // 手机用不上，这里直接从包里剔掉，能省几十兆
+    packaging {
+        jniLibs {
+            excludes += setOf("lib/x86_64/**", "lib/armeabi-v7a/**")
         }
     }
 
