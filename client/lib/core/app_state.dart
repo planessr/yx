@@ -904,7 +904,7 @@ class AppState extends ChangeNotifier {
         compressed = prepared ?? await _compressImage(file);
         if (compressed != null) toSend = compressed;
       } else if (kind == 'video' && prepared != null) {
-        // 视频已在外面压好了，直接传压缩版
+        // 视频在外面已经压好了，直接传压缩版
         compressed = prepared;
         toSend = prepared;
       }
@@ -1023,7 +1023,7 @@ class AppState extends ChangeNotifier {
     }
   }
 
-  /// 压缩视频：压到 480p 中等质量，30 秒的短片一般能落到 10MB 以内
+  /// 压缩视频：中等质量重编码，30 秒短片一般能控制在 10MB 上下
   Future<File?> compressVideo(File input) async {
     try {
       final info = await VideoCompress.compressVideo(
@@ -1031,18 +1031,16 @@ class AppState extends ChangeNotifier {
         quality: VideoQuality.MediumQuality,
         deleteOrigin: false,
         includeAudio: true,
-      );
+      ).timeout(const Duration(seconds: 180));
       final out = info?.file;
       if (out == null) return null;
-      // 压完反而更大就别用了
+      // 压完反而更大就没意义
       final a = await input.length();
       final b = await out.length();
       if (b >= a) return null;
       return out;
     } catch (_) {
       return null;
-    } finally {
-      VideoCompress.deleteAllCache().catchError((_) => <String>[]);
     }
   }
 

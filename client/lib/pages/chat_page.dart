@@ -17,7 +17,6 @@ import '../core/theme.dart';
 import '../models/models.dart';
 import '../utils/time_text.dart';
 import '../widgets/user_avatar.dart';
-import 'camera_page.dart';
 import 'image_viewer_page.dart';
 import 'video_player_page.dart';
 
@@ -1227,10 +1226,19 @@ class _ChatPageState extends State<ChatPage> {
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  _attachItem(Icons.camera_alt_rounded, '拍摄', const Color(0xFF6FBF3C), () {
-                    Navigator.pop(ctx);
-                    _openCamera();
-                  }),
+                  _attachItem(
+                    Icons.camera_alt_rounded,
+                    '拍摄',
+                    const Color(0xFF6FBF3C),
+                    () {
+                      Navigator.pop(ctx);
+                      _shootPhoto();
+                    },
+                    onLongPress: () {
+                      Navigator.pop(ctx);
+                      _shootVideo();
+                    },
+                  ),
                   _attachItem(Icons.photo_library_rounded, '图片', const Color(0xFF4C8DFF), () {
                     Navigator.pop(ctx);
                     _pickImage();
@@ -1252,9 +1260,11 @@ class _ChatPageState extends State<ChatPage> {
     );
   }
 
-  Widget _attachItem(IconData icon, String label, Color color, VoidCallback onTap) {
+  Widget _attachItem(IconData icon, String label, Color color, VoidCallback onTap,
+      {VoidCallback? onLongPress}) {
     return InkWell(
       onTap: onTap,
+      onLongPress: onLongPress,
       borderRadius: BorderRadius.circular(14),
       child: SizedBox(
         width: 72,
@@ -1277,23 +1287,33 @@ class _ChatPageState extends State<ChatPage> {
     );
   }
 
-  Future<void> _openCamera() async {
-    CameraResult? res;
+  /// 点一下：调系统相机拍照
+  Future<void> _shootPhoto() async {
+    XFile? x;
     try {
-      res = await Navigator.of(context).push<CameraResult>(
-        MaterialPageRoute(builder: (_) => const CameraPage()),
-      );
-    } catch (_) {
-      _toast('相机打不开');
+      x = await ImagePicker().pickImage(source: ImageSource.camera);
+    } catch (e) {
+      _toast('相机打不开：$e');
       return;
     }
-    if (res == null || !mounted) return;
-    final f = File(res.path);
-    if (res.isVideo) {
-      await _sendPickedVideo(f);
-    } else {
-      await _sendPickedImage(f);
+    if (x == null || !mounted) return;
+    await _sendPickedImage(File(x.path));
+  }
+
+  /// 长按：调系统相机录像，最多 30 秒
+  Future<void> _shootVideo() async {
+    XFile? x;
+    try {
+      x = await ImagePicker().pickVideo(
+        source: ImageSource.camera,
+        maxDuration: const Duration(seconds: 30),
+      );
+    } catch (e) {
+      _toast('录像打不开：$e');
+      return;
     }
+    if (x == null || !mounted) return;
+    await _sendPickedVideo(File(x.path));
   }
 
   Future<void> _pickImage() async {
@@ -1355,18 +1375,21 @@ class _ChatPageState extends State<ChatPage> {
       size = await f.length();
     } catch (_) {}
 
-    // 先压一遍再传，压完还超 30MB 才拦
+    // 先压再传，压完还超 30MB 才拦
     File? packed;
     if (size > 2 * 1024 * 1024) {
       _showBusy('正在压缩视频…');
-      packed = await widget.app.compressVideo(f);
-      _hideBusy();
-      if (!mounted) return;
-    }
-    if (packed != null) {
       try {
-        size = await packed.length();
-      } catch (_) {}
+        packed = await widget.app.compressVideo(f);
+      } finally {
+        _hideBusy();
+      }
+      if (!mounted) return;
+      if (packed != null) {
+        try {
+          size = await packed.length();
+        } catch (_) {}
+      }
     }
     if (size > 30 * 1024 * 1024) {
       if (packed != null) {
@@ -1374,7 +1397,7 @@ class _ChatPageState extends State<ChatPage> {
           await packed.delete();
         } catch (_) {}
       }
-      _toast('视频压缩后还是超过 30MB，换一段短点的吧');
+      _toast('视频压缩后还是超过 30MB，拍短一点吧');
       return;
     }
     await widget.app.sendMedia(
