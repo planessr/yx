@@ -347,8 +347,6 @@ class UpdateService {
   }
 
   /// 下载进度
-  static void Function(int received, int total, double bps)? _progress;
-
   /// 多源测速：并行各拉 256KB 采样，返回从快到慢的排序
   static Future<List<MirrorSpeed>> probe(
     List<String> mirrors, {
@@ -404,7 +402,6 @@ class UpdateService {
     required void Function(int received, int total, double bps) onProgress,
     bool Function()? isCancelled,
   }) async {
-    _progress = onProgress;
     final total = info.size > 0 ? info.size : 0;
 
     final tmp = await getTemporaryDirectory();
@@ -413,121 +410,88 @@ class UpdateService {
     final dest = File('${dir.path}/yingxun-${info.version}.apk');
     if (await dest.exists()) await dest.delete();
 
-    // 探测出来都没速度，就退回直连 GitHub
-    final sources = ranked.isNotEmpty
-        ? ranked
-        : [MirrorSpeed('https://github.com/planessr/yx/releases/latest/download/${info.apk}', 0, true, 0)];
+    // 一条线走到底：多源各下一半再拼，只要有一半内容不对，装包就会报
+    // "解析软件包时出现问题"。这里改成整段单源下载，失败再换下一个源。
+    final urls = <String>[
+      ...ranked.map((e) => e.url),
+      if (ranked.isEmpty) 'https://github.com/planessr/yx/releases/latest/download/${info.apk}',
+    ];
 
-    final raf = await dest.open(mode: FileMode.write);
-    if (total > 0) await raf.truncate(total);
-
-    // 两个源同时写一个文件，位置必须互斥，否则串数据
-    Future<void> lock = Future.value();
-    Future<T> guard<T>(Future<T> Function() fn) {
-      final prev = lock;
-      final c = Completer<void>();
-      lock = c.future;
-      return prev.then((_) => fn()).whenComplete(c.complete);
-    }
-
-    final received = <int, int>{};
-    var lastTick = DateTime.now();
-    var lastBytes = 0;
-    var curBps = 0.0;
-
-    void tick() {
-      final now = DateTime.now();
-      final sum = received.values.fold<int>(0, (a, b) => a + b);
-      final ms = now.difference(lastTick).inMilliseconds;
-      if (ms >= 400) {
-        curBps = (sum - lastBytes) * 1000 / ms;
-        lastTick = now;
-        lastBytes = sum;
-      }
-      _progress?.call(sum, total, curBps);
-    }
-
-    Future<void> grab(MirrorSpeed src, int index, int start, int end) async {
-      final client = http.Client();
+    var lastErr = '';
+    for (var i = 0; i < urls.length && i < 4; i++) {
+      if (isCancelled?.call() ?? false) throw Exception('已取消');
       try {
-        final req = http.Request('GET', Uri.parse(src.url));
-        req.headers['Range'] = 'bytes=$start-$end';
-        final res = await client.send(req).timeout(const Duration(seconds: 20));
-        if (res.statusCode != 206 && res.statusCode != 200) {
-          throw Exception('HTTP ${res.statusCode}');
-        }
-        var pos = start;
-        // 服务器不认 Range（回 200 整段）时，先把 start 之前的字节丢掉
-        var skip = res.statusCode == 206 ? 0 : start;
-        final buf = <int>[];
-
-        Future<void> flush() async {
-          if (buf.isEmpty) return;
-          final data = List<int>.from(buf);
-          buf.clear();
-          final at = pos;
-          pos += data.length;
-          await guard(() async {
-            await raf.setPosition(at);
-            await raf.writeFrom(data);
-          });
-          received[index] = (received[index] ?? 0) + data.length;
-        }
-
-        await for (final chunk in res.stream) {
-          if (isCancelled?.call() ?? false) return;
-          var c = chunk;
-          if (skip > 0) {
-            if (c.length <= skip) {
-              skip -= c.length;
-              continue;
-            }
-            c = c.sublist(skip);
-            skip = 0;
-          }
-          buf.addAll(c);
-          if (buf.length >= 32 * 1024) {
-            await flush();
-            if (end > 0 && pos > end) break;
-            tick();
-          }
-        }
-        await flush();
-      } finally {
-        client.close();
-      }
-    }
-
-    try {
-      if (total <= 0) {
-        // 不知道大小就老实单线程整段下
-        await grab(sources.first, 0, 0, 0);
-        received[0] = received[0] ?? 0;
-      } else if (sources.length >= 2) {
-        final half = total ~/ 2;
-        final a = grab(sources[0], 0, 0, half - 1);
-        final b = grab(sources[1], 1, half, total - 1);
+        await _downloadOne(urls[i], dest, total, onProgress, isCancelled);
+        if (isCancelled?.call() ?? false) throw Exception('已取消');
+        await _verify(dest, total);
+        return dest;
+      } catch (e) {
+        lastErr = e.toString();
         try {
-          await Future.wait([a, b]);
-        } catch (_) {
-          // 有一个断了，剩下那段用第一个源补齐
-          final gotA = received[0] ?? 0;
-          final gotB = received[1] ?? 0;
-          if (gotA < half) {
-            await grab(sources[0], 0, gotA, half - 1);
-          }
-          if (gotB < total - half) {
-            await grab(sources.first, 1, half + gotB, total - 1);
+          if (await dest.exists()) await dest.delete();
+        } catch (_) {}
+      }
+    }
+    throw Exception('下载失败：$lastErr');
+  }
+
+  /// 单源整段下载
+  static Future<void> _downloadOne(
+    String url,
+    File dest,
+    int total,
+    void Function(int received, int total, double bps) onProgress,
+    bool Function()? isCancelled,
+  ) async {
+    final client = http.Client();
+    try {
+      final req = http.Request('GET', Uri.parse(url));
+      final res = await client.send(req).timeout(const Duration(seconds: 25));
+      if (res.statusCode != 200) {
+        throw Exception('线路返回 ${res.statusCode}');
+      }
+      final expect = total > 0 ? total : (res.contentLength ?? 0);
+      final sink = dest.openWrite();
+      var got = 0;
+      var lastTick = DateTime.now();
+      var lastBytes = 0;
+      try {
+        await for (final chunk in res.stream) {
+          if (isCancelled?.call() ?? false) break;
+          sink.add(chunk);
+          got += chunk.length;
+          final now = DateTime.now();
+          final ms = now.difference(lastTick).inMilliseconds;
+          if (ms >= 300) {
+            onProgress(got, expect > 0 ? expect : got, (got - lastBytes) * 1000 / ms);
+            lastTick = now;
+            lastBytes = got;
           }
         }
-      } else {
-        await grab(sources.first, 0, 0, total - 1);
+      } finally {
+        await sink.flush();
+        await sink.close();
       }
+      onProgress(got, expect > 0 ? expect : got, 0);
+      if (isCancelled?.call() ?? false) throw Exception('已取消');
     } finally {
-      await raf.close();
-      _progress = null;
+      client.close();
     }
-    return dest;
+  }
+
+  /// 下完先自检：字节数对得上、文件头是 zip（PK），否则不交给系统安装
+  static Future<void> _verify(File f, int total) async {
+    final len = await f.length();
+    if (len < 1024 * 1024) {
+      throw Exception('下载不完整（$len 字节）');
+    }
+    if (total > 0 && len != total) {
+      throw Exception('大小不符（$len/$total）');
+    }
+    final head = await f.openRead(0, 4).first;
+    if (head.length < 4 || head[0] != 0x50 || head[1] != 0x4B) {
+      throw Exception('文件不是安装包');
+    }
   }
 
   /// 交给系统安装

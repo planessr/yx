@@ -7,6 +7,9 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
@@ -109,6 +112,10 @@ class ImForegroundService : Service() {
     private var socket: WebSocket? = null
     private var reconnectTask: Runnable? = null
     private var retryCount = 0
+    /** 连续失败次数：太多就别再无限自旋，免得通知栏一直闪"正在连接" */
+    private var failCount = 0
+    private var paused = false
+    private var netCallback: ConnectivityManager.NetworkCallback? = null
     private var myUserId = 0L
     private var wsUrl: String? = null
     private var destroyed = false
@@ -121,6 +128,7 @@ class ImForegroundService : Service() {
         ImCallNotifications.createChannel(this)
         startForegroundCompat("正在连接…")
         running = true
+        registerNetworkWatcher()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -134,6 +142,10 @@ class ImForegroundService : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
+
+        // 用户回到 App 就算手动恢复，之前暂停的自旋重新开始
+        paused = false
+        failCount = 0
 
         val newUrl = buildWsUrl(base, token)
         val urlChanged = wsUrl != null && wsUrl != newUrl
@@ -187,6 +199,14 @@ class ImForegroundService : Service() {
         pollRunnable?.let { handler.removeCallbacks(it) }
         pollRunnable = null
         handler.removeCallbacksAndMessages(null)
+        try {
+            netCallback?.let {
+                (getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager)
+                    .unregisterNetworkCallback(it)
+            }
+        } catch (_: Exception) {
+        }
+        netCallback = null
         socket?.close(1000, "service destroyed")
         socket = null
         super.onDestroy()
@@ -224,6 +244,8 @@ class ImForegroundService : Service() {
         socket = httpClient.newWebSocket(request, object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
                 retryCount = 0
+                failCount = 0
+                paused = false
                 connected = true
                 ImBus.emit(mapOf("type" to "_connected"))
                 updateServiceNotification("消息服务运行中")
@@ -254,19 +276,78 @@ class ImForegroundService : Service() {
                 Log.w(TAG, "握手超时，重新连接")
                 thisSocket?.cancel()
             }
-        }, 20000)
+        }, 30000)
     }
 
     private fun onDisconnected(reason: String) {
         Log.w(TAG, reason)
         connected = false
         ImBus.emit(mapOf("type" to "_disconnected"))
-        updateServiceNotification("连接中断，正在用轮询收消息")
+
+        if (!isOnline()) {
+            // 没网就别自旋，等系统广播回来再连
+            updateServiceNotification("无网络，恢复后自动连接")
+            return
+        }
+        failCount++
+        if (failCount >= 20) {
+            // 连着失败二十次（服务器挂了或者网络被挡），停下来只留轮询
+            paused = true
+            updateServiceNotification("消息服务已暂停 · 打开应用恢复")
+            return
+        }
+        updateServiceNotification(if (failCount <= 2) "正在连接…" else "连接不稳定，正在重试")
         scheduleReconnect()
     }
 
+    private fun isOnline(): Boolean {
+        return try {
+            val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+            val n = cm.activeNetwork ?: return false
+            val cap = cm.getNetworkCapabilities(n) ?: return false
+            cap.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+        } catch (_: Exception) {
+            true
+        }
+    }
+
+    /** 网络恢复立刻重连，不用等退避计时走完 */
+    private fun registerNetworkWatcher() {
+        if (netCallback != null) return
+        try {
+            val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+            val cb = object : ConnectivityManager.NetworkCallback() {
+                override fun onAvailable(network: Network) {
+                    handler.post {
+                        if (destroyed) return@post
+                        paused = false
+                        failCount = 0
+                        retryCount = 0
+                        if (connected == true && socket != null) return@post
+                        reconnectTask?.let { handler.removeCallbacks(it) }
+                        socket?.cancel()
+                        socket = null
+                        connect()
+                    }
+                }
+
+                override fun onLost(network: Network) {
+                    handler.post {
+                        if (!destroyed && connected != true) {
+                            updateServiceNotification("无网络，恢复后自动连接")
+                        }
+                    }
+                }
+            }
+            cm.registerDefaultNetworkCallback(cb)
+            netCallback = cb
+        } catch (_: Exception) {
+        }
+    }
+
     private fun scheduleReconnect() {
-        if (destroyed) return
+        if (destroyed || paused) return
+        if (!isOnline()) return
         reconnectTask?.let { handler.removeCallbacks(it) }
         retryCount = (retryCount + 1).coerceAtMost(8)
         val delays = longArrayOf(1000, 2000, 3000, 5000, 8000, 13000, 20000, 30000)
@@ -314,6 +395,9 @@ class ImForegroundService : Service() {
                     if (!r.isSuccessful) return
                     val body = r.body?.string() ?: return
                     handlePolledChats(body)
+                    if (connected != true) {
+                        updateServiceNotification("连接不稳，消息靠轮询接收中")
+                    }
                 }
             }
         })
