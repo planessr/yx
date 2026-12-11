@@ -96,6 +96,12 @@ func (c *CosStorage) DownloadURL(key string, expire time.Duration) string {
 	return fmt.Sprintf("https://%s%s?%s", c.host(), escapePath(path), c.sign("get", path, expire))
 }
 
+// 查对象元数据用地址：注意方法必须和实际请求一致，否则签名对不上会被拒
+func (c *CosStorage) HeadURL(key string, expire time.Duration) string {
+	path := "/" + key
+	return fmt.Sprintf("https://%s%s?%s", c.host(), escapePath(path), c.sign("head", path, expire))
+}
+
 // 删除对象（清理过期文件用）
 func (c *CosStorage) DeleteURL(key string) string {
 	path := "/" + key
