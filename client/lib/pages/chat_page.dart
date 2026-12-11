@@ -109,7 +109,11 @@ class _ChatPageState extends State<ChatPage> {
     if (!_scroll.hasClients) return;
     _pinned = true;
     final max = _scroll.position.maxScrollExtent;
-    _scroll.animateTo(max, duration: const Duration(milliseconds: 200), curve: Curves.easeOut);
+    _scroll.animateTo(
+      max,
+      duration: const Duration(milliseconds: 200),
+      curve: Curves.easeOut,
+    );
     Future.delayed(const Duration(milliseconds: 240), () {
       if (mounted && _pinned) _jumpBottom();
     });
@@ -179,15 +183,23 @@ class _ChatPageState extends State<ChatPage> {
                         chat.title,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+                        style: const TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w600,
+                        ),
                       ),
                       Text(
                         typing
                             ? '正在输入…'
-                            : lastSeenText(peer?.lastSeen ?? 0, peer?.online ?? false),
+                            : lastSeenText(
+                                peer?.lastSeen ?? 0,
+                                peer?.online ?? false,
+                              ),
                         style: TextStyle(
                           fontSize: 12,
-                          color: typing ? Yx.accent(context) : const Color(0xFF8A939F),
+                          color: typing
+                              ? Yx.accent(context)
+                              : const Color(0xFF8A939F),
                         ),
                       ),
                     ],
@@ -215,15 +227,25 @@ class _ChatPageState extends State<ChatPage> {
                   color: Yx.dark(context)
                       ? kBrand.withValues(alpha: 0.12)
                       : const Color(0xFFEFF7D9),
-                  padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 14),
+                  padding: const EdgeInsets.symmetric(
+                    vertical: 6,
+                    horizontal: 14,
+                  ),
                   child: Row(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      Icon(Icons.cloud_sync_rounded, size: 13, color: Yx.accent(context)),
+                      Icon(
+                        Icons.cloud_sync_rounded,
+                        size: 13,
+                        color: Yx.accent(context),
+                      ),
                       const SizedBox(width: 6),
                       Text(
                         '正在连接，消息恢复后自动补齐',
-                        style: TextStyle(fontSize: 12, color: Yx.accent(context)),
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: Yx.accent(context),
+                        ),
                       ),
                     ],
                   ),
@@ -233,7 +255,10 @@ class _ChatPageState extends State<ChatPage> {
                     ? _emptyState(chat)
                     : ListView.builder(
                         controller: _scroll,
-                        padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 12),
+                        padding: const EdgeInsets.symmetric(
+                          vertical: 14,
+                          horizontal: 12,
+                        ),
                         itemCount: list.length + 1,
                         itemBuilder: (context, i) {
                           if (i == 0) {
@@ -241,15 +266,23 @@ class _ChatPageState extends State<ChatPage> {
                               padding: const EdgeInsets.only(bottom: 12),
                               child: Center(
                                 child: Text(
-                                  chat.peer == null ? '' : '与 ${chat.title} 的对话',
-                                  style: const TextStyle(fontSize: 11, color: Color(0xFF9AA3AF)),
+                                  chat.peer == null
+                                      ? ''
+                                      : '与 ${chat.title} 的对话',
+                                  style: const TextStyle(
+                                    fontSize: 11,
+                                    color: Color(0xFF9AA3AF),
+                                  ),
                                 ),
                               ),
                             );
                           }
                           final m = list[i - 1];
                           final prev = i >= 2 ? list[i - 2] : null;
-                          final showDay = needDayDivider(prev?.createdAt ?? 0, m.createdAt);
+                          final showDay = needDayDivider(
+                            prev?.createdAt ?? 0,
+                            m.createdAt,
+                          );
                           return Column(
                             children: [
                               if (showDay) _dayDivider(m.createdAt),
@@ -272,11 +305,22 @@ class _ChatPageState extends State<ChatPage> {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          UserAvatar(name: chat.title, id: chat.peer?.id ?? chat.id, size: 80, avatar: chat.peer?.avatar ?? ''),
+          UserAvatar(
+            name: chat.title,
+            id: chat.peer?.id ?? chat.id,
+            size: 80,
+            avatar: chat.peer?.avatar ?? '',
+          ),
           const SizedBox(height: 14),
-          Text(chat.title, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
+          Text(
+            chat.title,
+            style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600),
+          ),
           const SizedBox(height: 6),
-          const Text('还没有消息，发一句试试', style: TextStyle(fontSize: 13, color: Color(0xFF8A939F))),
+          const Text(
+            '还没有消息，发一句试试',
+            style: TextStyle(fontSize: 13, color: Color(0xFF8A939F)),
+          ),
         ],
       ),
     );
@@ -292,7 +336,10 @@ class _ChatPageState extends State<ChatPage> {
             color: Colors.black.withValues(alpha: 0.06),
             borderRadius: BorderRadius.circular(20),
           ),
-          child: Text(dayLabel(ms), style: const TextStyle(fontSize: 11, color: Color(0xFF6B7280))),
+          child: Text(
+            dayLabel(ms),
+            style: const TextStyle(fontSize: 11, color: Color(0xFF6B7280)),
+          ),
         ),
       ),
     );
@@ -327,80 +374,82 @@ class _ChatPageState extends State<ChatPage> {
       children: [
         if (!mine) ...[avatar, const SizedBox(width: 6)],
         Flexible(
-      child: ConstrainedBox(
-        constraints: BoxConstraints(
-          maxWidth: MediaQuery.of(context).size.width * 0.70,
-        ),
-        child: GestureDetector(
-          onLongPress: () => _showMessageMenu(m),
-          child: Container(
-          margin: const EdgeInsets.only(bottom: 6),
-          padding: isMedia
-              ? const EdgeInsets.all(4)
-              : isVoice
-                  ? const EdgeInsets.fromLTRB(10, 8, 10, 6)
-                  : const EdgeInsets.fromLTRB(12, 8, 10, 6),
-          decoration: BoxDecoration(
-            color: mine ? Yx.bubbleIn(context) : kBrand,
-            borderRadius: BorderRadius.only(
-              topLeft: const Radius.circular(18),
-              topRight: const Radius.circular(18),
-              bottomLeft: Radius.circular(mine ? 18 : 5),
-              bottomRight: Radius.circular(mine ? 5 : 18),
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxWidth: MediaQuery.of(context).size.width * 0.70,
             ),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withValues(alpha: 0.03),
-                blurRadius: 3,
-                offset: const Offset(0, 1),
-              ),
-            ],
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (isMedia)
-                _mediaContent(m, mine)
-              else if (isVoice)
-                _voiceContent(m, mine)
-              else
-                Text(
-                  m.text,
-                  style: TextStyle(
-                    fontSize: 15.5,
-                    height: 1.35,
-                    color: mine ? Yx.fg(context) : kBrandInk,
-                  ),
-                ),
-              Padding(
+            child: GestureDetector(
+              onLongPress: () => _showMessageMenu(m),
+              child: Container(
+                margin: const EdgeInsets.only(bottom: 6),
                 padding: isMedia
-                    ? const EdgeInsets.fromLTRB(6, 2, 6, 2)
-                    : EdgeInsets.zero,
-                child: Row(
+                    ? const EdgeInsets.all(4)
+                    : isVoice
+                    ? const EdgeInsets.fromLTRB(10, 8, 10, 6)
+                    : const EdgeInsets.fromLTRB(12, 8, 10, 6),
+                decoration: BoxDecoration(
+                  color: mine ? Yx.bubbleIn(context) : kBrand,
+                  borderRadius: BorderRadius.only(
+                    topLeft: const Radius.circular(18),
+                    topRight: const Radius.circular(18),
+                    bottomLeft: Radius.circular(mine ? 18 : 5),
+                    bottomRight: Radius.circular(mine ? 5 : 18),
+                  ),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: 0.03),
+                      blurRadius: 3,
+                      offset: const Offset(0, 1),
+                    ),
+                  ],
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.end,
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Text(
-                      m.editedAt > 0 ? '${bubbleTime(m.createdAt)} · 已编辑' : bubbleTime(m.createdAt),
-                      style: TextStyle(
-                        fontSize: 10.5,
-                        color: mine
-                            ? const Color(0xFF9AA3AF)
-                            : kBrandInk.withValues(alpha: 0.62),
+                    if (isMedia)
+                      _mediaContent(m, mine)
+                    else if (isVoice)
+                      _voiceContent(m, mine)
+                    else
+                      Text(
+                        m.text,
+                        style: TextStyle(
+                          fontSize: 15.5,
+                          height: 1.35,
+                          color: mine ? Yx.fg(context) : kBrandInk,
+                        ),
+                      ),
+                    Padding(
+                      padding: isMedia
+                          ? const EdgeInsets.fromLTRB(6, 2, 6, 2)
+                          : EdgeInsets.zero,
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            m.editedAt > 0
+                                ? '${bubbleTime(m.createdAt)} · 已编辑'
+                                : bubbleTime(m.createdAt),
+                            style: TextStyle(
+                              fontSize: 10.5,
+                              color: mine
+                                  ? const Color(0xFF9AA3AF)
+                                  : kBrandInk.withValues(alpha: 0.62),
+                            ),
+                          ),
+                          if (mine) ...[
+                            const SizedBox(width: 4),
+                            _statusIcon(m, read),
+                          ],
+                        ],
                       ),
                     ),
-                    if (mine) ...[
-                      const SizedBox(width: 4),
-                      _statusIcon(m, read),
-                    ],
                   ],
                 ),
               ),
-            ],
+            ),
           ),
-          ),
-        ),
-      ),
         ),
         if (mine) ...[const SizedBox(width: 6), avatar],
       ],
@@ -434,7 +483,9 @@ class _ChatPageState extends State<ChatPage> {
               )
             else
               Icon(
-                playing ? Icons.pause_circle_filled_rounded : Icons.play_circle_fill_rounded,
+                playing
+                    ? Icons.pause_circle_filled_rounded
+                    : Icons.play_circle_fill_rounded,
                 size: 26,
                 color: mine ? kBrand : kBrandInk,
               ),
@@ -443,7 +494,9 @@ class _ChatPageState extends State<ChatPage> {
               child: Container(
                 height: 3,
                 decoration: BoxDecoration(
-                  color: mine ? kBrandInk.withValues(alpha: 0.35) : const Color(0xFF6B7280).withValues(alpha: 0.35),
+                  color: mine
+                      ? kBrandInk.withValues(alpha: 0.35)
+                      : const Color(0xFF6B7280).withValues(alpha: 0.35),
                   borderRadius: BorderRadius.circular(2),
                 ),
               ),
@@ -451,7 +504,12 @@ class _ChatPageState extends State<ChatPage> {
             const SizedBox(width: 8),
             Text(
               sending ? '发送中' : '$secs"',
-              style: TextStyle(fontSize: 12, color: mine ? const Color(0xFF8A939F) : kBrandInk.withValues(alpha: 0.7)),
+              style: TextStyle(
+                fontSize: 12,
+                color: mine
+                    ? const Color(0xFF8A939F)
+                    : kBrandInk.withValues(alpha: 0.7),
+              ),
             ),
           ],
         ),
@@ -498,9 +556,12 @@ class _ChatPageState extends State<ChatPage> {
       return GestureDetector(
         onTap: () {
           if (local == null) return;
-          Navigator.of(context).push(MaterialPageRoute(
-            builder: (_) => ImageViewerPage(filePath: local, heroTag: 'img_${m.id}'),
-          ));
+          Navigator.of(context).push(
+            MaterialPageRoute(
+              builder: (_) =>
+                  ImageViewerPage(filePath: local, heroTag: 'img_${m.id}'),
+            ),
+          );
         },
         onLongPress: () => _showMessageMenu(m),
         child: ClipRRect(
@@ -518,9 +579,16 @@ class _ChatPageState extends State<ChatPage> {
                   child: const Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Icon(Icons.refresh_rounded, color: Colors.white, size: 26),
+                      Icon(
+                        Icons.refresh_rounded,
+                        color: Colors.white,
+                        size: 26,
+                      ),
                       SizedBox(height: 4),
-                      Text('发送失败', style: TextStyle(color: Colors.white, fontSize: 12)),
+                      Text(
+                        '发送失败',
+                        style: TextStyle(color: Colors.white, fontSize: 12),
+                      ),
                     ],
                   ),
                 ),
@@ -551,14 +619,20 @@ class _ChatPageState extends State<ChatPage> {
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
           decoration: BoxDecoration(
             color: mine
-                ? (Yx.dark(context) ? const Color(0xFF2B3A20) : const Color(0xFFDCF3B0))
+                ? (Yx.dark(context)
+                      ? const Color(0xFF2B3A20)
+                      : const Color(0xFFDCF3B0))
                 : Yx.bubbleIn(context),
             borderRadius: BorderRadius.circular(12),
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const Icon(Icons.insert_drive_file_rounded, size: 32, color: Color(0xFF7C5CFF)),
+              const Icon(
+                Icons.insert_drive_file_rounded,
+                size: 32,
+                color: Color(0xFF7C5CFF),
+              ),
               const SizedBox(width: 10),
               ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 190),
@@ -570,12 +644,18 @@ class _ChatPageState extends State<ChatPage> {
                       name,
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500),
+                      style: const TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w500,
+                      ),
                     ),
                     const SizedBox(height: 3),
                     Text(
                       size > 0 ? _sizeText(size) : '点击下载',
-                      style: const TextStyle(fontSize: 11.5, color: Color(0xFF8A939F)),
+                      style: const TextStyle(
+                        fontSize: 11.5,
+                        color: Color(0xFF8A939F),
+                      ),
                     ),
                   ],
                 ),
@@ -585,7 +665,10 @@ class _ChatPageState extends State<ChatPage> {
                 SizedBox(
                   width: 16,
                   height: 16,
-                  child: CircularProgressIndicator(strokeWidth: 2, value: progress),
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    value: progress,
+                  ),
                 ),
               ],
             ],
@@ -599,9 +682,9 @@ class _ChatPageState extends State<ChatPage> {
     return GestureDetector(
       onTap: () {
         if (local == null) return;
-        Navigator.of(context).push(MaterialPageRoute(
-          builder: (_) => VideoPlayerPage(filePath: local),
-        ));
+        Navigator.of(context).push(
+          MaterialPageRoute(builder: (_) => VideoPlayerPage(filePath: local)),
+        );
       },
       onLongPress: () => _showMessageMenu(m),
       child: ClipRRect(
@@ -629,22 +712,35 @@ class _ChatPageState extends State<ChatPage> {
                     color: Colors.white.withValues(alpha: 0.9),
                     shape: BoxShape.circle,
                   ),
-                  child: const Icon(Icons.play_arrow_rounded, size: 30, color: Color(0xFF14181F)),
+                  child: const Icon(
+                    Icons.play_arrow_rounded,
+                    size: 30,
+                    color: Color(0xFF14181F),
+                  ),
                 ),
               if (!sending && local == null && !gone)
                 const SizedBox(
                   width: 26,
                   height: 26,
-                  child: CircularProgressIndicator(strokeWidth: 2.4, color: Colors.white70),
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2.4,
+                    color: Colors.white70,
+                  ),
                 ),
               if (gone)
-                const Text('文件已过期', style: TextStyle(color: Colors.white70, fontSize: 12)),
+                const Text(
+                  '文件已过期',
+                  style: TextStyle(color: Colors.white70, fontSize: 12),
+                ),
               if (dur > 0)
                 Positioned(
                   right: 8,
                   bottom: 8,
                   child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 6,
+                      vertical: 2,
+                    ),
                     decoration: BoxDecoration(
                       color: Colors.black.withValues(alpha: 0.55),
                       borderRadius: BorderRadius.circular(6),
@@ -660,7 +756,10 @@ class _ChatPageState extends State<ChatPage> {
                 Container(
                   color: Colors.black.withValues(alpha: 0.45),
                   child: const Center(
-                    child: Text('发送失败', style: TextStyle(color: Colors.white, fontSize: 12)),
+                    child: Text(
+                      '发送失败',
+                      style: TextStyle(color: Colors.white, fontSize: 12),
+                    ),
                   ),
                 ),
             ],
@@ -675,7 +774,11 @@ class _ChatPageState extends State<ChatPage> {
       width: 200,
       height: 200,
       color: const Color(0xFFE5E9F0),
-      child: const Icon(Icons.image_rounded, color: Color(0xFF9AA3AF), size: 40),
+      child: const Icon(
+        Icons.image_rounded,
+        color: Color(0xFF9AA3AF),
+        size: 40,
+      ),
     );
   }
 
@@ -704,7 +807,10 @@ class _ChatPageState extends State<ChatPage> {
         children: [
           Icon(Icons.timer_off_rounded, color: Color(0xFF9AA3AF), size: 32),
           SizedBox(height: 6),
-          Text('文件已过期', style: TextStyle(fontSize: 12, color: Color(0xFF9AA3AF))),
+          Text(
+            '文件已过期',
+            style: TextStyle(fontSize: 12, color: Color(0xFF9AA3AF)),
+          ),
         ],
       ),
     );
@@ -738,7 +844,11 @@ class _ChatPageState extends State<ChatPage> {
       );
     }
     if (m.status == MsgStatus.failed) {
-      return const Icon(Icons.error_outline, size: 13, color: Color(0xFFFFD1D1));
+      return const Icon(
+        Icons.error_outline,
+        size: 13,
+        color: Color(0xFFFFD1D1),
+      );
     }
     return Icon(
       read ? Icons.done_all_rounded : Icons.done_rounded,
@@ -769,7 +879,11 @@ class _ChatPageState extends State<ChatPage> {
                   color: Yx.chip(context),
                   shape: BoxShape.circle,
                 ),
-                child: Icon(Icons.add_rounded, color: Yx.dim(context), size: 24),
+                child: Icon(
+                  Icons.add_rounded,
+                  color: Yx.dim(context),
+                  size: 24,
+                ),
               ),
             ),
             if (_recording)
@@ -786,50 +900,65 @@ class _ChatPageState extends State<ChatPage> {
                       Container(
                         width: 9,
                         height: 9,
-                        decoration: const BoxDecoration(color: Color(0xFFF04438), shape: BoxShape.circle),
+                        decoration: const BoxDecoration(
+                          color: Color(0xFFF04438),
+                          shape: BoxShape.circle,
+                        ),
                       ),
                       const SizedBox(width: 8),
                       Expanded(
                         child: Text(
                           '录音中 ${_recSecs}s / 60s',
-                          style: const TextStyle(fontSize: 14, color: Color(0xFFB42318)),
+                          style: const TextStyle(
+                            fontSize: 14,
+                            color: Color(0xFFB42318),
+                          ),
                         ),
                       ),
                       TextButton(
                         onPressed: () => _stopRecord(send: false),
-                        child: const Text('取消', style: TextStyle(color: Color(0xFF8A939F))),
+                        child: const Text(
+                          '取消',
+                          style: TextStyle(color: Color(0xFF8A939F)),
+                        ),
                       ),
                     ],
                   ),
                 ),
               )
             else
-            Expanded(
-              child: Container(
-                constraints: const BoxConstraints(minHeight: 42),
-                decoration: BoxDecoration(
-                  color: Yx.chip(context),
-                  borderRadius: BorderRadius.circular(22),
-                ),
-                child: TextField(
-                  controller: _input,
-                  minLines: 1,
-                  maxLines: 5,
-                  textAlignVertical: TextAlignVertical.center,
-                  textInputAction: TextInputAction.send,
-                  onChanged: _onInputChanged,
-                  onSubmitted: (_) => _send(),
-                  style: const TextStyle(fontSize: 15),
-                  decoration: const InputDecoration(
-                    hintText: '发消息…',
-                    hintStyle: TextStyle(color: Color(0xFF9AA3AF), fontSize: 15),
-                    border: InputBorder.none,
-                    isDense: true,
-                    contentPadding: EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+              Expanded(
+                child: Container(
+                  constraints: const BoxConstraints(minHeight: 42),
+                  decoration: BoxDecoration(
+                    color: Yx.chip(context),
+                    borderRadius: BorderRadius.circular(22),
+                  ),
+                  child: TextField(
+                    controller: _input,
+                    minLines: 1,
+                    maxLines: 5,
+                    textAlignVertical: TextAlignVertical.center,
+                    textInputAction: TextInputAction.send,
+                    onChanged: _onInputChanged,
+                    onSubmitted: (_) => _send(),
+                    style: const TextStyle(fontSize: 15),
+                    decoration: const InputDecoration(
+                      hintText: '发消息…',
+                      hintStyle: TextStyle(
+                        color: Color(0xFF9AA3AF),
+                        fontSize: 15,
+                      ),
+                      border: InputBorder.none,
+                      isDense: true,
+                      contentPadding: EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 12,
+                      ),
+                    ),
                   ),
                 ),
               ),
-            ),
             const SizedBox(width: 8),
             if (_recording)
               GestureDetector(
@@ -837,33 +966,40 @@ class _ChatPageState extends State<ChatPage> {
                 child: Container(
                   width: 42,
                   height: 42,
-                  decoration: const BoxDecoration(color: kBrand, shape: BoxShape.circle),
-                  child: const Icon(Icons.send_rounded, color: kBrandInk, size: 20),
+                  decoration: const BoxDecoration(
+                    color: kBrand,
+                    shape: BoxShape.circle,
+                  ),
+                  child: const Icon(
+                    Icons.send_rounded,
+                    color: kBrandInk,
+                    size: 20,
+                  ),
                 ),
               )
             else
-            ValueListenableBuilder<TextEditingValue>(
-              valueListenable: _input,
-              builder: (context, value, _) {
-                final has = value.text.trim().isNotEmpty;
-                return GestureDetector(
-                  onTap: has ? _send : _startRecord,
-                  child: Container(
-                    width: 42,
-                    height: 42,
-                    decoration: BoxDecoration(
-                      color: has ? kBrand : const Color(0xFFDDE3EA),
-                      shape: BoxShape.circle,
+              ValueListenableBuilder<TextEditingValue>(
+                valueListenable: _input,
+                builder: (context, value, _) {
+                  final has = value.text.trim().isNotEmpty;
+                  return GestureDetector(
+                    onTap: has ? _send : _startRecord,
+                    child: Container(
+                      width: 42,
+                      height: 42,
+                      decoration: BoxDecoration(
+                        color: has ? kBrand : const Color(0xFFDDE3EA),
+                        shape: BoxShape.circle,
+                      ),
+                      child: Icon(
+                        has ? Icons.send_rounded : Icons.mic_rounded,
+                        color: has ? kBrandInk : const Color(0xFF6B7280),
+                        size: 20,
+                      ),
                     ),
-                    child: Icon(
-                      has ? Icons.send_rounded : Icons.mic_rounded,
-                      color: has ? kBrandInk : const Color(0xFF6B7280),
-                      size: 20,
-                    ),
-                  ),
-                );
-              },
-            ),
+                  );
+                },
+              ),
           ],
         ),
       ),
@@ -882,9 +1018,14 @@ class _ChatPageState extends State<ChatPage> {
         return;
       }
       final dir = await getTemporaryDirectory();
-      final path = '${dir.path}/yx_voice_${DateTime.now().millisecondsSinceEpoch}.m4a';
+      final path =
+          '${dir.path}/yx_voice_${DateTime.now().millisecondsSinceEpoch}.m4a';
       await rec.start(
-        const RecordConfig(encoder: AudioEncoder.aacLc, bitRate: 64000, sampleRate: 44100),
+        const RecordConfig(
+          encoder: AudioEncoder.aacLc,
+          bitRate: 64000,
+          sampleRate: 44100,
+        ),
         path: path,
       );
       _recorder = rec;
@@ -980,8 +1121,9 @@ class _ChatPageState extends State<ChatPage> {
       _player.playerStateStream
           .firstWhere((st) => st.processingState == ProcessingState.completed)
           .then((_) {
-        if (mounted) setState(() => _playingId = null);
-      }).catchError((_) {});
+            if (mounted) setState(() => _playingId = null);
+          })
+          .catchError((_) {});
     } catch (_) {
       if (mounted) setState(() => _playingId = null);
       _toast('这条语音放不出来');
@@ -997,7 +1139,8 @@ class _ChatPageState extends State<ChatPage> {
     }
     final mine = m.senderId == widget.app.me?.id;
     final canEdit = mine && m.type == 'text';
-    final isMedia = m.type == 'image' ||
+    final isMedia =
+        m.type == 'image' ||
         m.type == 'video' ||
         m.type == 'file' ||
         m.type == 'audio';
@@ -1043,8 +1186,8 @@ class _ChatPageState extends State<ChatPage> {
                     m.type == 'image'
                         ? '更换图片'
                         : m.type == 'video'
-                            ? '更换视频'
-                            : '更换文件',
+                        ? '更换视频'
+                        : '更换文件',
                     style: const TextStyle(fontSize: 15),
                   ),
                   onTap: () {
@@ -1055,8 +1198,10 @@ class _ChatPageState extends State<ChatPage> {
               if (isMedia)
                 ListTile(
                   leading: const Icon(Icons.download_rounded, size: 21),
-                  title: Text(toGallery ? '保存到相册' : '保存到手机',
-                      style: const TextStyle(fontSize: 15)),
+                  title: Text(
+                    toGallery ? '保存到相册' : '保存到手机',
+                    style: const TextStyle(fontSize: 15),
+                  ),
                   onTap: () async {
                     Navigator.pop(ctx);
                     await _saveMedia(m);
@@ -1064,8 +1209,15 @@ class _ChatPageState extends State<ChatPage> {
                 ),
               if (mine)
                 ListTile(
-                  leading: const Icon(Icons.delete_outline_rounded, size: 21, color: Color(0xFFE53935)),
-                  title: const Text('删除', style: TextStyle(fontSize: 15, color: Color(0xFFE53935))),
+                  leading: const Icon(
+                    Icons.delete_outline_rounded,
+                    size: 21,
+                    color: Color(0xFFE53935),
+                  ),
+                  title: const Text(
+                    '删除',
+                    style: TextStyle(fontSize: 15, color: Color(0xFFE53935)),
+                  ),
                   onTap: () {
                     Navigator.pop(ctx);
                     _deleteMessage(m);
@@ -1135,10 +1287,16 @@ class _ChatPageState extends State<ChatPage> {
           decoration: const InputDecoration(hintText: '改点什么'),
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('取消')),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('取消'),
+          ),
           FilledButton(
             onPressed: () => Navigator.pop(ctx, c.text.trim()),
-            style: FilledButton.styleFrom(backgroundColor: kBrand, foregroundColor: const Color(0xFF0E1621)),
+            style: FilledButton.styleFrom(
+              backgroundColor: kBrand,
+              foregroundColor: const Color(0xFF0E1621),
+            ),
             child: const Text('保存'),
           ),
         ],
@@ -1157,13 +1315,20 @@ class _ChatPageState extends State<ChatPage> {
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('删除这条消息？', style: TextStyle(fontSize: 17)),
-        content: const Text('你和他那边都会消失，删了就找不回来了。',
-            style: TextStyle(fontSize: 14, height: 1.5)),
+        content: const Text(
+          '你和他那边都会消失，删了就找不回来了。',
+          style: TextStyle(fontSize: 14, height: 1.5),
+        ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('取消')),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('取消'),
+          ),
           FilledButton(
             onPressed: () => Navigator.pop(ctx, true),
-            style: FilledButton.styleFrom(backgroundColor: const Color(0xFFE53935)),
+            style: FilledButton.styleFrom(
+              backgroundColor: const Color(0xFFE53935),
+            ),
             child: const Text('删除'),
           ),
         ],
@@ -1193,7 +1358,9 @@ class _ChatPageState extends State<ChatPage> {
     } else if (m.type == 'audio') {
       final secs = m.media?.duration ?? 0;
       final ok = await NativeBridge.saveToDownloads(
-          local, '语音_${DateTime.now().millisecondsSinceEpoch}_${secs}s.m4a');
+        local,
+        '语音_${DateTime.now().millisecondsSinceEpoch}_${secs}s.m4a',
+      );
       _toast(ok ? '已保存到下载目录' : '保存失败');
     } else {
       final name = (m.media?.name.isNotEmpty ?? false) ? m.media!.name : '文件';
@@ -1221,7 +1388,9 @@ class _ChatPageState extends State<ChatPage> {
         canPop: false,
         child: Dialog(
           backgroundColor: Yx.card(context),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(18),
+          ),
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 20),
             child: Row(
@@ -1230,7 +1399,10 @@ class _ChatPageState extends State<ChatPage> {
                 const SizedBox(
                   width: 20,
                   height: 20,
-                  child: CircularProgressIndicator(strokeWidth: 2.4, color: kBrandDeep),
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2.4,
+                    color: kBrandDeep,
+                  ),
                 ),
                 const SizedBox(width: 14),
                 Text(msg, style: const TextStyle(fontSize: 14.5)),
@@ -1264,37 +1436,72 @@ class _ChatPageState extends State<ChatPage> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text('发送内容',
-                  style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
+              const Text(
+                '发送内容',
+                style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+              ),
               const SizedBox(height: 16),
               Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  _attachItem(
-                    Icons.camera_alt_rounded,
-                    '拍摄',
-                    const Color(0xFF6FBF3C),
-                    () {
-                      Navigator.pop(ctx);
-                      _shootPhoto();
-                    },
-                    onLongPress: () {
-                      Navigator.pop(ctx);
-                      _shootVideo();
-                    },
+                  Expanded(
+                    child: _attachItem(
+                      Icons.camera_alt_rounded,
+                      '拍摄',
+                      const Color(0xFF6FBF3C),
+                      () {
+                        Navigator.pop(ctx);
+                        _shootPhoto();
+                      },
+                      onLongPress: () {
+                        Navigator.pop(ctx);
+                        _shootVideo();
+                      },
+                    ),
                   ),
-                  _attachItem(Icons.photo_library_rounded, '图片', const Color(0xFF4C8DFF), () {
-                    Navigator.pop(ctx);
-                    _pickImage();
-                  }),
-                  _attachItem(Icons.video_library_rounded, '视频', const Color(0xFFFF8A4C), () {
-                    Navigator.pop(ctx);
-                    _pickVideo();
-                  }),
-                  _attachItem(Icons.insert_drive_file_rounded, '文件', const Color(0xFF7C5CFF), () {
-                    Navigator.pop(ctx);
-                    _pickFile();
-                  }),
+                  Expanded(
+                    child: _attachItem(
+                      Icons.videocam_rounded,
+                      '录像',
+                      const Color(0xFFE5533D),
+                      () {
+                        Navigator.pop(ctx);
+                        _shootVideo();
+                      },
+                    ),
+                  ),
+                  Expanded(
+                    child: _attachItem(
+                      Icons.photo_library_rounded,
+                      '图片',
+                      const Color(0xFF4C8DFF),
+                      () {
+                        Navigator.pop(ctx);
+                        _pickImage();
+                      },
+                    ),
+                  ),
+                  Expanded(
+                    child: _attachItem(
+                      Icons.video_library_rounded,
+                      '视频',
+                      const Color(0xFFFF8A4C),
+                      () {
+                        Navigator.pop(ctx);
+                        _pickVideo();
+                      },
+                    ),
+                  ),
+                  Expanded(
+                    child: _attachItem(
+                      Icons.insert_drive_file_rounded,
+                      '文件',
+                      const Color(0xFF7C5CFF),
+                      () {
+                        Navigator.pop(ctx);
+                        _pickFile();
+                      },
+                    ),
+                  ),
                 ],
               ),
             ],
@@ -1304,14 +1511,19 @@ class _ChatPageState extends State<ChatPage> {
     );
   }
 
-  Widget _attachItem(IconData icon, String label, Color color, VoidCallback onTap,
-      {VoidCallback? onLongPress}) {
+  Widget _attachItem(
+    IconData icon,
+    String label,
+    Color color,
+    VoidCallback onTap, {
+    VoidCallback? onLongPress,
+  }) {
     return InkWell(
       onTap: onTap,
       onLongPress: onLongPress,
       borderRadius: BorderRadius.circular(14),
       child: SizedBox(
-        width: 72,
+        width: double.infinity,
         child: Column(
           children: [
             Container(
@@ -1324,7 +1536,10 @@ class _ChatPageState extends State<ChatPage> {
               child: Icon(icon, color: color, size: 26),
             ),
             const SizedBox(height: 6),
-            Text(label, style: const TextStyle(fontSize: 12, color: Color(0xFF4B5563))),
+            Text(
+              label,
+              style: const TextStyle(fontSize: 12, color: Color(0xFF4B5563)),
+            ),
           ],
         ),
       ),
@@ -1353,7 +1568,7 @@ class _ChatPageState extends State<ChatPage> {
         maxDuration: const Duration(seconds: 30),
       );
     } catch (e) {
-      _toast('录像打不开：$e');
+      _toast('录像打不开：$e（可以先用相册里的视频）');
       return;
     }
     if (x == null || !mounted) return;
@@ -1517,7 +1732,6 @@ class _ChatPageState extends State<ChatPage> {
     return '${(bytes / 1024).toStringAsFixed(0)} KB';
   }
 
-
   void _startVoiceCall(Chat chat) {
     final peer = chat.peer;
     if (peer == null) {
@@ -1548,9 +1762,17 @@ class _ChatPageState extends State<ChatPage> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            UserAvatar(name: chat.title, id: chat.peer?.id ?? 0, size: 72, avatar: chat.peer?.avatar ?? ''),
+            UserAvatar(
+              name: chat.title,
+              id: chat.peer?.id ?? 0,
+              size: 72,
+              avatar: chat.peer?.avatar ?? '',
+            ),
             const SizedBox(height: 12),
-            Text(chat.title, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
+            Text(
+              chat.title,
+              style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600),
+            ),
             const SizedBox(height: 4),
             Text(
               '@${chat.peer?.username ?? ''}',
@@ -1558,7 +1780,10 @@ class _ChatPageState extends State<ChatPage> {
             ),
             const SizedBox(height: 8),
             Text(
-              lastSeenText(chat.peer?.lastSeen ?? 0, chat.peer?.online ?? false),
+              lastSeenText(
+                chat.peer?.lastSeen ?? 0,
+                chat.peer?.online ?? false,
+              ),
               style: const TextStyle(fontSize: 13, color: Color(0xFF8A939F)),
             ),
             const SizedBox(height: 20),
