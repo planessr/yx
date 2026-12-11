@@ -98,6 +98,9 @@ func main() {
 	mux.HandleFunc("POST /api/v1/messages/{id}/delete", srv.authMiddleware(func(w http.ResponseWriter, r *http.Request) {
 		srv.handleDeleteMessage(w, r, uid(r))
 	}))
+	mux.HandleFunc("POST /api/v1/messages/{id}/replace", srv.authMiddleware(func(w http.ResponseWriter, r *http.Request) {
+		srv.handleReplaceMedia(w, r, uid(r))
+	}))
 	mux.HandleFunc("POST /api/v1/chats/{id}/read", srv.authMiddleware(srv.handleRead))
 
 	// 连麦配置：走不走自建中转服由这里决定

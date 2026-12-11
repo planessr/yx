@@ -361,6 +361,18 @@ class ApiClient {
   }
 
   /// 删消息，对方那边也会消失
+  /// 换掉媒体消息里的附件
+  Future<void> replaceMessageMedia(int id, int mediaId,
+      {int duration = 0, int width = 0, int height = 0, String name = ''}) async {
+    await _request('POST', '/api/v1/messages/$id/replace', body: {
+      'media_id': mediaId,
+      'duration': duration,
+      'width': width,
+      'height': height,
+      'name': name,
+    });
+  }
+
   Future<void> deleteMessage(int id) async {
     await _request('POST', '/api/v1/messages/$id/delete');
   }

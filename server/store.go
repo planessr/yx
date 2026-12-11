@@ -465,6 +465,18 @@ func (s *Store) EditMessage(id int64, text string) error {
 	return err
 }
 
+// 换掉媒体消息里的附件（就地替换，不新建消息）
+func (s *Store) ReplaceMessageMedia(id, mediaID, size int64, duration, width, height int, original bool) error {
+	morig := 0
+	if original {
+		morig = 1
+	}
+	_, err := s.db.Exec(`UPDATE messages SET media_id=?, media_url='', media_size=?,
+		media_duration=?, media_width=?, media_height=?, media_original=?, edited_at=? WHERE id=?`,
+		mediaID, size, duration, width, height, morig, nowMS(), id)
+	return err
+}
+
 func (s *Store) DeleteMessage(id int64) error {
 	_, err := s.db.Exec(`UPDATE messages SET deleted=1, text='', media_id=0, media_url='' WHERE id=?`, id)
 	return err

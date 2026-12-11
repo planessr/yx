@@ -556,6 +556,25 @@ class AppState extends ChangeNotifier {
           }
         }
         break;
+      case 'message.replace':
+        final d = ev['data'] as Map<String, dynamic>;
+        final cid = (d['chat_id'] as num).toInt();
+        final mid = (d['id'] as num).toInt();
+        final list = messages[cid];
+        if (list != null) {
+          final i = list.indexWhere((m) => m.id == mid);
+          if (i >= 0) {
+            final raw = d['media'];
+            final nm = raw is Map ? Media.fromJson(Map<String, dynamic>.from(raw)) : null;
+            list[i] = list[i].copyWith(
+              media: nm,
+              editedAt: (d['edited_at'] as num?)?.toInt() ??
+                  DateTime.now().millisecondsSinceEpoch,
+            );
+            notifyListeners();
+          }
+        }
+        break;
       case 'message.delete':
         final d = ev['data'] as Map<String, dynamic>;
         final cid = (d['chat_id'] as num).toInt();
@@ -991,6 +1010,86 @@ class AppState extends ChangeNotifier {
         } catch (_) {}
       }
       notifyListeners();
+    }
+  }
+
+  /// 换掉一条自己媒体消息里的附件：先压缩再上传，然后就地替换
+  Future<bool> replaceMedia(
+    int chatId,
+    Message old,
+    File picked, {
+    required String kind,
+    String name = '',
+    int duration = 0,
+  }) async {
+    File? packed;
+    try {
+      var toSend = picked;
+      if (kind == 'image') {
+        packed = await _compressImage(picked);
+        if (packed != null) toSend = packed;
+      } else if (kind == 'video') {
+        packed = await compressVideo(picked);
+        if (packed != null) toSend = packed;
+      }
+
+      final filename = toSend.path.split(Platform.pathSeparator).last;
+      final total = await toSend.length();
+      int mediaId;
+      PresignTicket? ticket;
+      try {
+        ticket = await api.presign(filename, total, chatId);
+      } catch (_) {
+        ticket = null;
+      }
+      if (ticket != null) {
+        await api.uploadDirect(ticket.uploadUrl, toSend);
+        await api.commitMedia(ticket.id);
+        mediaId = ticket.id;
+      } else {
+        mediaId = await api.uploadFile(toSend);
+      }
+
+      final size = await toSend.length();
+      await api.replaceMessageMedia(old.id, mediaId,
+          duration: duration, name: name);
+
+      // 新附件本地留一份，界面立刻能看到
+      String? localPath = picked.path;
+      try {
+        final dir = await _mediaDir();
+        final ext = kind == 'image'
+            ? 'jpg'
+            : kind == 'video'
+                ? 'mp4'
+                : (name.contains('.') ? name.split('.').last : 'bin');
+        final path = '${dir.path}/$mediaId.$ext';
+        await toSend.copy(path);
+        _mediaPaths[mediaId] = path;
+        localPath = path;
+      } catch (_) {}
+
+      final list = messages[chatId] ?? [];
+      final i = list.indexWhere((m) => m.id == old.id);
+      if (i >= 0) {
+        list[i] = list[i].copyWith(
+          media: Media(id: mediaId, size: size, duration: duration, name: name),
+          localPath: localPath,
+          editedAt: DateTime.now().millisecondsSinceEpoch,
+        );
+      }
+      _saveMessagesSoon(chatId);
+      notifyListeners();
+      return true;
+    } catch (e) {
+      lastError = e.toString();
+      return false;
+    } finally {
+      if (packed != null) {
+        try {
+          if (await packed.exists()) await packed.delete();
+        } catch (_) {}
+      }
     }
   }
 

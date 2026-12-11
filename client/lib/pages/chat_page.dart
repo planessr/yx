@@ -502,14 +502,7 @@ class _ChatPageState extends State<ChatPage> {
             builder: (_) => ImageViewerPage(filePath: local, heroTag: 'img_${m.id}'),
           ));
         },
-        onLongPress: () async {
-          if (local == null) {
-            _toast('还没下载完');
-            return;
-          }
-          final ok = await _saveImageToGallery(local);
-          _toast(ok ? '已保存到相册' : '保存失败，检查相册权限');
-        },
+        onLongPress: () => _showMessageMenu(m),
         child: ClipRRect(
           borderRadius: BorderRadius.circular(12),
           child: Stack(
@@ -553,7 +546,7 @@ class _ChatPageState extends State<ChatPage> {
 
       return GestureDetector(
         onTap: save,
-        onLongPress: save,
+        onLongPress: () => _showMessageMenu(m),
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
           decoration: BoxDecoration(
@@ -610,14 +603,7 @@ class _ChatPageState extends State<ChatPage> {
           builder: (_) => VideoPlayerPage(filePath: local),
         ));
       },
-      onLongPress: () async {
-        if (local == null) {
-          _toast('还没下载完');
-          return;
-        }
-        final ok = await _saveVideoToGallery(local);
-        _toast(ok ? '已保存到相册' : '保存失败，检查相册权限');
-      },
+      onLongPress: () => _showMessageMenu(m),
       child: ClipRRect(
         borderRadius: BorderRadius.circular(12),
         child: SizedBox(
@@ -1050,6 +1036,22 @@ class _ChatPageState extends State<ChatPage> {
                     _editMessage(m);
                   },
                 ),
+              if (isMedia && mine)
+                ListTile(
+                  leading: const Icon(Icons.swap_horiz_rounded, size: 21),
+                  title: Text(
+                    m.type == 'image'
+                        ? '更换图片'
+                        : m.type == 'video'
+                            ? '更换视频'
+                            : '更换文件',
+                    style: const TextStyle(fontSize: 15),
+                  ),
+                  onTap: () {
+                    Navigator.pop(ctx);
+                    _replaceMedia(m);
+                  },
+                ),
               if (isMedia)
                 ListTile(
                   leading: const Icon(Icons.download_rounded, size: 21),
@@ -1074,6 +1076,48 @@ class _ChatPageState extends State<ChatPage> {
         ),
       ),
     );
+  }
+
+  /// 长按自己的媒体消息 → 换一个文件上去，位置和信息都不变
+  Future<void> _replaceMedia(Message m) async {
+    File? picked;
+    String name = '';
+    try {
+      if (m.type == 'image') {
+        final x = await ImagePicker().pickImage(source: ImageSource.gallery);
+        if (x != null) picked = File(x.path);
+      } else if (m.type == 'video') {
+        final x = await ImagePicker().pickVideo(source: ImageSource.gallery);
+        if (x != null) picked = File(x.path);
+      } else {
+        final r = await FilePicker.pickFile();
+        final path = r?.path;
+        if (path != null) {
+          picked = File(path);
+          name = r!.name;
+        }
+      }
+    } catch (e) {
+      _toast('选文件失败：$e');
+      return;
+    }
+    if (picked == null || !mounted) return;
+
+    _showBusy('正在更换…');
+    bool ok;
+    try {
+      ok = await widget.app.replaceMedia(
+        widget.chat.id,
+        m,
+        picked,
+        kind: m.type,
+        name: name,
+      );
+    } finally {
+      _hideBusy();
+    }
+    if (!mounted) return;
+    _toast(ok ? '已更换' : '更换失败，稍后再试');
   }
 
   Future<void> _editMessage(Message m) async {
