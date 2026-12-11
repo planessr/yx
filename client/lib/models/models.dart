@@ -24,11 +24,11 @@ class User {
         lastSeen: (j['last_seen'] as num?)?.toInt() ?? 0,
       );
 
-  User copyWith({bool? online, int? lastSeen}) => User(
+  User copyWith({bool? online, int? lastSeen, String? nickname, String? avatar, String? username}) => User(
         id: id,
-        username: username,
-        nickname: nickname,
-        avatar: avatar,
+        username: username ?? this.username,
+        nickname: nickname ?? this.nickname,
+        avatar: avatar ?? this.avatar,
         online: online ?? this.online,
         lastSeen: lastSeen ?? this.lastSeen,
       );
@@ -199,5 +199,30 @@ class Chat {
         lastMessage: lastMessage ?? this.lastMessage,
         unreadCount: unreadCount ?? this.unreadCount,
         updatedAt: updatedAt ?? this.updatedAt,
+      );
+}
+
+/// 好友申请
+class FriendRequest {
+  final int id;
+  final int fromId;
+  final String message;
+  final int createdAt;
+  final User? peer;
+
+  const FriendRequest({
+    required this.id,
+    required this.fromId,
+    this.message = '',
+    this.createdAt = 0,
+    this.peer,
+  });
+
+  factory FriendRequest.fromJson(Map<String, dynamic> j) => FriendRequest(
+        id: (j['id'] as num?)?.toInt() ?? 0,
+        fromId: (j['from_id'] as num?)?.toInt() ?? 0,
+        message: j['message'] as String? ?? '',
+        createdAt: (j['created_at'] as num?)?.toInt() ?? 0,
+        peer: j['peer'] == null ? null : User.fromJson(j['peer'] as Map<String, dynamic>),
       );
 }

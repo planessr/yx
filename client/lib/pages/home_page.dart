@@ -116,7 +116,7 @@ class _ChatsTab extends StatelessWidget {
           IconButton(
             icon: const Icon(Icons.search_rounded),
             onPressed: () => Navigator.of(context).push(
-              MaterialPageRoute(builder: (_) => ContactsPage(app: app, focusSearch: true)),
+              MaterialPageRoute(builder: (_) => ContactsPage(app: app)),
             ),
           ),
         ],
@@ -166,7 +166,7 @@ class _ChatsTab extends StatelessWidget {
                     child: TextButton.icon(
                       onPressed: () => Navigator.of(context).push(
                         MaterialPageRoute(
-                          builder: (_) => ContactsPage(app: app, focusSearch: true),
+                          builder: (_) => ContactsPage(app: app),
                         ),
                       ),
                       icon: const Icon(Icons.person_add_alt_1_rounded, size: 18),

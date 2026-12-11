@@ -61,11 +61,13 @@ class ApiClient {
     return json['data'];
   }
 
-  Future<Map<String, dynamic>> register(String username, String password, String nickname) async {
+  Future<Map<String, dynamic>> register(String username, String password, String nickname,
+      {String invite = ''}) async {
     final data = await _request('POST', '/api/v1/auth/register', body: {
       'username': username,
       'password': password,
       'nickname': nickname,
+      if (invite.isNotEmpty) 'invite': invite,
     });
     return data as Map<String, dynamic>;
   }
@@ -119,6 +121,50 @@ class ApiClient {
       if (media != null) 'media': media.toJson(),
     });
     return Message.fromJson(data as Map<String, dynamic>);
+  }
+
+  // ---------- 好友 ----------
+
+  Future<List<User>> friends() async {
+    final d = await _request('GET', '/api/v1/friends') as Map<String, dynamic>;
+    final list = (d['friends'] as List?) ?? [];
+    return list.map((e) => User.fromJson(e as Map<String, dynamic>)).toList();
+  }
+
+  Future<List<FriendRequest>> friendRequests() async {
+    final d = await _request('GET', '/api/v1/friends/requests') as Map<String, dynamic>;
+    final list = (d['requests'] as List?) ?? [];
+    return list.map((e) => FriendRequest.fromJson(e as Map<String, dynamic>)).toList();
+  }
+
+  Future<bool> requestFriend(int userId, String message) async {
+    final d = await _request('POST', '/api/v1/friends/request',
+        body: {'user_id': userId, 'message': message}) as Map<String, dynamic>;
+    return d['auto_accepted'] == true;
+  }
+
+  Future<void> respondFriend(int id, bool accept) async {
+    await _request('POST', '/api/v1/friends/respond', body: {'id': id, 'accept': accept});
+  }
+
+  Future<void> removeFriend(int userId) async {
+    await _request('POST', '/api/v1/friends/remove', body: {'user_id': userId});
+  }
+
+  // ---------- 资料 ----------
+
+  Future<User> updateProfile({String? nickname, int? avatarMediaId}) async {
+    final d = await _request('POST', '/api/v1/me/profile', body: {
+      'nickname': nickname ?? '',
+      'avatar_media_id': avatarMediaId ?? 0,
+    }) as Map<String, dynamic>;
+    return User.fromJson(d['user'] as Map<String, dynamic>);
+  }
+
+  Future<User> updateUsername(String username) async {
+    final d = await _request('POST', '/api/v1/me/username',
+        body: {'username': username}) as Map<String, dynamic>;
+    return User.fromJson(d['user'] as Map<String, dynamic>);
   }
 
   /// 上传图片或视频，回调返回 0~1 的上传进度

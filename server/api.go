@@ -39,6 +39,7 @@ func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 		Username string `json:"username"`
 		Password string `json:"password"`
 		Nickname string `json:"nickname"`
+		Invite   string `json:"invite"`
 	}
 	if err := decode(r, &req); err != nil {
 		fail(w, 400, "请求格式错误")
@@ -60,6 +61,13 @@ func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 	if _, _, err := s.store.GetUserByUsername(req.Username); err == nil {
 		fail(w, 409, "该用户名已被注册")
 		return
+	}
+	// 有邀请码才能注册；系统里还没有任何用户时放行，方便你自己先注册
+	if s.store.CountUsers() > 0 {
+		if err := s.store.ConsumeInvite(req.Invite); err != nil {
+			fail(w, 403, err.Error())
+			return
+		}
 	}
 	hash, err := hashPassword(req.Password)
 	if err != nil {
@@ -160,6 +168,11 @@ func (s *Server) handleCreateDirect(w http.ResponseWriter, r *http.Request) {
 	}
 	if _, err := s.store.GetUserByID(req.PeerID); err != nil {
 		fail(w, 404, "对方用户不存在")
+		return
+	}
+	// 必须是好友才能开聊，跟微信一个规矩
+	if !s.store.IsFriend(me, req.PeerID) {
+		fail(w, 403, "还不是好友，先发个好友申请")
 		return
 	}
 	chatID, err := s.store.GetOrCreateDirectChat(me, req.PeerID)

@@ -503,3 +503,23 @@ func (s *Store) MessageExists(id int64) bool {
 	_ = s.db.QueryRow(`SELECT COUNT(1) FROM messages WHERE id=?`, id).Scan(&n)
 	return n > 0
 }
+// 跟这个用户有私聊关系的所有人，通知类事件用
+func (s *Store) ChatPeerIDs(userID int64) []int64 {
+	rows, err := s.db.Query(`SELECT DISTINCT b.user_id
+		FROM chat_members a
+		JOIN chat_members b ON a.chat_id = b.chat_id AND b.user_id <> a.user_id
+		JOIN chats c ON c.id = a.chat_id AND c.type = 'direct'
+		WHERE a.user_id = ?`, userID)
+	if err != nil {
+		return nil
+	}
+	defer rows.Close()
+	var out []int64
+	for rows.Next() {
+		var id int64
+		if rows.Scan(&id) == nil {
+			out = append(out, id)
+		}
+	}
+	return out
+}

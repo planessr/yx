@@ -15,6 +15,7 @@ class _LoginPageState extends State<LoginPage> {
   final _user = TextEditingController();
   final _pass = TextEditingController();
   final _nick = TextEditingController();
+  final _invite = TextEditingController();
 
   bool _isRegister = false;
   bool _busy = false;
@@ -26,6 +27,7 @@ class _LoginPageState extends State<LoginPage> {
     _user.dispose();
     _pass.dispose();
     _nick.dispose();
+    _invite.dispose();
     super.dispose();
   }
 
@@ -39,13 +41,18 @@ class _LoginPageState extends State<LoginPage> {
       setState(() => _error = '请填写昵称');
       return;
     }
+    if (_isRegister && _invite.text.trim().isEmpty) {
+      setState(() => _error = '请填写邀请码');
+      return;
+    }
     setState(() {
       _busy = true;
       _error = null;
     });
     try {
       if (_isRegister) {
-        await widget.app.register(_user.text, _pass.text, _nick.text);
+        await widget.app.register(_user.text, _pass.text, _nick.text,
+            invite: _invite.text);
       } else {
         await widget.app.login(_user.text, _pass.text);
       }
@@ -134,6 +141,13 @@ class _LoginPageState extends State<LoginPage> {
                     controller: _nick,
                     hint: '昵称（别人看到的名字）',
                     icon: Icons.badge_outlined,
+                    dark: true,
+                  ),
+                  const SizedBox(height: 12),
+                  _field(
+                    controller: _invite,
+                    hint: '邀请码（找管理员要）',
+                    icon: Icons.confirmation_number_outlined,
                     dark: true,
                   ),
                 ],

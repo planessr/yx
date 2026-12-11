@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../core/app_state.dart';
 import '../core/theme.dart';
 
 /// 圆形头像：有图用图，没图用昵称首字 + 稳定配色
@@ -9,6 +10,8 @@ class UserAvatar extends StatelessWidget {
   final double size;
   final bool online;
   final bool showOnlineDot;
+  /// 服务端返回的头像路径，形如 /api/v1/avatar/3，空表示没设
+  final String avatar;
 
   const UserAvatar({
     super.key,
@@ -17,6 +20,7 @@ class UserAvatar extends StatelessWidget {
     this.size = 52,
     this.online = false,
     this.showOnlineDot = false,
+    this.avatar = '',
   });
 
   String get _initial {
@@ -27,25 +31,45 @@ class UserAvatar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final avatar = Stack(
+    final content = Stack(
       clipBehavior: Clip.none,
       children: [
         Container(
           width: size,
           height: size,
+          clipBehavior: Clip.antiAlias,
           decoration: BoxDecoration(
             color: avatarColor(id),
             shape: BoxShape.circle,
           ),
           alignment: Alignment.center,
-          child: Text(
+          child: avatar.isEmpty
+          ? Text(
             _initial,
             style: TextStyle(
               color: Colors.white,
               fontSize: size * 0.4,
               fontWeight: FontWeight.w600,
             ),
-          ),
+          )
+          : Image.network(
+              avatar.startsWith('http')
+                  ? avatar
+                  : avatar.startsWith('/')
+                      ? '${AppState.kServer}$avatar'
+                      : '${AppState.kServer}/api/v1/avatar/$id',
+              width: size,
+              height: size,
+              fit: BoxFit.cover,
+              errorBuilder: (_, __, ___) => Text(
+                _initial,
+                style: TextStyle(
+                  color: Colors.white,
+                  fontSize: size * 0.4,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
         ),
         if (showOnlineDot)
           Positioned(
@@ -63,6 +87,6 @@ class UserAvatar extends StatelessWidget {
           ),
       ],
     );
-    return avatar;
+    return content;
   }
 }

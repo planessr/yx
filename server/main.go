@@ -51,6 +51,19 @@ func main() {
 	initCos()
 	srv.applyCosFromSettings()
 
+	// 好友、邀请码、资料相关的新表
+	if err := store.friendMigrate(); err != nil {
+		log.Printf("[好友] 建表失败：%v", err)
+	}
+	if err := store.inviteMigrate(); err != nil {
+		log.Printf("[邀请码] 建表失败：%v", err)
+	}
+	if err := store.profileMigrate(); err != nil {
+		// 列已存在会报错，忽略即可
+		log.Printf("[资料] 字段检查：%v", err)
+	}
+	store.migrateExistingChatsToFriends()
+
 	// 中转文件保留时长，可按需调整
 	if v := envInt("MEDIA_GRACE_SECONDS", 604800); v > 0 {
 		mediaGrace = time.Duration(v) * time.Second
@@ -80,6 +93,32 @@ func main() {
 
 	// 连麦配置：走不走自建中转服由这里决定
 	mux.HandleFunc("GET /api/v1/ice", srv.authMiddleware(srv.handleICE))
+
+	// 好友
+	mux.HandleFunc("GET /api/v1/friends", srv.authMiddleware(func(w http.ResponseWriter, r *http.Request) {
+		srv.handleFriendList(w, r, uid(r))
+	}))
+	mux.HandleFunc("GET /api/v1/friends/requests", srv.authMiddleware(func(w http.ResponseWriter, r *http.Request) {
+		srv.handleFriendRequests(w, r, uid(r))
+	}))
+	mux.HandleFunc("POST /api/v1/friends/request", srv.authMiddleware(func(w http.ResponseWriter, r *http.Request) {
+		srv.handleFriendRequest(w, r, uid(r))
+	}))
+	mux.HandleFunc("POST /api/v1/friends/respond", srv.authMiddleware(func(w http.ResponseWriter, r *http.Request) {
+		srv.handleFriendRespond(w, r, uid(r))
+	}))
+	mux.HandleFunc("POST /api/v1/friends/remove", srv.authMiddleware(func(w http.ResponseWriter, r *http.Request) {
+		srv.handleFriendRemove(w, r, uid(r))
+	}))
+
+	// 资料
+	mux.HandleFunc("POST /api/v1/me/profile", srv.authMiddleware(func(w http.ResponseWriter, r *http.Request) {
+		srv.handleUpdateProfile(w, r, uid(r))
+	}))
+	mux.HandleFunc("POST /api/v1/me/username", srv.authMiddleware(func(w http.ResponseWriter, r *http.Request) {
+		srv.handleUpdateUsername(w, r, uid(r))
+	}))
+	mux.HandleFunc("GET /api/v1/avatar/{id}", srv.handleAvatar)
 
 	// 手机直传对象存储：先要地址，传完回报
 	mux.HandleFunc("POST /api/v1/media/presign", srv.authMiddleware(func(w http.ResponseWriter, r *http.Request) {
@@ -113,6 +152,10 @@ func main() {
 	mux.HandleFunc("POST /admin/api/user/password", srv.adminAuth(srv.handleAdminResetPassword))
 	mux.HandleFunc("POST /admin/api/user/delete", srv.adminAuth(srv.handleAdminDeleteUser))
 	mux.HandleFunc("POST /admin/api/user/admin", srv.adminAuth(srv.handleAdminSetAdmin))
+	mux.HandleFunc("POST /admin/api/user/profile", srv.adminAuth(srv.handleAdminUpdateUser))
+	mux.HandleFunc("GET /admin/api/invites", srv.adminAuth(srv.handleAdminInvites))
+	mux.HandleFunc("POST /admin/api/invites", srv.adminAuth(srv.handleAdminCreateInvite))
+	mux.HandleFunc("POST /admin/api/invites/delete", srv.adminAuth(srv.handleAdminDeleteInvite))
 	mux.HandleFunc("GET /admin/api/storage", srv.adminAuth(srv.handleAdminGetStorage))
 	mux.HandleFunc("POST /admin/api/storage", srv.adminAuth(srv.handleAdminSetStorage))
 	mux.HandleFunc("POST /admin/api/storage/test", srv.adminAuth(srv.handleAdminTestStorage))

@@ -132,6 +132,7 @@
       <button class="tab on" data-tab="users" onclick="switchTab('users')">用户管理</button>
       <button class="tab" data-tab="clean" onclick="switchTab('clean')">数据清理</button>
       <button class="tab" data-tab="chats" onclick="switchTab('chats')">聊天记录</button>
+      <button class="tab" data-tab="invites" onclick="switchTab('invites')">邀请码</button>
       <button class="tab" data-tab="storage" onclick="switchTab('storage')">对象存储</button>
       <button class="tab" data-tab="sys" onclick="switchTab('sys')">系统</button>
     </div>
@@ -239,6 +240,27 @@
       </div>
     </div>
 
+    <!-- 邀请码 -->
+    <div id="tab-invites" class="hidden">
+      <div class="panel">
+        <h2>生成邀请码</h2>
+        <div class="hint">注册必须填邀请码。生成后发给对方即可，用完或过期自动失效。</div>
+        <div class="row" style="margin-top:14px">
+          <div style="width:130px"><label>可用次数</label><input id="invUses" type="number" min="1" value="1"></div>
+          <div style="width:130px"><label>有效天数</label><input id="invDays" type="number" min="0" value="7"></div>
+          <div style="width:110px"><label>生成数量</label><input id="invCount" type="number" min="1" max="50" value="1"></div>
+          <div class="grow"><label>备注</label><input id="invNote" placeholder="给谁用的，方便自己记"></div>
+          <button onclick="createInvite()">生成</button>
+        </div>
+      </div>
+      <div class="panel">
+        <h2>已生成的</h2>
+        <table>
+          <thead><tr><th>邀请码</th><th>已用/总数</th><th>有效期</th><th>备注</th><th></th></tr></thead>
+          <tbody id="invRows"></tbody>
+        </table>
+      </div>
+    </div>
     <!-- 对象存储 -->
     <div id="tab-storage" class="hidden">
       <div class="panel">
@@ -409,12 +431,55 @@ function renderSys(){
 }
 
 function switchTab(name){
-  ['users','clean','chats','storage','sys'].forEach(t=>{
+  ['users','clean','chats','invites','storage','sys'].forEach(t=>{
     document.getElementById('tab-'+t).classList.toggle('hidden', t!==name);
     const btn = document.querySelector(`.tab[data-tab="${t}"]`);
     if(btn) btn.classList.toggle('on', t===name);
   });
   if(name === 'storage') loadStorage();
+  if(name === 'invites') loadInvites();
+}
+
+/* ---------- 邀请码 ---------- */
+async function loadInvites(){
+  try{
+    const d = await api('/invites');
+    const rows = d.invites || [];
+    document.getElementById('invRows').innerHTML = rows.length ? rows.map(it=>{
+      const exp = it.expires_at > 0
+        ? new Date(it.expires_at).toLocaleString('zh-CN')
+        : '永久';
+      const done = it.used >= it.max_uses;
+      return `<tr>
+        <td><code style="font-size:14px;letter-spacing:1px">${esc(it.code)}</code></td>
+        <td>${it.used} / ${it.max_uses} ${done?'<span class="badge off">已用完</span>':''}</td>
+        <td style="font-size:12px;color:var(--dim)">${exp}</td>
+        <td style="font-size:12px;color:var(--dim)">${esc(it.note||'')}</td>
+        <td><button class="btn-danger" onclick="delInvite(${it.id})">删除</button></td>
+      </tr>`;
+    }).join('') : '<tr><td colspan="5" style="color:var(--dim);text-align:center;padding:20px">还没有邀请码</td></tr>';
+  }catch(e){}
+}
+
+async function createInvite(){
+  const body = {
+    max_uses: parseInt(document.getElementById('invUses').value)||1,
+    days: parseInt(document.getElementById('invDays').value)||0,
+    count: parseInt(document.getElementById('invCount').value)||1,
+    note: document.getElementById('invNote').value.trim()
+  };
+  try{
+    const d = await api('/invites', {method:'POST', body: JSON.stringify(body)});
+    toast('已生成：' + (d.codes||[]).join(' '), 'ok');
+    loadInvites();
+  }catch(e){ toast(e.message||'生成失败','err'); }
+}
+
+async function delInvite(id){
+  try{
+    await api('/invites/delete', {method:'POST', body: JSON.stringify({id})});
+    loadInvites();
+  }catch(e){ toast(e.message||'删除失败','err'); }
 }
 
 /* ---------- 对象存储 ---------- */
@@ -481,6 +546,7 @@ async function loadUsers(page){
         <td>${st}</td>
         <td><div class="acts">
           ${banBtn}
+          <button onclick="editUser(${u.id},'${esc(u.username)}','${esc(u.nickname)}')">编辑资料</button>
           <button onclick="resetPwd(${u.id},'${esc(u.username)}')">重置密码</button>
           ${delBtn}
           ${adminBtn}
@@ -493,6 +559,25 @@ async function loadUsers(page){
          <span>第 ${d.page} / ${d.pages} 页，共 ${d.total} 人</span>
          <button class="ghost" ${d.page>=d.pages?'disabled':''} onclick="loadUsers(${d.page+1})">下一页</button>`
       : `<span>共 ${d.total} 人</span>`;
+  }catch(e){ toast(e.message,'err'); }
+}
+
+// 管理员改昵称、用户名、密码，不受一年限制
+async function editUser(id, username, nickname){
+  const nn = prompt(`「${username}」的昵称，现在是「${nickname}」，改成：`, nickname);
+  if(nn === null) return;
+  const uu = prompt('用户名（让别人搜到的那个，3-32 位字母数字下划线），现在是：' + username, username);
+  if(uu === null) return;
+  const pp = prompt('新密码（不改就直接取消，至少 6 位）：');
+  const body = {id};
+  if(nn.trim() && nn.trim() !== nickname) body.nickname = nn.trim();
+  if(uu.trim() && uu.trim() !== username) body.username = uu.trim();
+  if(pp && pp.length >= 6) body.password = pp;
+  if(Object.keys(body).length === 1){ toast('什么都没改','err'); return; }
+  try{
+    await api('/user/profile', {method:'POST', body});
+    toast('已保存','ok');
+    loadUsers(curPage);
   }catch(e){ toast(e.message,'err'); }
 }
 

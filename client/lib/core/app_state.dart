@@ -100,6 +100,23 @@ class AppState extends ChangeNotifier {
     } catch (_) {}
   }
 
+  /// 不同附件落到本地用什么后缀
+  String _extFor(Message m) {
+    switch (m.type) {
+      case 'video':
+        return 'mp4';
+      case 'audio':
+        return 'm4a';
+      case 'file':
+        final n = m.media?.name ?? '';
+        final i = n.lastIndexOf('.');
+        return i > 0 && n.length - i <= 6 ? n.substring(i + 1).toLowerCase() : 'bin';
+      default:
+        return 'jpg';
+    }
+  }
+
+  /// 媒体下载完成后通知界面刷新
   void ensureMedia(Message m) {
     final media = m.media;
     if (media == null || media.id == 0) return;
@@ -111,7 +128,7 @@ class AppState extends ChangeNotifier {
     Future(() async {
       try {
         final dir = await _mediaDir();
-        final ext = m.type == 'video' ? 'mp4' : 'jpg';
+        final ext = _extFor(m);
         final path = '${dir.path}/${media.id}.$ext';
         final f = File(path);
         final ok = await f.exists() && (media.size <= 0 || await f.length() == media.size);
@@ -250,10 +267,61 @@ class AppState extends ChangeNotifier {
     await _afterAuth(data);
   }
 
-  Future<void> register(String username, String password, String nickname) async {
+  Future<void> register(String username, String password, String nickname,
+      {String invite = ''}) async {
     await setServer(serverUrl);
-    final data = await api.register(username.trim(), password, nickname.trim());
+    final data = await api.register(username.trim(), password, nickname.trim(),
+        invite: invite.trim());
     await _afterAuth(data);
+  }
+
+  // ---------------- 好友 ----------------
+
+  List<User> friends = [];
+  List<FriendRequest> friendRequests = [];
+
+  Future<void> loadFriends() async {
+    try {
+      friends = await api.friends();
+      notifyListeners();
+    } catch (_) {}
+  }
+
+  Future<void> loadFriendRequests() async {
+    try {
+      friendRequests = await api.friendRequests();
+      notifyListeners();
+    } catch (_) {}
+  }
+
+  /// 返回 true 表示对方之前申请过我，直接成为好友了
+  Future<bool> addFriend(int userId, String message) async {
+    final auto = await api.requestFriend(userId, message);
+    if (auto) {
+      await loadFriends();
+    }
+    return auto;
+  }
+
+  Future<void> respondFriend(int id, bool accept) async {
+    await api.respondFriend(id, accept);
+    await loadFriendRequests();
+    if (accept) await loadFriends();
+  }
+
+  Future<void> removeFriend(int userId) async {
+    await api.removeFriend(userId);
+    await loadFriends();
+  }
+
+  Future<void> updateProfile({String? nickname, int? avatarMediaId}) async {
+    me = await api.updateProfile(nickname: nickname, avatarMediaId: avatarMediaId);
+    notifyListeners();
+  }
+
+  Future<void> updateUsername(String name) async {
+    me = await api.updateUsername(name);
+    notifyListeners();
   }
 
   Future<void> _afterAuth(Map<String, dynamic> data) async {
@@ -342,6 +410,29 @@ class AppState extends ChangeNotifier {
         final reader = (d['user_id'] as num).toInt();
         if (reader != me?.id) {
           peerLastRead[chatId] = (d['last_read_message_id'] as num).toInt();
+          notifyListeners();
+        }
+        break;
+      case 'friend_request':
+        loadFriendRequests();
+        break;
+      case 'friend_changed':
+        loadFriends();
+        break;
+      case 'profile_changed':
+        final pd = (ev['data'] as Map<String, dynamic>?) ?? {};
+        final uid = (pd['user_id'] as num?)?.toInt() ?? 0;
+        final nick = pd['nickname'] as String? ?? '';
+        final av = pd['avatar'] as String? ?? '';
+        if (uid > 0) {
+          for (var i = 0; i < friends.length; i++) {
+            if (friends[i].id == uid) {
+              friends[i] = friends[i].copyWith(nickname: nick, avatar: av);
+            }
+          }
+          if (me != null && me!.id == uid) {
+            me = me!.copyWith(nickname: nick, avatar: av);
+          }
           notifyListeners();
         }
         break;

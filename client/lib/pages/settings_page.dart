@@ -4,6 +4,7 @@ import '../core/app_state.dart';
 import '../utils/time_text.dart';
 import '../widgets/user_avatar.dart';
 import 'permission_page.dart';
+import 'profile_edit_page.dart';
 
 class SettingsPage extends StatefulWidget {
   final AppState app;
@@ -67,7 +68,14 @@ class _SettingsPageState extends State<SettingsPage> {
       body: ListView(
         children: [
           const SizedBox(height: 12),
-          Center(child: UserAvatar(name: me?.nickname ?? '', id: me?.id ?? 0, size: 88)),
+          Center(
+            child: GestureDetector(
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute(builder: (_) => ProfileEditPage(app: app)),
+              ),
+              child: UserAvatar(name: me?.nickname ?? '', id: me?.id ?? 0, size: 88, avatar: me?.avatar ?? ''),
+            ),
+          ),
           const SizedBox(height: 12),
           Center(
             child: Text(
@@ -84,6 +92,16 @@ class _SettingsPageState extends State<SettingsPage> {
           ),
           const SizedBox(height: 24),
           const Divider(height: 1),
+          ListTile(
+            leading: const Icon(Icons.edit_outlined, color: Color(0xFF6B7280)),
+            title: const Text('编辑资料', style: TextStyle(fontSize: 15)),
+            subtitle: const Text('头像、昵称、用户名', style: TextStyle(fontSize: 13)),
+            trailing: const Icon(Icons.chevron_right_rounded, color: Color(0xFFB0B7C3)),
+            onTap: () => Navigator.of(context).push(
+              MaterialPageRoute(builder: (_) => ProfileEditPage(app: app)),
+            ),
+          ),
+          const Divider(height: 1, indent: 56),
           ListTile(
             leading: const Icon(Icons.notifications_active_outlined, color: Color(0xFF6B7280)),
             title: const Text('后台消息与通知', style: TextStyle(fontSize: 15)),

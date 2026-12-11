@@ -5,6 +5,9 @@ import 'package:flutter/material.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:gal/gal.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:just_audio/just_audio.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:record/record.dart';
 
 import '../core/app_state.dart';
 import '../core/native_bridge.dart';
@@ -38,11 +41,22 @@ class _ChatPageState extends State<ChatPage> {
     widget.app.addListener(_onApp);
   }
 
+  // 语音消息
+  final AudioPlayer _player = AudioPlayer();
+  AudioRecorder? _recorder;
+  bool _recording = false;
+  int _recSecs = 0;
+  Timer? _recTimer;
+  int? _playingId;
+
   @override
   void dispose() {
     widget.app.removeListener(_onApp);
     widget.app.closeChat();
     _typingTimer?.cancel();
+    _recTimer?.cancel();
+    _recorder?.dispose();
+    _player.dispose();
     _input.dispose();
     _scroll.dispose();
     super.dispose();
@@ -247,6 +261,7 @@ class _ChatPageState extends State<ChatPage> {
     final peerRead = widget.app.peerLastRead[chat.id] ?? 0;
     final read = mine && m.id != 0 && m.id <= peerRead;
     final isMedia = m.type == 'image' || m.type == 'video';
+    final isVoice = m.type == 'audio';
 
     return Align(
       alignment: mine ? Alignment.centerRight : Alignment.centerLeft,
@@ -262,7 +277,9 @@ class _ChatPageState extends State<ChatPage> {
           ),
           padding: isMedia
               ? const EdgeInsets.all(4)
-              : const EdgeInsets.fromLTRB(12, 8, 10, 6),
+              : isVoice
+                  ? const EdgeInsets.fromLTRB(10, 8, 10, 6)
+                  : const EdgeInsets.fromLTRB(12, 8, 10, 6),
           decoration: BoxDecoration(
             color: mine ? kBrand : Colors.white,
             borderRadius: BorderRadius.only(
@@ -285,6 +302,8 @@ class _ChatPageState extends State<ChatPage> {
             children: [
               if (isMedia)
                 _mediaContent(m, mine)
+              else if (isVoice)
+                _voiceContent(m, mine)
               else
                 Text(
                   m.text,
@@ -319,6 +338,47 @@ class _ChatPageState extends State<ChatPage> {
               ),
             ],
           ),
+        ),
+      ),
+    );
+  }
+
+  Widget _voiceContent(Message m, bool mine) {
+    final secs = (m.media?.duration ?? 0).clamp(1, 60);
+    final playing = _playingId == m.media?.id;
+    final sending = m.status == MsgStatus.sending;
+    final width = 70.0 + secs * 2.4;
+    final fg = mine ? Colors.white : const Color(0xFF14181F);
+
+    return GestureDetector(
+      onTap: sending ? null : () => _playAudio(m),
+      behavior: HitTestBehavior.opaque,
+      child: SizedBox(
+        width: width.clamp(90.0, 210.0),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              playing ? Icons.pause_circle_filled_rounded : Icons.play_circle_fill_rounded,
+              size: 26,
+              color: mine ? Colors.white : kBrand,
+            ),
+            const SizedBox(width: 6),
+            Expanded(
+              child: Container(
+                height: 3,
+                decoration: BoxDecoration(
+                  color: mine ? Colors.white.withValues(alpha: 0.45) : const Color(0xFFD5DBE3),
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Text(
+              sending ? '发送中' : '$secs"',
+              style: TextStyle(fontSize: 12, color: mine ? Colors.white70 : const Color(0xFF8A939F)),
+            ),
+          ],
         ),
       ),
     );
@@ -649,6 +709,38 @@ class _ChatPageState extends State<ChatPage> {
                 child: const Icon(Icons.add_rounded, color: Color(0xFF6B7280), size: 24),
               ),
             ),
+            if (_recording)
+              Expanded(
+                child: Container(
+                  height: 42,
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFFFEFEF),
+                    borderRadius: BorderRadius.circular(21),
+                  ),
+                  padding: const EdgeInsets.symmetric(horizontal: 14),
+                  child: Row(
+                    children: [
+                      Container(
+                        width: 9,
+                        height: 9,
+                        decoration: const BoxDecoration(color: Color(0xFFF04438), shape: BoxShape.circle),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          '录音中 ${_recSecs}s / 60s',
+                          style: const TextStyle(fontSize: 14, color: Color(0xFFB42318)),
+                        ),
+                      ),
+                      TextButton(
+                        onPressed: () => _stopRecord(send: false),
+                        child: const Text('取消', style: TextStyle(color: Color(0xFF8A939F))),
+                      ),
+                    ],
+                  ),
+                ),
+              )
+            else
             Expanded(
               child: Container(
                 constraints: const BoxConstraints(minHeight: 42),
@@ -676,12 +768,23 @@ class _ChatPageState extends State<ChatPage> {
               ),
             ),
             const SizedBox(width: 8),
+            if (_recording)
+              GestureDetector(
+                onTap: () => _stopRecord(send: true),
+                child: Container(
+                  width: 42,
+                  height: 42,
+                  decoration: const BoxDecoration(color: kBrand, shape: BoxShape.circle),
+                  child: const Icon(Icons.send_rounded, color: Colors.white, size: 20),
+                ),
+              )
+            else
             ValueListenableBuilder<TextEditingValue>(
               valueListenable: _input,
               builder: (context, value, _) {
                 final has = value.text.trim().isNotEmpty;
                 return GestureDetector(
-                  onTap: has ? _send : null,
+                  onTap: has ? _send : _startRecord,
                   child: Container(
                     width: 42,
                     height: 42,
@@ -689,7 +792,11 @@ class _ChatPageState extends State<ChatPage> {
                       color: has ? kBrand : const Color(0xFFDDE3EA),
                       shape: BoxShape.circle,
                     ),
-                    child: const Icon(Icons.send_rounded, color: Colors.white, size: 20),
+                    child: Icon(
+                      has ? Icons.send_rounded : Icons.mic_rounded,
+                      color: has ? Colors.white : const Color(0xFF6B7280),
+                      size: 20,
+                    ),
                   ),
                 );
               },
@@ -698,6 +805,115 @@ class _ChatPageState extends State<ChatPage> {
         ),
       ),
     );
+  }
+
+  // ---------------- 语音 ----------------
+
+  Future<void> _startRecord() async {
+    if (_recording) return;
+    final rec = AudioRecorder();
+    try {
+      if (!await rec.hasPermission()) {
+        _toast('要发语音得先允许麦克风');
+        await rec.dispose();
+        return;
+      }
+      final dir = await getTemporaryDirectory();
+      final path = '${dir.path}/yx_voice_${DateTime.now().millisecondsSinceEpoch}.m4a';
+      await rec.start(
+        const RecordConfig(encoder: AudioEncoder.aacLc, bitRate: 64000, sampleRate: 44100),
+        path: path,
+      );
+      _recorder = rec;
+      if (!mounted) return;
+      setState(() {
+        _recording = true;
+        _recSecs = 0;
+      });
+      _recTimer = Timer.periodic(const Duration(seconds: 1), (t) {
+        if (!mounted) {
+          t.cancel();
+          return;
+        }
+        setState(() => _recSecs++);
+        if (_recSecs >= 60) _stopRecord(send: true);
+      });
+    } catch (e) {
+      await rec.dispose();
+      _toast('录音开不起来，检查一下麦克风权限');
+    }
+  }
+
+  Future<void> _stopRecord({required bool send}) async {
+    _recTimer?.cancel();
+    _recTimer = null;
+    final rec = _recorder;
+    _recorder = null;
+    String? path;
+    try {
+      path = await rec?.stop();
+    } catch (_) {}
+    try {
+      await rec?.dispose();
+    } catch (_) {}
+    final secs = _recSecs < 1 ? 1 : _recSecs;
+    if (mounted) {
+      setState(() {
+        _recording = false;
+        _recSecs = 0;
+      });
+    }
+    if (!send || path == null) return;
+    final f = File(path);
+    if (!await f.exists() || await f.length() < 600) {
+      _toast('太短了，按住多说一句');
+      return;
+    }
+    await widget.app.sendMedia(
+      widget.chat.id,
+      f,
+      kind: 'audio',
+      original: true,
+      duration: secs,
+    );
+    if (mounted) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToBottom());
+    }
+  }
+
+  Future<void> _playAudio(Message m) async {
+    final media = m.media;
+    if (media == null) return;
+    if (_playingId == media.id) {
+      await _player.pause();
+      if (mounted) setState(() => _playingId = null);
+      return;
+    }
+    var path = widget.app.mediaPathOf(media);
+    if (path == null) {
+      widget.app.ensureMedia(m);
+      _toast('正在下载语音…');
+      for (var i = 0; i < 25 && path == null; i++) {
+        await Future.delayed(const Duration(milliseconds: 400));
+        path = widget.app.mediaPathOf(media);
+        if (!mounted) return;
+      }
+    }
+    if (path == null) {
+      _toast('这条语音已经过期清掉了');
+      return;
+    }
+    try {
+      await _player.setFilePath(path);
+      if (mounted) setState(() => _playingId = media.id);
+      _player.play();
+      _player.playerStateStream.firstWhere((st) => st.processingState == ProcessingState.completed).then((_) {
+        if (mounted) setState(() => _playingId = null);
+      }).catchError((_) {});
+    } catch (e) {
+      if (mounted) setState(() => _playingId = null);
+      _toast('这条语音放不出来');
+    }
   }
 
   void _toast(String msg) {
