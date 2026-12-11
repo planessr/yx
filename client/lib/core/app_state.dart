@@ -756,7 +756,10 @@ class AppState extends ChangeNotifier {
         beforeId: beforeId,
         afterId: (beforeId == 0 && lastId > 0) ? lastId : 0,
       );
-      peerLastRead[chatId] = page.peerLastRead;
+      // 增量接口偶尔没带这个字段，不能把已有的双勾状态冲成 0
+      if (page.peerLastRead > 0 || !peerLastRead.containsKey(chatId)) {
+        peerLastRead[chatId] = page.peerLastRead;
+      }
       final list = messages[chatId] ??= [];
       for (final m in page.messages) {
         if (!list.any((x) => x.id == m.id)) list.add(m);

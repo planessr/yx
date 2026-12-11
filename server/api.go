@@ -218,9 +218,11 @@ func (s *Server) handleListMessages(w http.ResponseWriter, r *http.Request) {
 		}
 		// 只回增量，客户端拼到本地那份前面就够了
 		ok(w, map[string]interface{}{
-			"messages": list,
-			"has_more": false,
-			"incremental": true,
+			"messages":       list,
+			"has_more":       false,
+			"incremental":    true,
+			"my_last_read":   s.store.LastReadOf(chatID, me),
+			"peer_last_read": s.store.PeerLastRead(chatID, me),
 		})
 		return
 	}
