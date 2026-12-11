@@ -15,6 +15,7 @@ import android.os.PowerManager
 import android.provider.Settings
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.EventChannel
@@ -116,6 +117,18 @@ class MainActivity : FlutterActivity() {
                         result.success(true)
                     }
 
+                    "canInstallPackages" -> result.success(canInstallPackages())
+
+                    "openInstallSetting" -> {
+                        openInstallSetting()
+                        result.success(true)
+                    }
+
+                    "installApk" -> {
+                        val path = call.argument<String>("path")
+                        result.success(installApk(path))
+                    }
+
                     "saveFileToDownloads" -> {
                         val path = call.argument<String>("path")
                         val name = call.argument<String>("name") ?: "file"
@@ -179,6 +192,50 @@ class MainActivity : FlutterActivity() {
             startActivity(Intent(this, MainActivity::class.java).apply {
                 flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_BROUGHT_TO_FRONT
             })
+        }
+    }
+
+    // ---------------- 应用内更新 ----------------
+
+    /** Android 8 起装 APK 需要用户单独授权「安装未知应用」 */
+    private fun canInstallPackages(): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return true
+        return packageManager.canRequestPackageInstalls()
+    }
+
+    private fun openInstallSetting() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+        try {
+            startActivity(
+                Intent(
+                    Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                    Uri.parse("package:$packageName")
+                )
+            )
+        } catch (_: Exception) {
+            try {
+                startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES))
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    /** 用 FileProvider 把下载好的 APK 交给系统安装器 */
+    private fun installApk(path: String?): Boolean {
+        if (path == null) return false
+        return try {
+            val f = File(path)
+            if (!f.exists() || f.length() <= 0) return false
+            val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", f)
+            val intent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, "application/vnd.android.package-archive")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            startActivity(intent)
+            true
+        } catch (e: Exception) {
+            false
         }
     }
 

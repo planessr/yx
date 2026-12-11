@@ -56,6 +56,18 @@ jobs:
           EOF
           echo "签名配置已就绪"
 
+      # 版本号只用提交短哈希，构建时写进代码，App 里显示的就是它
+      - name: 写入构建版本号
+        run: |
+          SHA7=${GITHUB_SHA::7}
+          cat > client/lib/core/build_info.dart <<EOF
+          /// 由打包脚本写入：这次构建对应提交的短哈希
+          const String kBuildSha = '$SHA7';
+
+          String get buildVersionText => kBuildSha == 'dev' ? '本地版' : kBuildSha;
+          EOF
+          cat client/lib/core/build_info.dart
+
       - name: 拉取依赖
         working-directory: client
         run: flutter pub get
@@ -80,11 +92,36 @@ jobs:
           cp client/build/app/outputs/flutter-apk/app-release.apk out/yingxun.apk
           ls -lh out/
 
+      # 服务端拿这个文件判断有没有新版，客户端不直连 GitHub
+      - name: 生成更新清单
+        run: |
+          python3 - <<'PY'
+          import json, os, subprocess
+          sha7 = os.environ['GITHUB_SHA'][:7]
+          msg = subprocess.run(['git', 'log', '-1', '--pretty=%B'],
+                               capture_output=True, text=True).stdout
+          notes = [l.strip() for l in msg.splitlines() if l.strip()]
+          size = os.path.getsize('out/yingxun.apk')
+          data = {
+              'version': sha7,
+              'date': subprocess.run(['git', 'log', '-1', '--pretty=%cI'],
+                                     capture_output=True, text=True).stdout.strip(),
+              'notes': notes,
+              'size': size,
+              'apk': 'yingxun.apk',
+          }
+          with open('out/latest.json', 'w', encoding='utf-8') as f:
+              json.dump(data, f, ensure_ascii=False, indent=2)
+          print(open('out/latest.json', encoding='utf-8').read())
+          PY
+
       - name: 上传构建产物
         uses: actions/upload-artifact@v4
         with:
           name: 萤讯-${{ steps.ver.outputs.version }}-${{ steps.ver.outputs.sha7 }}
-          path: out/*.apk
+          path: |
+            out/*.apk
+            out/latest.json
           retention-days: 30
 
       # 所有构建统一发布到同一个 Release（标签 latest），安装包文件名固定为 yingxun.apk，
@@ -104,5 +141,5 @@ jobs:
               --title "萤讯 最新版 ${{ steps.ver.outputs.version }}" \
               --notes "$NOTES" --latest
           fi
-          gh release upload "$TAG" out/yingxun.apk --repo "$GITHUB_REPOSITORY" --clobber
+          gh release upload "$TAG" out/yingxun.apk out/latest.json --repo "$GITHUB_REPOSITORY" --clobber
           echo "已发布：https://github.com/$GITHUB_REPOSITORY/releases/latest/download/yingxun.apk"

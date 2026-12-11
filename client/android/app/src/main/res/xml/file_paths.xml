@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <!-- 更新包下在 cache/update/ 目录 -->
+    <cache-path name="update" path="update/" />
+    <cache-path name="cache_root" path="." />
+    <external-cache-path name="ext_cache" path="." />
+</paths>

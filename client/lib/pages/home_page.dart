@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 
 import '../core/app_state.dart';
+import '../core/update_service.dart';
 import '../core/native_bridge.dart';
 import '../core/theme.dart';
 import '../utils/time_text.dart';
+import '../widgets/update_dialog.dart';
 import '../widgets/user_avatar.dart';
 import 'chat_page.dart';
 import 'contacts_page.dart';
@@ -27,6 +29,20 @@ class _HomePageState extends State<HomePage> {
     super.initState();
     widget.app.loadChats();
     WidgetsBinding.instance.addPostFrameCallback((_) => _guidePermissions());
+    // 进首页喘口气再静默看有没有新版本，不打断启动
+    Future.delayed(const Duration(seconds: 2), _autoCheckUpdate);
+  }
+
+  bool _updateChecked = false;
+
+  Future<void> _autoCheckUpdate() async {
+    if (_updateChecked || !mounted) return;
+    _updateChecked = true;
+    final info = await UpdateService.check();
+    if (info == null || !mounted) return;
+    if (await UpdateService.isSkipped(info.version)) return;
+    if (!mounted) return;
+    showUpdateDialog(context, info);
   }
 
   /// 安卓上第一次进来如果通知权限还没给，主动引导一次

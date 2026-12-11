@@ -81,6 +81,8 @@ func main() {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", srv.handleHealth)
 
+	mux.HandleFunc("GET /api/v1/version", srv.handleVersion)
+
 	mux.HandleFunc("POST /api/v1/auth/register", srv.handleRegister)
 	mux.HandleFunc("POST /api/v1/auth/login", srv.handleLogin)
 	mux.HandleFunc("GET /api/v1/me", srv.authMiddleware(srv.handleMe))

@@ -1,8 +1,11 @@
 import 'package:flutter/material.dart';
 
 import '../core/app_state.dart';
+import '../core/build_info.dart';
+import '../core/update_service.dart';
 import '../core/theme.dart';
 import '../utils/time_text.dart';
+import '../widgets/update_dialog.dart';
 import '../widgets/user_avatar.dart';
 import 'permission_page.dart';
 import 'password_page.dart';
@@ -31,6 +34,25 @@ class _SettingsPageState extends State<SettingsPage> {
     if (_tapCount < 7) return;
     _tapCount = 0;
     _showServerDialog();
+  }
+
+  bool _checkingUpdate = false;
+
+  Future<void> _checkUpdate({bool manual = false}) async {
+    setState(() => _checkingUpdate = true);
+    final info = await UpdateService.check();
+    if (!mounted) return;
+    setState(() => _checkingUpdate = false);
+    if (info == null) {
+      if (manual) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('已是最新版本')),
+        );
+      }
+      return;
+    }
+    if (!mounted) return;
+    showUpdateDialog(context, info, manual: manual);
   }
 
   void _showServerDialog() {
@@ -177,6 +199,18 @@ class _SettingsPageState extends State<SettingsPage> {
           ),
           const Divider(height: 1, indent: 56),
           ListTile(
+            leading: Icon(Icons.system_update_alt_rounded, color: Yx.dim(context)),
+            title: const Text('检查更新', style: TextStyle(fontSize: 15)),
+            subtitle: Text(buildVersionText, style: const TextStyle(fontSize: 13)),
+            trailing: _checkingUpdate
+                ? const SizedBox(
+                    width: 16, height: 16,
+                    child: CircularProgressIndicator(strokeWidth: 2))
+                : const Icon(Icons.chevron_right_rounded, color: Color(0xFFB0B7C3)),
+            onTap: _checkingUpdate ? null : () => _checkUpdate(manual: true),
+          ),
+          const Divider(height: 1, indent: 56),
+          ListTile(
             leading: Icon(Icons.access_time_rounded, color: Yx.dim(context)),
             title: const Text('上次登录', style: TextStyle(fontSize: 15)),
             subtitle: Text(lastSeenText(me?.lastSeen ?? 0, app.realtimeConnected)),
@@ -201,10 +235,10 @@ class _SettingsPageState extends State<SettingsPage> {
           // 连点七次版本号才会出现地址入口，平时看不见
           GestureDetector(
             onTap: _tapVersion,
-            child: const Center(
+            child: Center(
               child: Text(
-                '萤讯 0.1.0 · 自托管版',
-                style: TextStyle(fontSize: 12, color: Color(0xFFB0B7C3)),
+                '萤讯 $buildVersionText · 自托管版',
+                style: const TextStyle(fontSize: 12, color: Color(0xFFB0B7C3)),
               ),
             ),
           ),
