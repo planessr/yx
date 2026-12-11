@@ -202,7 +202,7 @@ class _PermissionPageState extends State<PermissionPage> {
                 height: 24,
                 alignment: Alignment.center,
                 decoration: BoxDecoration(
-                  color: done ? const Color(0xFF2ECC71) : kBrand,
+                  color: done ? const Color(0xFF2ECC71) : Yx.accent(context),
                   shape: BoxShape.circle,
                 ),
                 child: done
@@ -243,7 +243,7 @@ class _PermissionPageState extends State<PermissionPage> {
               child: Text(
                 actionText,
                 style: TextStyle(
-                  color: onAction == null ? Colors.grey : kBrand,
+                  color: onAction == null ? Colors.grey : Yx.accent(context),
                   fontWeight: FontWeight.w600,
                 ),
               ),

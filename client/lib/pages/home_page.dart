@@ -104,7 +104,8 @@ class _HomePageState extends State<HomePage> {
     if (count <= 0) return icon;
     return Badge(
       label: Text(count > 99 ? '99+' : '$count'),
-      backgroundColor: const Color(0xFFFF3B30),
+      backgroundColor: kBrand,
+      textColor: kBrandInk,
       child: icon,
     );
   }
@@ -121,15 +122,33 @@ class _ChatsTab extends StatelessWidget {
       appBar: AppBar(
         title: Row(
           children: [
-            const Text('萤讯'),
-            const SizedBox(width: 8),
             Container(
-              width: 7,
-              height: 7,
+              width: 28,
+              height: 28,
               decoration: BoxDecoration(
-                color: app.realtimeConnected ? const Color(0xFF4CAF50) : const Color(0xFFFFA726),
-                shape: BoxShape.circle,
+                color: kBrand,
+                borderRadius: BorderRadius.circular(9),
               ),
+              child: const Icon(Icons.flare_rounded, size: 18, color: kBrandInk),
+            ),
+            const SizedBox(width: 9),
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Text(
+                  '萤讯',
+                  style: TextStyle(fontSize: 19, fontWeight: FontWeight.w700, letterSpacing: 0.2),
+                ),
+                Text(
+                  app.realtimeConnected ? '已连接' : '连接中…',
+                  style: TextStyle(
+                    fontSize: 10.5,
+                    height: 1.2,
+                    color: app.realtimeConnected ? Yx.accent(context) : Yx.dim(context),
+                  ),
+                ),
+              ],
             ),
           ],
         ),
@@ -234,7 +253,7 @@ class _ChatTile extends StatelessWidget {
         );
       },
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
         child: Row(
           children: [
             UserAvatar(
@@ -259,7 +278,8 @@ class _ChatTile extends StatelessWidget {
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
                             fontSize: 16,
-                            fontWeight: hasUnread ? FontWeight.w700 : FontWeight.w500,
+                            letterSpacing: 0.1,
+                            fontWeight: hasUnread ? FontWeight.w700 : FontWeight.w600,
                             color: Yx.fg(context),
                           ),
                         ),
@@ -269,7 +289,7 @@ class _ChatTile extends StatelessWidget {
                         chatListTime((chat.updatedAt as int?) ?? 0),
                         style: TextStyle(
                           fontSize: 12,
-                          color: hasUnread ? kBrand : const Color(0xFF9AA3AF),
+                          color: hasUnread ? Yx.accent(context) : const Color(0xFF9AA3AF),
                         ),
                       ),
                     ],
@@ -285,7 +305,7 @@ class _ChatTile extends StatelessWidget {
                           style: TextStyle(
                             fontSize: 14,
                             color: typing
-                                ? kBrand
+                                ? Yx.accent(context)
                                 : (hasUnread ? const Color(0xFF4B5563) : const Color(0xFF8A939F)),
                           ),
                         ),
@@ -303,7 +323,7 @@ class _ChatTile extends StatelessWidget {
                           child: Text(
                             unread > 99 ? '99+' : '$unread',
                             style: const TextStyle(
-                              color: Colors.white,
+                              color: kBrandInk,
                               fontSize: 11,
                               fontWeight: FontWeight.w600,
                             ),

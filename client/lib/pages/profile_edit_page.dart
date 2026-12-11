@@ -168,7 +168,7 @@ class _ProfileEditPageState extends State<ProfileEditPage> {
                     child: Container(
                       padding: const EdgeInsets.all(6),
                       decoration: BoxDecoration(
-                        color: kBrand,
+                        color: Yx.accent(context),
                         shape: BoxShape.circle,
                         border: Border.all(color: Colors.white, width: 2),
                       ),

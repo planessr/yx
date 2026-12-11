@@ -1,16 +1,52 @@
 import 'package:flutter/material.dart';
 
-/// 品牌色，取 Telegram 的蓝
-const Color kBrand = Color(0xFF2AABEE);
-const Color kBrandDark = Color(0xFF1E96D4);
-const Color kChatBg = Color(0xFFF2F4F7);
+/// 品牌主色：萤火的青柠绿
+const Color kBrand = Color(0xFFC6F04D);
+
+/// 压在品牌色上的文字/图标，用 Logo 的夜色深蓝黑，保证对比度
+const Color kBrandInk = Color(0xFF0E1621);
+
+/// 品牌色放在浅色底上太淡，用它做文字和图标
+const Color kBrandDeep = Color(0xFF6E9A12);
+
+/// Logo 的夜色底
+const Color kNight = Color(0xFF0E1621);
+
+/// 深色模式下的面板层（比底色亮一档）
+const Color kNightCard = Color(0xFF131E2B);
+
+const Color kChatBg = Color(0xFFF3F6EE);
 
 class AppTheme {
-  static ThemeData light() {
-    final scheme = ColorScheme.fromSeed(
-      seedColor: kBrand,
-      brightness: Brightness.light,
+  static ColorScheme _scheme(Brightness b) {
+    final base = ColorScheme.fromSeed(seedColor: kBrand, brightness: b);
+    if (b == Brightness.dark) {
+      return base.copyWith(
+        primary: kBrand,
+        onPrimary: kBrandInk,
+        primaryContainer: const Color(0xFF27351A),
+        onPrimaryContainer: kBrand,
+        secondary: kBrand,
+        onSecondary: kBrandInk,
+        surface: kNight,
+        onSurface: const Color(0xFFE9EEF4),
+        surfaceContainerHighest: const Color(0xFF1D2A38),
+      );
+    }
+    return base.copyWith(
+      primary: kBrand,
+      onPrimary: kBrandInk,
+      primaryContainer: const Color(0xFFE9F7C1),
+      onPrimaryContainer: const Color(0xFF2B3E05),
+      secondary: kBrandDeep,
+      onSecondary: Colors.white,
+      surface: Colors.white,
+      onSurface: kBrandInk,
     );
+  }
+
+  static ThemeData light() {
+    final scheme = _scheme(Brightness.light);
     return ThemeData(
       useMaterial3: true,
       colorScheme: scheme,
@@ -18,26 +54,35 @@ class AppTheme {
       appBarTheme: const AppBarTheme(
         backgroundColor: Colors.white,
         surfaceTintColor: Colors.transparent,
-        foregroundColor: Color(0xFF14181F),
+        foregroundColor: kBrandInk,
         elevation: 0.5,
         centerTitle: false,
         titleTextStyle: TextStyle(
-          color: Color(0xFF14181F),
+          color: kBrandInk,
           fontSize: 20,
           fontWeight: FontWeight.w600,
         ),
       ),
       bottomNavigationBarTheme: const BottomNavigationBarThemeData(
         backgroundColor: Colors.white,
-        selectedItemColor: kBrand,
+        selectedItemColor: kBrandDeep,
         unselectedItemColor: Color(0xFF8A939F),
         selectedLabelStyle: TextStyle(fontSize: 11, fontWeight: FontWeight.w600),
         unselectedLabelStyle: TextStyle(fontSize: 11),
         type: BottomNavigationBarType.fixed,
         elevation: 8,
       ),
+      progressIndicatorTheme: const ProgressIndicatorThemeData(color: kBrandDeep),
+      switchTheme: SwitchThemeData(
+        thumbColor: WidgetStateProperty.resolveWith(
+          (s) => s.contains(WidgetState.selected) ? kBrandInk : null,
+        ),
+        trackColor: WidgetStateProperty.resolveWith(
+          (s) => s.contains(WidgetState.selected) ? kBrand : null,
+        ),
+      ),
       dividerTheme: const DividerThemeData(
-        color: Color(0xFFEDEFF2),
+        color: Color(0xFFE3E8DF),
         thickness: 0.7,
         space: 0.7,
       ),
@@ -45,47 +90,58 @@ class AppTheme {
   }
 
   static ThemeData dark() {
-    final scheme = ColorScheme.fromSeed(
-      seedColor: kBrand,
-      brightness: Brightness.dark,
-    );
+    final scheme = _scheme(Brightness.dark);
     return ThemeData(
       useMaterial3: true,
       colorScheme: scheme,
-      scaffoldBackgroundColor: const Color(0xFF16181C),
+      scaffoldBackgroundColor: kNight,
       appBarTheme: const AppBarTheme(
-        backgroundColor: Color(0xFF1C1F24),
+        backgroundColor: kNightCard,
         surfaceTintColor: Colors.transparent,
-        foregroundColor: Colors.white,
+        foregroundColor: Color(0xFFE9EEF4),
         elevation: 0.5,
         centerTitle: false,
         titleTextStyle: TextStyle(
-          color: Colors.white,
+          color: Color(0xFFE9EEF4),
           fontSize: 20,
           fontWeight: FontWeight.w600,
         ),
       ),
       bottomNavigationBarTheme: const BottomNavigationBarThemeData(
-        backgroundColor: Color(0xFF1C1F24),
+        backgroundColor: kNightCard,
         selectedItemColor: kBrand,
-        unselectedItemColor: Color(0xFF8A939F),
+        unselectedItemColor: Color(0xFF8695A6),
         type: BottomNavigationBarType.fixed,
+      ),
+      progressIndicatorTheme: const ProgressIndicatorThemeData(color: kBrand),
+      switchTheme: SwitchThemeData(
+        thumbColor: WidgetStateProperty.resolveWith(
+          (s) => s.contains(WidgetState.selected) ? kBrandInk : null,
+        ),
+        trackColor: WidgetStateProperty.resolveWith(
+          (s) => s.contains(WidgetState.selected) ? kBrand : null,
+        ),
+      ),
+      dividerTheme: const DividerThemeData(
+        color: Color(0xFF23303F),
+        thickness: 0.7,
+        space: 0.7,
       ),
     );
   }
 }
 
-/// 根据用户 id 稳定生成头像底色
+/// 根据用户 id 稳定生成头像底色（与夜色底协调的一组低饱和色）
 Color avatarColor(int id) {
   const palette = [
-    Color(0xFF64B5F6),
-    Color(0xFF81C784),
-    Color(0xFFFFB74D),
-    Color(0xFFBA68C8),
-    Color(0xFF4DB6AC),
-    Color(0xFFE57373),
-    Color(0xFF7986CB),
-    Color(0xFFA1887F),
+    Color(0xFF5B8DEF),
+    Color(0xFF4FB286),
+    Color(0xFFC08A3E),
+    Color(0xFFA07CD6),
+    Color(0xFF3FA9A0),
+    Color(0xFFD2707A),
+    Color(0xFF6E7FC7),
+    Color(0xFF8A7A6A),
   ];
   return palette[id.abs() % palette.length];
 }
@@ -94,21 +150,24 @@ Color avatarColor(int id) {
 class Yx {
   static bool dark(BuildContext c) => Theme.of(c).brightness == Brightness.dark;
 
+  /// 强调色：深色模式用品牌青柠绿，浅色模式用可读的深绿
+  static Color accent(BuildContext c) => dark(c) ? kBrand : kBrandDeep;
+
   /// 卡片、气泡、输入栏这类面板底色
-  static Color card(BuildContext c) => dark(c) ? const Color(0xFF1E2126) : Colors.white;
+  static Color card(BuildContext c) => dark(c) ? const Color(0xFF131E2B) : Colors.white;
 
   /// 比卡片再深一层的槽位（搜索框、输入框）
-  static Color chip(BuildContext c) => dark(c) ? const Color(0xFF2A2F36) : const Color(0xFFF2F4F7);
+  static Color chip(BuildContext c) => dark(c) ? const Color(0xFF1D2A38) : const Color(0xFFF0F3E8);
 
   /// 正文字色
-  static Color fg(BuildContext c) => dark(c) ? const Color(0xFFEDEFF2) : const Color(0xFF14181F);
+  static Color fg(BuildContext c) => dark(c) ? const Color(0xFFE9EEF4) : kBrandInk;
 
   /// 次要说明文字
-  static Color dim(BuildContext c) => dark(c) ? const Color(0xFF9AA3AF) : const Color(0xFF8A939F);
+  static Color dim(BuildContext c) => dark(c) ? const Color(0xFF8695A6) : const Color(0xFF6E7B8A);
 
   /// 别人发来的气泡
-  static Color bubbleIn(BuildContext c) => dark(c) ? const Color(0xFF23272D) : Colors.white;
+  static Color bubbleIn(BuildContext c) => dark(c) ? const Color(0xFF17222F) : Colors.white;
 
   /// 分割线
-  static Color line(BuildContext c) => dark(c) ? const Color(0xFF2C3138) : const Color(0xFFEDEFF2);
+  static Color line(BuildContext c) => dark(c) ? const Color(0xFF23303F) : const Color(0xFFE3E8DF);
 }

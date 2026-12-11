@@ -173,7 +173,7 @@ class _ContactsPageState extends State<ContactsPage> {
                   trailing: _opening
                       ? const SizedBox(
                           width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: kBrand))
-                      : const Icon(Icons.chat_bubble_outline_rounded, size: 20, color: kBrand),
+                      : Icon(Icons.chat_bubble_outline_rounded, size: 20, color: Yx.accent(context)),
                   onTap: () => _open(u),
                 )),
           ],

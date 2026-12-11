@@ -206,7 +206,7 @@ class _LoginPageState extends State<LoginPage> {
                           }),
                   child: Text(
                     _isRegister ? '已有账号？直接登录' : '没有账号？注册一个',
-                    style: const TextStyle(color: kBrand, fontSize: 14),
+                    style: TextStyle(color: Yx.accent(context), fontSize: 14),
                   ),
                 ),
               ],

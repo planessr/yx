@@ -72,6 +72,7 @@ class _ChatPageState extends State<ChatPage> {
   int _recSecs = 0;
   Timer? _recTimer;
   int? _playingId;
+  final Set<int> _downloadingAudio = {};
 
   @override
   void dispose() {
@@ -155,7 +156,7 @@ class _ChatPageState extends State<ChatPage> {
         final typing = app.isPeerTyping(chat.id);
 
         return Scaffold(
-          backgroundColor: Yx.dark(context) ? const Color(0xFF10151B) : kChatBg,
+          backgroundColor: Yx.dark(context) ? const Color(0xFF0B1119) : kChatBg,
           appBar: AppBar(
             titleSpacing: 0,
             title: Row(
@@ -186,7 +187,7 @@ class _ChatPageState extends State<ChatPage> {
                             : lastSeenText(peer?.lastSeen ?? 0, peer?.online ?? false),
                         style: TextStyle(
                           fontSize: 12,
-                          color: typing ? kBrand : const Color(0xFF8A939F),
+                          color: typing ? Yx.accent(context) : const Color(0xFF8A939F),
                         ),
                       ),
                     ],
@@ -211,11 +212,20 @@ class _ChatPageState extends State<ChatPage> {
               if (!app.realtimeConnected)
                 Container(
                   width: double.infinity,
-                  color: const Color(0xFFFFF3CD),
-                  padding: const EdgeInsets.symmetric(vertical: 5, horizontal: 12),
-                  child: const Text(
-                    '正在连接服务器…消息会在恢复后自动同步',
-                    style: TextStyle(fontSize: 12, color: Color(0xFF8A6D3B)),
+                  color: Yx.dark(context)
+                      ? kBrand.withValues(alpha: 0.12)
+                      : const Color(0xFFEFF7D9),
+                  padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 14),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(Icons.cloud_sync_rounded, size: 13, color: Yx.accent(context)),
+                      const SizedBox(width: 6),
+                      Text(
+                        '正在连接，消息恢复后自动补齐',
+                        style: TextStyle(fontSize: 12, color: Yx.accent(context)),
+                      ),
+                    ],
                   ),
                 ),
               Expanded(
@@ -223,7 +233,7 @@ class _ChatPageState extends State<ChatPage> {
                     ? _emptyState(chat)
                     : ListView.builder(
                         controller: _scroll,
-                        padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 10),
+                        padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 12),
                         itemCount: list.length + 1,
                         itemBuilder: (context, i) {
                           if (i == 0) {
@@ -333,10 +343,10 @@ class _ChatPageState extends State<ChatPage> {
           decoration: BoxDecoration(
             color: mine ? kBrand : Yx.bubbleIn(context),
             borderRadius: BorderRadius.only(
-              topLeft: const Radius.circular(16),
-              topRight: const Radius.circular(16),
-              bottomLeft: Radius.circular(mine ? 16 : 4),
-              bottomRight: Radius.circular(mine ? 4 : 16),
+              topLeft: const Radius.circular(18),
+              topRight: const Radius.circular(18),
+              bottomLeft: Radius.circular(mine ? 18 : 5),
+              bottomRight: Radius.circular(mine ? 5 : 18),
             ),
             boxShadow: [
               BoxShadow(
@@ -360,7 +370,7 @@ class _ChatPageState extends State<ChatPage> {
                   style: TextStyle(
                     fontSize: 15.5,
                     height: 1.35,
-                    color: mine ? Colors.white : Yx.fg(context),
+                    color: mine ? kBrandInk : Yx.fg(context),
                   ),
                 ),
               Padding(
@@ -375,7 +385,7 @@ class _ChatPageState extends State<ChatPage> {
                       style: TextStyle(
                         fontSize: 10.5,
                         color: mine
-                            ? Colors.white.withValues(alpha: 0.8)
+                            ? kBrandInk.withValues(alpha: 0.65)
                             : const Color(0xFF9AA3AF),
                       ),
                     ),
@@ -400,9 +410,10 @@ class _ChatPageState extends State<ChatPage> {
   Widget _voiceContent(Message m, bool mine) {
     final secs = (m.media?.duration ?? 0).clamp(1, 60);
     final playing = _playingId == m.media?.id;
+    final loading = _downloadingAudio.contains(m.media?.id);
     final sending = m.status == MsgStatus.sending;
     final width = 70.0 + secs * 2.4;
-    final fg = mine ? Colors.white : Yx.fg(context);
+    final fg = mine ? kBrandInk : Yx.fg(context);
 
     return GestureDetector(
       onTap: sending ? null : () => _playAudio(m),
@@ -412,17 +423,27 @@ class _ChatPageState extends State<ChatPage> {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(
-              playing ? Icons.pause_circle_filled_rounded : Icons.play_circle_fill_rounded,
-              size: 26,
-              color: mine ? Colors.white : kBrand,
-            ),
+            if (loading)
+              SizedBox(
+                width: 22,
+                height: 22,
+                child: CircularProgressIndicator(
+                  strokeWidth: 2.2,
+                  color: mine ? kBrandInk.withValues(alpha: 0.75) : kBrand,
+                ),
+              )
+            else
+              Icon(
+                playing ? Icons.pause_circle_filled_rounded : Icons.play_circle_fill_rounded,
+                size: 26,
+                color: mine ? kBrandInk : kBrand,
+              ),
             const SizedBox(width: 6),
             Expanded(
               child: Container(
                 height: 3,
                 decoration: BoxDecoration(
-                  color: mine ? Colors.white.withValues(alpha: 0.45) : const Color(0xFFD5DBE3),
+                  color: mine ? kBrandInk.withValues(alpha: 0.35) : const Color(0xFFD5DBE3),
                   borderRadius: BorderRadius.circular(2),
                 ),
               ),
@@ -430,7 +451,7 @@ class _ChatPageState extends State<ChatPage> {
             const SizedBox(width: 8),
             Text(
               sending ? '发送中' : '$secs"',
-              style: TextStyle(fontSize: 12, color: mine ? Colors.white70 : const Color(0xFF8A939F)),
+              style: TextStyle(fontSize: 12, color: mine ? kBrandInk.withValues(alpha: 0.7) : const Color(0xFF8A939F)),
             ),
           ],
         ),
@@ -726,7 +747,7 @@ class _ChatPageState extends State<ChatPage> {
         height: 11,
         child: CircularProgressIndicator(
           strokeWidth: 1.4,
-          color: Colors.white.withValues(alpha: 0.8),
+          color: kBrandInk.withValues(alpha: 0.7),
         ),
       );
     }
@@ -736,7 +757,7 @@ class _ChatPageState extends State<ChatPage> {
     return Icon(
       read ? Icons.done_all_rounded : Icons.done_rounded,
       size: 13,
-      color: read ? const Color(0xFFB9F0FF) : Colors.white.withValues(alpha: 0.8),
+      color: read ? kBrandInk : kBrandInk.withValues(alpha: 0.45),
     );
   }
 
@@ -758,11 +779,11 @@ class _ChatPageState extends State<ChatPage> {
                 width: 42,
                 height: 42,
                 margin: const EdgeInsets.only(right: 6),
-                decoration: const BoxDecoration(
-                  color: Color(0xFFF2F4F7),
+                decoration: BoxDecoration(
+                  color: Yx.chip(context),
                   shape: BoxShape.circle,
                 ),
-                child: const Icon(Icons.add_rounded, color: Color(0xFF6B7280), size: 24),
+                child: Icon(Icons.add_rounded, color: Yx.dim(context), size: 24),
               ),
             ),
             if (_recording)
@@ -771,7 +792,7 @@ class _ChatPageState extends State<ChatPage> {
                   height: 42,
                   decoration: BoxDecoration(
                     color: const Color(0xFFFFEFEF),
-                    borderRadius: BorderRadius.circular(21),
+                    borderRadius: BorderRadius.circular(22),
                   ),
                   padding: const EdgeInsets.symmetric(horizontal: 14),
                   child: Row(
@@ -802,7 +823,7 @@ class _ChatPageState extends State<ChatPage> {
                 constraints: const BoxConstraints(minHeight: 42),
                 decoration: BoxDecoration(
                   color: Yx.chip(context),
-                  borderRadius: BorderRadius.circular(21),
+                  borderRadius: BorderRadius.circular(22),
                 ),
                 child: TextField(
                   controller: _input,
@@ -831,7 +852,7 @@ class _ChatPageState extends State<ChatPage> {
                   width: 42,
                   height: 42,
                   decoration: const BoxDecoration(color: kBrand, shape: BoxShape.circle),
-                  child: const Icon(Icons.send_rounded, color: Colors.white, size: 20),
+                  child: const Icon(Icons.send_rounded, color: kBrandInk, size: 20),
                 ),
               )
             else
@@ -850,7 +871,7 @@ class _ChatPageState extends State<ChatPage> {
                     ),
                     child: Icon(
                       has ? Icons.send_rounded : Icons.mic_rounded,
-                      color: has ? Colors.white : const Color(0xFF6B7280),
+                      color: has ? kBrandInk : const Color(0xFF6B7280),
                       size: 20,
                     ),
                   ),
@@ -947,26 +968,35 @@ class _ChatPageState extends State<ChatPage> {
     }
     var path = widget.app.mediaPathOf(media);
     if (path == null) {
+      if (mounted) setState(() => _downloadingAudio.add(media.id));
       widget.app.ensureMedia(m);
-      _toast('正在下载语音…');
-      for (var i = 0; i < 25 && path == null; i++) {
-        await Future.delayed(const Duration(milliseconds: 400));
-        path = widget.app.mediaPathOf(media);
+      for (var i = 0; i < 60 && path == null; i++) {
+        await Future.delayed(const Duration(milliseconds: 300));
         if (!mounted) return;
+        path = widget.app.mediaPathOf(media);
+      }
+      if (mounted) setState(() => _downloadingAudio.remove(media.id));
+      if (!mounted) return;
+      if (path == null) {
+        _toast('这条语音下不下来，检查下网络');
+        return;
       }
     }
-    if (path == null) {
-      _toast('这条语音已经过期清掉了');
-      return;
-    }
+    await _startPlay(media.id, path);
+  }
+
+  Future<void> _startPlay(int mediaId, String path) async {
     try {
       await _player.setFilePath(path);
-      if (mounted) setState(() => _playingId = media.id);
+      if (!mounted) return;
+      setState(() => _playingId = mediaId);
       _player.play();
-      _player.playerStateStream.firstWhere((st) => st.processingState == ProcessingState.completed).then((_) {
+      _player.playerStateStream
+          .firstWhere((st) => st.processingState == ProcessingState.completed)
+          .then((_) {
         if (mounted) setState(() => _playingId = null);
       }).catchError((_) {});
-    } catch (e) {
+    } catch (_) {
       if (mounted) setState(() => _playingId = null);
       _toast('这条语音放不出来');
     }

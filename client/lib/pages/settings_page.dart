@@ -131,7 +131,7 @@ class _SettingsPageState extends State<SettingsPage> {
                     style: const TextStyle(fontSize: 15),
                   ),
                   trailing: app.themeMode == m
-                      ? const Icon(Icons.check_rounded, color: kBrand, size: 20)
+                      ? Icon(Icons.check_rounded, color: Yx.accent(context), size: 20)
                       : null,
                   onTap: () => Navigator.pop(ctx, m),
                 ),
@@ -149,115 +149,237 @@ class _SettingsPageState extends State<SettingsPage> {
     return Scaffold(
       appBar: AppBar(title: const Text('我')),
       body: ListView(
+        padding: const EdgeInsets.only(bottom: 28),
         children: [
-          const SizedBox(height: 12),
+          const SizedBox(height: 18),
           Center(
             child: GestureDetector(
               onTap: () => Navigator.of(context).push(
                 MaterialPageRoute(builder: (_) => ProfileEditPage(app: app)),
               ),
-              child: UserAvatar(name: me?.nickname ?? '', id: me?.id ?? 0, size: 88, avatar: me?.avatar ?? ''),
+              child: Container(
+                padding: const EdgeInsets.all(3),
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  gradient: LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                    colors: [kBrand, kBrand.withValues(alpha: 0.15)],
+                  ),
+                ),
+                child: Container(
+                  padding: const EdgeInsets.all(3),
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: Yx.dark(context) ? kNight : Colors.white,
+                  ),
+                  child: UserAvatar(
+                    name: me?.nickname ?? '',
+                    id: me?.id ?? 0,
+                    size: 86,
+                    avatar: me?.avatar ?? '',
+                  ),
+                ),
+              ),
             ),
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 14),
           Center(
             child: Text(
               me?.nickname ?? '',
-              style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w600),
+              style: TextStyle(
+                fontSize: 20,
+                fontWeight: FontWeight.w700,
+                color: Yx.fg(context),
+                letterSpacing: 0.2,
+              ),
             ),
           ),
           const SizedBox(height: 4),
           Center(
             child: Text(
               '@${me?.username ?? ''}',
-              style: const TextStyle(fontSize: 14, color: Color(0xFF8A939F)),
+              style: TextStyle(fontSize: 13, color: Yx.dim(context)),
             ),
           ),
-          const SizedBox(height: 24),
-          const Divider(height: 1),
-          ListTile(
-            leading: Icon(Yx.dark(context) ? Icons.dark_mode_rounded : Icons.light_mode_rounded, color: Yx.dim(context)),
-            title: const Text('外观', style: TextStyle(fontSize: 15)),
-            subtitle: Text(_themeLabel, style: const TextStyle(fontSize: 13)),
-            trailing: const Icon(Icons.chevron_right_rounded, color: Color(0xFFB0B7C3)),
-            onTap: _pickTheme,
-          ),
-          const Divider(height: 1, indent: 56),
-          ListTile(
-            leading: Icon(Icons.edit_outlined, color: Yx.dim(context)),
-            title: const Text('编辑资料', style: TextStyle(fontSize: 15)),
-            subtitle: const Text('头像、昵称、用户名', style: TextStyle(fontSize: 13)),
-            trailing: const Icon(Icons.chevron_right_rounded, color: Color(0xFFB0B7C3)),
-            onTap: () => Navigator.of(context).push(
-              MaterialPageRoute(builder: (_) => ProfileEditPage(app: app)),
-            ),
-          ),
-          const Divider(height: 1, indent: 56),
-          ListTile(
-            leading: Icon(Icons.lock_outline_rounded, color: Yx.dim(context)),
-            title: const Text('修改密码', style: TextStyle(fontSize: 15)),
-            trailing: const Icon(Icons.chevron_right_rounded, color: Color(0xFFB0B7C3)),
-            onTap: () => Navigator.of(context).push(
-              MaterialPageRoute(builder: (_) => PasswordPage(app: app)),
-            ),
-          ),
-          const Divider(height: 1, indent: 56),
-          ListTile(
-            leading: Icon(Icons.notifications_active_outlined, color: Yx.dim(context)),
-            title: const Text('后台消息与通知', style: TextStyle(fontSize: 15)),
-            subtitle: const Text('锁屏、切后台后仍能收到新消息', style: TextStyle(fontSize: 13)),
-            trailing: const Icon(Icons.chevron_right_rounded, color: Color(0xFFB0B7C3)),
-            onTap: () => Navigator.of(context).push(
-              MaterialPageRoute(builder: (_) => PermissionPage(app: app)),
-            ),
-          ),
-          const Divider(height: 1, indent: 56),
-          ListTile(
-            leading: Icon(Icons.system_update_alt_rounded, color: Yx.dim(context)),
-            title: const Text('检查更新', style: TextStyle(fontSize: 15)),
-            subtitle: Text(buildVersionText, style: const TextStyle(fontSize: 13)),
-            trailing: _checkingUpdate
-                ? const SizedBox(
-                    width: 16, height: 16,
-                    child: CircularProgressIndicator(strokeWidth: 2))
-                : const Icon(Icons.chevron_right_rounded, color: Color(0xFFB0B7C3)),
-            onTap: _checkingUpdate ? null : () => _checkUpdate(manual: true),
-          ),
-          const Divider(height: 1, indent: 56),
-          ListTile(
-            leading: Icon(Icons.access_time_rounded, color: Yx.dim(context)),
-            title: const Text('上次登录', style: TextStyle(fontSize: 15)),
-            subtitle: Text(lastSeenText(me?.lastSeen ?? 0, app.realtimeConnected)),
-          ),
-          const Divider(height: 1),
-          const SizedBox(height: 24),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: OutlinedButton.icon(
-              onPressed: () => _confirmLogout(context),
-              style: OutlinedButton.styleFrom(
-                foregroundColor: const Color(0xFFE53935),
-                side: const BorderSide(color: Color(0xFFE53935)),
-                minimumSize: const Size.fromHeight(46),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+          const SizedBox(height: 10),
+          Center(
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+              decoration: BoxDecoration(
+                color: Yx.accent(context).withValues(alpha: 0.12),
+                borderRadius: BorderRadius.circular(20),
               ),
-              icon: const Icon(Icons.logout_rounded, size: 18),
-              label: const Text('退出登录'),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    width: 6,
+                    height: 6,
+                    decoration: BoxDecoration(
+                      color: app.realtimeConnected ? Yx.accent(context) : const Color(0xFFFFA726),
+                      shape: BoxShape.circle,
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Text(
+                    app.realtimeConnected ? '自托管 · 已连接' : '自托管 · 连接中',
+                    style: TextStyle(fontSize: 11.5, color: Yx.accent(context)),
+                  ),
+                ],
+              ),
             ),
           ),
-          const SizedBox(height: 16),
-          // 连点七次版本号才会出现地址入口，平时看不见
+          const SizedBox(height: 22),
+          _group(context, [
+            _tile(context,
+                icon: Icons.edit_outlined,
+                title: '编辑资料',
+                subtitle: '头像、昵称、用户名',
+                onTap: () => Navigator.of(context).push(
+                      MaterialPageRoute(builder: (_) => ProfileEditPage(app: app)),
+                    )),
+            _tile(context,
+                icon: Icons.lock_outline_rounded,
+                title: '修改密码',
+                onTap: () => Navigator.of(context).push(
+                      MaterialPageRoute(builder: (_) => PasswordPage(app: app)),
+                    )),
+            _tile(context,
+                icon: Icons.access_time_rounded,
+                title: '上次在线',
+                subtitle: lastSeenText(me?.lastSeen ?? 0, app.realtimeConnected),
+                showChevron: false),
+          ]),
+          const SizedBox(height: 14),
+          _group(context, [
+            _tile(context,
+                icon: Yx.dark(context) ? Icons.dark_mode_rounded : Icons.light_mode_rounded,
+                title: '外观',
+                subtitle: _themeLabel,
+                onTap: _pickTheme),
+            _tile(context,
+                icon: Icons.notifications_active_outlined,
+                title: '后台消息与通知',
+                subtitle: '锁屏、切后台后仍能收到',
+                onTap: () => Navigator.of(context).push(
+                      MaterialPageRoute(builder: (_) => PermissionPage(app: app)),
+                    )),
+            _tile(context,
+                icon: Icons.system_update_alt_rounded,
+                title: '检查更新',
+                subtitle: buildVersionText,
+                trailing: _checkingUpdate
+                    ? const SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : null,
+                onTap: _checkingUpdate ? null : () => _checkUpdate(manual: true)),
+          ]),
+          const SizedBox(height: 14),
+          _group(context, [
+            _tile(context,
+                icon: Icons.logout_rounded,
+                title: '退出登录',
+                danger: true,
+                showChevron: false,
+                onTap: () => _confirmLogout(context)),
+          ]),
+          const SizedBox(height: 20),
           GestureDetector(
             onTap: _tapVersion,
             child: Center(
               child: Text(
                 '萤讯 $buildVersionText · 自托管版',
-                style: const TextStyle(fontSize: 12, color: Color(0xFFB0B7C3)),
+                style: TextStyle(fontSize: 11.5, color: Yx.dim(context).withValues(alpha: 0.8)),
               ),
             ),
           ),
-          const SizedBox(height: 24),
         ],
+      ),
+    );
+  }
+
+  Widget _group(BuildContext c, List<Widget> rows) {
+    final children = <Widget>[];
+    for (var i = 0; i < rows.length; i++) {
+      if (i > 0) {
+        children.add(Divider(height: 0.7, thickness: 0.7, indent: 60, color: Yx.line(c)));
+      }
+      children.add(rows[i]);
+    }
+    return Container(
+      margin: const EdgeInsets.symmetric(horizontal: 14),
+      decoration: BoxDecoration(
+        color: Yx.card(c),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: Yx.line(c), width: 0.7),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Column(children: children),
+    );
+  }
+
+  Widget _tile(
+    BuildContext c, {
+    required IconData icon,
+    required String title,
+    String? subtitle,
+    Widget? trailing,
+    VoidCallback? onTap,
+    bool danger = false,
+    bool showChevron = true,
+  }) {
+    final accent = danger ? const Color(0xFFE5544B) : Yx.accent(c);
+    return InkWell(
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(12, 11, 12, 11),
+        child: Row(
+          children: [
+            Container(
+              width: 34,
+              height: 34,
+              decoration: BoxDecoration(
+                color: accent.withValues(alpha: danger ? 0.12 : 0.14),
+                borderRadius: BorderRadius.circular(11),
+              ),
+              child: Icon(icon, size: 18, color: accent),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title,
+                    style: TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w500,
+                      color: danger ? accent : Yx.fg(c),
+                    ),
+                  ),
+                  if (subtitle != null) ...[
+                    const SizedBox(height: 2),
+                    Text(
+                      subtitle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 12, color: Yx.dim(c)),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            if (trailing != null)
+              trailing
+            else if (showChevron && onTap != null)
+              Icon(Icons.chevron_right_rounded, size: 20, color: Yx.dim(c).withValues(alpha: 0.55)),
+            const SizedBox(width: 4),
+          ],
+        ),
       ),
     );
   }
