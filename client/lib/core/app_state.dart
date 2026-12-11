@@ -3,6 +3,8 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart' show ThemeMode;
+
+import 'local_cache.dart';
 import 'package:flutter_image_compress/flutter_image_compress.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -300,6 +302,7 @@ class AppState extends ChangeNotifier {
       final i = list.indexWhere((m) => m.id == id);
       if (i >= 0) {
         list[i] = list[i].copyWith(text: text, editedAt: DateTime.now().millisecondsSinceEpoch);
+        _saveMessagesSoon(chatId);
         notifyListeners();
       }
     }
@@ -311,6 +314,7 @@ class AppState extends ChangeNotifier {
     final list = messages[chatId];
     if (list != null) {
       list.removeWhere((m) => m.id == id);
+      _saveMessagesSoon(chatId);
       notifyListeners();
     }
     await api.deleteMessage(id);
@@ -568,6 +572,8 @@ class AppState extends ChangeNotifier {
       list.sort((a, b) => a.createdAt != b.createdAt ? a.createdAt.compareTo(b.createdAt) : a.id.compareTo(b.id));
     }
 
+    _saveMessagesSoon(m.chatId);
+
     final isMine = m.senderId == me?.id;
     final isOpen = currentChatId == m.chatId;
 
@@ -598,15 +604,42 @@ class AppState extends ChangeNotifier {
   // ---------------- 会话与消息 ----------------
 
   Future<void> loadChats({bool silent = false}) async {
+    // 先把上次的列表摆出来，界面不用等网络
+    if (chats.isEmpty) {
+      final cached = await LocalCache.loadChats();
+      if (cached.isNotEmpty) {
+        chats = cached;
+        notifyListeners();
+      }
+    }
     try {
       chats = await api.listChats();
       notifyListeners();
+      _saveChatsSoon();
     } catch (e) {
       if (!silent) {
         lastError = e.toString();
         notifyListeners();
       }
     }
+  }
+
+  Timer? _saveChatsTimer;
+  final Map<int, Timer> _saveMsgTimers = {};
+
+  void _saveChatsSoon() {
+    _saveChatsTimer?.cancel();
+    _saveChatsTimer = Timer(const Duration(milliseconds: 800), () {
+      LocalCache.saveChats(chats);
+    });
+  }
+
+  void _saveMessagesSoon(int chatId) {
+    _saveMsgTimers[chatId]?.cancel();
+    _saveMsgTimers[chatId] = Timer(const Duration(milliseconds: 600), () {
+      final list = messages[chatId];
+      if (list != null) LocalCache.saveMessages(chatId, list);
+    });
   }
 
   Future<Chat> startDirectChat(User peer) async {
@@ -626,6 +659,14 @@ class AppState extends ChangeNotifier {
 
   Future<void> openChat(int chatId) async {
     currentChatId = chatId;
+    // 本地有就直接显示，不占服务器带宽
+    if ((messages[chatId] ?? []).isEmpty) {
+      final cached = await LocalCache.loadMessages(chatId);
+      if (cached.isNotEmpty) {
+        messages[chatId] = cached;
+        notifyListeners();
+      }
+    }
     NativeBridge.cancelNotification(chatId);
     final ci = chats.indexWhere((c) => c.id == chatId);
     if (ci >= 0 && chats[ci].unreadCount != 0) {
@@ -645,7 +686,14 @@ class AppState extends ChangeNotifier {
 
   Future<void> loadMessages(int chatId, {int beforeId = 0, bool silent = false}) async {
     try {
-      final page = await api.messages(chatId, beforeId: beforeId);
+      final local = messages[chatId] ?? [];
+      final lastId = local.isEmpty ? 0 : local.last.id;
+      // 本地已经有内容，就只问增量，省流量
+      final page = await api.messages(
+        chatId,
+        beforeId: beforeId,
+        afterId: (beforeId == 0 && lastId > 0) ? lastId : 0,
+      );
       peerLastRead[chatId] = page.peerLastRead;
       final list = messages[chatId] ??= [];
       for (final m in page.messages) {
@@ -653,6 +701,7 @@ class AppState extends ChangeNotifier {
       }
       list.sort((a, b) => a.createdAt != b.createdAt ? a.createdAt.compareTo(b.createdAt) : a.id.compareTo(b.id));
       hasMore[chatId] = page.hasMore;
+      _saveMessagesSoon(chatId);
       notifyListeners();
     } catch (e) {
       if (!silent) {
@@ -696,6 +745,8 @@ class AppState extends ChangeNotifier {
       if (ci >= 0) {
         chats[ci] = chats[ci].copyWith(lastMessage: saved, updatedAt: saved.createdAt);
       }
+      _saveMessagesSoon(chatId);
+      _saveChatsSoon();
       notifyListeners();
     } catch (e) {
       final i = list.indexWhere((x) => x.clientMsgId == clientId);
@@ -812,6 +863,8 @@ class AppState extends ChangeNotifier {
       if (ci >= 0) {
         chats[ci] = chats[ci].copyWith(lastMessage: saved, updatedAt: saved.createdAt);
       }
+      _saveMessagesSoon(chatId);
+      _saveChatsSoon();
     } catch (e) {
       final i = list.indexWhere((x) => x.clientMsgId == clientId);
       if (i >= 0) list[i] = list[i].copyWith(status: MsgStatus.failed);

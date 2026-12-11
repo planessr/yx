@@ -99,8 +99,10 @@ class ApiClient {
     return Chat.fromJson(data as Map<String, dynamic>);
   }
 
-  Future<MessagePage> messages(int chatId, {int beforeId = 0, int limit = 30}) async {
-    final q = beforeId > 0 ? '?before_id=$beforeId&limit=$limit' : '?limit=$limit';
+  Future<MessagePage> messages(int chatId, {int beforeId = 0, int limit = 30, int afterId = 0}) async {
+    final q = afterId > 0
+        ? '?after_id=$afterId'
+        : (beforeId > 0 ? '?before_id=$beforeId&limit=$limit' : '?limit=$limit');
     final data = await _request('GET', '/api/v1/chats/$chatId/messages$q') as Map<String, dynamic>;
     return MessagePage.fromJson(data);
   }

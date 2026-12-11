@@ -24,6 +24,15 @@ class User {
         lastSeen: (j['last_seen'] as num?)?.toInt() ?? 0,
       );
 
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'username': username,
+        'nickname': nickname,
+        'avatar': avatar,
+        'online': online,
+        'last_seen': lastSeen,
+      };
+
   User copyWith({bool? online, int? lastSeen, String? nickname, String? avatar, String? username}) => User(
         id: id,
         username: username ?? this.username,
@@ -150,6 +159,19 @@ class Message {
         localPath: localPath ?? this.localPath,
       );
 
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'chat_id': chatId,
+        'sender_id': senderId,
+        'client_msg_id': clientMsgId,
+        'type': type,
+        'text': text,
+        'reply_to': replyTo,
+        'created_at': createdAt,
+        'edited_at': editedAt,
+        if (media != null) 'media': media!.toJson(),
+      };
+
   /// 会话列表里显示的简短描述
   String get preview {
     if (type == 'image') return '[图片]';
@@ -190,6 +212,16 @@ class Chat {
         unreadCount: (j['unread_count'] as num?)?.toInt() ?? 0,
         updatedAt: (j['updated_at'] as num?)?.toInt() ?? 0,
       );
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'type': type,
+        'title': title,
+        if (peer != null) 'peer': peer!.toJson(),
+        if (lastMessage != null) 'last_message': lastMessage!.toJson(),
+        'unread_count': unreadCount,
+        'updated_at': updatedAt,
+      };
 
   Chat copyWith({
     String? title,

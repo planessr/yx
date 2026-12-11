@@ -470,6 +470,24 @@ func (s *Store) DeleteMessage(id int64) error {
 	return err
 }
 
+// 拉比 afterID 更新的消息，用于客户端增量同步
+func (s *Store) ListMessagesAfter(chatID, afterID int64, limit int) ([]*Message, error) {
+	rows, err := s.db.Query(`SELECT `+msgCols+` FROM messages
+		WHERE chat_id=? AND id>? AND COALESCE(deleted,0)=0 ORDER BY id ASC LIMIT ?`,
+		chatID, afterID, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []*Message
+	for rows.Next() {
+		if m, e := scanMessage(rows); e == nil {
+			out = append(out, m)
+		}
+	}
+	return out, rows.Err()
+}
+
 func (s *Store) ListMessages(chatID, beforeID int64, limit int) ([]*Message, error) {
 	q := `SELECT ` + msgCols + ` FROM messages WHERE chat_id=? AND COALESCE(deleted,0)=0`
 	args := []interface{}{chatID}

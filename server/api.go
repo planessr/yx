@@ -210,6 +210,20 @@ func (s *Server) handleListMessages(w http.ResponseWriter, r *http.Request) {
 			limit = n
 		}
 	}
+	if afterID, _ := strconv.ParseInt(r.URL.Query().Get("after_id"), 10, 64); afterID > 0 {
+		list, err := s.store.ListMessagesAfter(chatID, afterID, 300)
+		if err != nil {
+			fail(w, 500, "读取消息失败")
+			return
+		}
+		// 只回增量，客户端拼到本地那份前面就够了
+		ok(w, map[string]interface{}{
+			"messages": list,
+			"has_more": false,
+			"incremental": true,
+		})
+		return
+	}
 	msgs, err := s.store.ListMessages(chatID, beforeID, limit+1)
 	if err != nil {
 		fail(w, 500, "读取消息失败")

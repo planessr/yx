@@ -1,16 +1,20 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
+import 'package:http/http.dart' as http;
 
 import '../core/app_state.dart';
+import '../core/local_cache.dart';
 import '../core/theme.dart';
 
-/// 圆形头像：有图用图，没图用昵称首字 + 稳定配色
-class UserAvatar extends StatelessWidget {
+/// 圆形头像：本地缓存优先，没缓存才下载一次
+class UserAvatar extends StatefulWidget {
   final String name;
   final int id;
   final double size;
   final bool online;
   final bool showOnlineDot;
-  /// 服务端返回的头像路径，形如 /api/v1/avatar/3，空表示没设
+  /// 服务端给的头像标识（真实存储键），变了才重新下
   final String avatar;
 
   const UserAvatar({
@@ -23,72 +27,113 @@ class UserAvatar extends StatelessWidget {
     this.avatar = '',
   });
 
-  /// 只要知道是谁，就试着拉一次，服务端没有会回 404，那时候再显示首字母
-  bool get _tryNetwork => avatar.isNotEmpty || id > 0;
+  @override
+  State<UserAvatar> createState() => _UserAvatarState();
+}
 
-  /// 头像地址。带上版本号，换了头像立刻换图，不会被旧缓存挡住
-  String get _avatarUrl {
-    if (avatar.startsWith('http')) return avatar;
-    final path = avatar.startsWith('/') ? avatar : '/api/v1/avatar/$id';
-    return '${AppState.kServer}$path?v=${avatar.hashCode}';
+class _UserAvatarState extends State<UserAvatar> {
+  File? _file;
+  bool _failed = false;
+  bool _loading = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  @override
+  void didUpdateWidget(covariant UserAvatar old) {
+    super.didUpdateWidget(old);
+    if (old.avatar != widget.avatar || old.id != widget.id) {
+      _failed = false;
+      _file = null;
+      _load();
+    }
+  }
+
+  String get _url {
+    if (widget.avatar.startsWith('http')) return widget.avatar;
+    final path = widget.avatar.startsWith('/') ? widget.avatar : '/api/v1/avatar/${widget.id}';
+    return '${AppState.kServer}$path?v=${widget.avatar.hashCode}';
   }
 
   String get _initial {
-    final n = name.trim();
+    final n = widget.name.trim();
     if (n.isEmpty) return '?';
     return n.substring(0, 1).toUpperCase();
   }
 
+  Future<void> _load() async {
+    if (widget.id <= 0 && widget.avatar.isEmpty) return;
+    if (_loading) return;
+    final f = await LocalCache.avatarFile(widget.id, widget.avatar);
+    if (f == null) return;
+    // 本地已经有这张，直接用，不发请求
+    if (await f.exists() && (await f.length()) > 0) {
+      if (mounted) setState(() => _file = f);
+      return;
+    }
+    _loading = true;
+    try {
+      final res = await http
+          .get(Uri.parse(_url))
+          .timeout(const Duration(seconds: 12));
+      if (res.statusCode == 200 && res.bodyBytes.isNotEmpty) {
+        await f.writeAsBytes(res.bodyBytes, flush: true);
+        await LocalCache.cleanOldAvatars(widget.id, f.path);
+        if (mounted) setState(() => _file = f);
+      } else {
+        if (mounted) setState(() => _failed = true);
+      }
+    } catch (_) {
+      if (mounted) setState(() => _failed = true);
+    } finally {
+      _loading = false;
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
+    final showImage = _file != null && !_failed;
     final content = Stack(
       clipBehavior: Clip.none,
       children: [
         Container(
-          width: size,
-          height: size,
+          width: widget.size,
+          height: widget.size,
           clipBehavior: Clip.antiAlias,
           decoration: BoxDecoration(
-            color: avatarColor(id),
+            color: avatarColor(widget.id),
             shape: BoxShape.circle,
           ),
           alignment: Alignment.center,
-          child: !_tryNetwork
-          ? Text(
-            _initial,
-            style: TextStyle(
-              color: Colors.white,
-              fontSize: size * 0.4,
-              fontWeight: FontWeight.w600,
-            ),
-          )
-          : Image.network(
-              _avatarUrl,
-              key: ValueKey(_avatarUrl),
-              width: size,
-              height: size,
-              fit: BoxFit.cover,
-              errorBuilder: (_, __, ___) => Text(
-                _initial,
-                style: TextStyle(
-                  color: Colors.white,
-                  fontSize: size * 0.4,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            ),
+          child: showImage
+              ? Image.file(
+                  _file!,
+                  key: ValueKey('${widget.id}_${widget.avatar.hashCode}'),
+                  width: widget.size,
+                  height: widget.size,
+                  fit: BoxFit.cover,
+                  gaplessPlayback: true,
+                  errorBuilder: (_, __, ___) => _letter(),
+                )
+              : _letter(),
         ),
-        if (showOnlineDot)
+        if (widget.showOnlineDot)
           Positioned(
             right: 0,
             bottom: 0,
             child: Container(
-              width: size * 0.26,
-              height: size * 0.26,
+              width: widget.size * 0.26,
+              height: widget.size * 0.26,
               decoration: BoxDecoration(
-                color: online ? const Color(0xFF4CAF50) : const Color(0xFFB0B7C3),
+                color: widget.online ? const Color(0xFF4CAF50) : const Color(0xFFB0B7C3),
                 shape: BoxShape.circle,
-                border: Border.all(color: Colors.white, width: 2),
+                border: Border.all(
+                  color: Theme.of(context).scaffoldBackgroundColor,
+                  width: 2,
+                ),
               ),
             ),
           ),
@@ -96,4 +141,13 @@ class UserAvatar extends StatelessWidget {
     );
     return content;
   }
+
+  Widget _letter() => Text(
+        _initial,
+        style: TextStyle(
+          color: Colors.white,
+          fontSize: widget.size * 0.4,
+          fontWeight: FontWeight.w600,
+        ),
+      );
 }
