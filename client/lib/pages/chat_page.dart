@@ -17,6 +17,7 @@ import '../core/theme.dart';
 import '../models/models.dart';
 import '../utils/time_text.dart';
 import '../widgets/user_avatar.dart';
+import 'camera_page.dart';
 import 'image_viewer_page.dart';
 import 'video_player_page.dart';
 
@@ -1165,6 +1166,45 @@ class _ChatPageState extends State<ChatPage> {
     );
   }
 
+  bool _busyOpen = false;
+
+  void _showBusy(String msg) {
+    if (!mounted || _busyOpen) return;
+    _busyOpen = true;
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => PopScope(
+        canPop: false,
+        child: Dialog(
+          backgroundColor: Yx.card(context),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 20),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const SizedBox(
+                  width: 20,
+                  height: 20,
+                  child: CircularProgressIndicator(strokeWidth: 2.4, color: kBrandDeep),
+                ),
+                const SizedBox(width: 14),
+                Text(msg, style: const TextStyle(fontSize: 14.5)),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _hideBusy() {
+    if (!_busyOpen) return;
+    _busyOpen = false;
+    if (mounted) Navigator.of(context, rootNavigator: true).pop();
+  }
+
   void _showAttachSheet() {
     showModalBottomSheet(
       context: context,
@@ -1185,17 +1225,20 @@ class _ChatPageState extends State<ChatPage> {
                   style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
               const SizedBox(height: 16),
               Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
+                  _attachItem(Icons.camera_alt_rounded, '拍摄', const Color(0xFF6FBF3C), () {
+                    Navigator.pop(ctx);
+                    _openCamera();
+                  }),
                   _attachItem(Icons.photo_library_rounded, '图片', const Color(0xFF4C8DFF), () {
                     Navigator.pop(ctx);
                     _pickImage();
                   }),
-                  const SizedBox(width: 26),
                   _attachItem(Icons.video_library_rounded, '视频', const Color(0xFFFF8A4C), () {
                     Navigator.pop(ctx);
                     _pickVideo();
                   }),
-                  const SizedBox(width: 26),
                   _attachItem(Icons.insert_drive_file_rounded, '文件', const Color(0xFF7C5CFF), () {
                     Navigator.pop(ctx);
                     _pickFile();
@@ -1234,6 +1277,25 @@ class _ChatPageState extends State<ChatPage> {
     );
   }
 
+  Future<void> _openCamera() async {
+    CameraResult? res;
+    try {
+      res = await Navigator.of(context).push<CameraResult>(
+        MaterialPageRoute(builder: (_) => const CameraPage()),
+      );
+    } catch (_) {
+      _toast('相机打不开');
+      return;
+    }
+    if (res == null || !mounted) return;
+    final f = File(res.path);
+    if (res.isVideo) {
+      await _sendPickedVideo(f);
+    } else {
+      await _sendPickedImage(f);
+    }
+  }
+
   Future<void> _pickImage() async {
     XFile? x;
     try {
@@ -1243,45 +1305,31 @@ class _ChatPageState extends State<ChatPage> {
       return;
     }
     if (x == null || !mounted) return;
+    await _sendPickedImage(File(x.path));
+  }
 
-    final f = File(x.path);
+  /// 相册选的、相机拍的都走这里：一律压缩后发送
+  Future<void> _sendPickedImage(File f) async {
     int size = 0;
     try {
       size = await f.length();
     } catch (_) {}
-
-    // 先压一遍，拿到真实体积再让用户选
-    final packed = await widget.app.prepareImage(f);
-    int packedSize = 0;
-    if (packed != null) {
-      try {
-        packedSize = await packed.length();
-      } catch (_) {}
-    }
-    if (!mounted) return;
-
-    final original = await _askSendMode(size, packedSize);
-    if (original == null || !mounted) {
-      if (packed != null) {
-        try {
-          await packed.delete();
-        } catch (_) {}
-      }
+    if (size > 30 * 1024 * 1024) {
+      _toast('图片不能超过 30MB');
       return;
     }
-    // 选原图就把压出来的临时文件清掉
-    if (original && packed != null) {
-      try {
-        await packed.delete();
-      } catch (_) {}
-    }
+
+    _showBusy('正在压缩图片…');
+    final packed = await widget.app.prepareImage(f);
+    _hideBusy();
+    if (!mounted) return;
 
     await widget.app.sendMedia(
       widget.chat.id,
       f,
       isVideo: false,
-      original: original,
-      prepared: original ? null : packed,
+      original: false,
+      prepared: packed,
     );
     if (mounted) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToBottom());
@@ -1297,16 +1345,45 @@ class _ChatPageState extends State<ChatPage> {
       return;
     }
     if (x == null || !mounted) return;
-    final f = File(x.path);
+    await _sendPickedVideo(File(x.path));
+  }
+
+  /// 相册选的、相机录的都走这里，统一卡 30MB
+  Future<void> _sendPickedVideo(File f) async {
     int size = 0;
     try {
       size = await f.length();
     } catch (_) {}
-    if (size > 50 * 1024 * 1024) {
-      _toast('视频不能超过 50MB');
+
+    // 先压一遍再传，压完还超 30MB 才拦
+    File? packed;
+    if (size > 2 * 1024 * 1024) {
+      _showBusy('正在压缩视频…');
+      packed = await widget.app.compressVideo(f);
+      _hideBusy();
+      if (!mounted) return;
+    }
+    if (packed != null) {
+      try {
+        size = await packed.length();
+      } catch (_) {}
+    }
+    if (size > 30 * 1024 * 1024) {
+      if (packed != null) {
+        try {
+          await packed.delete();
+        } catch (_) {}
+      }
+      _toast('视频压缩后还是超过 30MB，换一段短点的吧');
       return;
     }
-    await widget.app.sendMedia(widget.chat.id, f, kind: 'video', original: true);
+    await widget.app.sendMedia(
+      widget.chat.id,
+      f,
+      kind: 'video',
+      original: true,
+      prepared: packed,
+    );
     if (mounted) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToBottom());
     }
@@ -1328,8 +1405,8 @@ class _ChatPageState extends State<ChatPage> {
     try {
       size = await f.length();
     } catch (_) {}
-    if (size > 20 * 1024 * 1024) {
-      _toast('文件不能超过 20MB');
+    if (size > 30 * 1024 * 1024) {
+      _toast('文件不能超过 30MB');
       return;
     }
     await widget.app.sendMedia(
@@ -1373,70 +1450,6 @@ class _ChatPageState extends State<ChatPage> {
     return '${(bytes / 1024).toStringAsFixed(0)} KB';
   }
 
-  Future<bool?> _askSendMode(int size, int packedSize) {
-    final sizeText = _sizeText(size);
-    final packedText = _sizeText(packedSize);
-    return showModalBottomSheet<bool>(
-      context: context,
-      backgroundColor: Colors.transparent,
-      builder: (ctx) => Container(
-        decoration: BoxDecoration(
-          color: Yx.card(context),
-          borderRadius: const BorderRadius.vertical(top: Radius.circular(18)),
-        ),
-        padding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
-        child: SafeArea(
-          top: false,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const Padding(
-                padding: EdgeInsets.only(bottom: 8),
-                child: Text('发送方式',
-                    style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
-              ),
-              ListTile(
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                leading: const CircleAvatar(
-                  backgroundColor: Color(0xFFEFF3F8),
-                  child: Icon(Icons.compress_rounded, color: Color(0xFF4C8DFF)),
-                ),
-                title: Text(
-                  packedText.isEmpty ? '压缩发送' : '压缩发送 · $packedText',
-                  style: const TextStyle(fontSize: 15),
-                ),
-                subtitle: Text(
-                  packedText.isEmpty
-                      ? '这张已经压不动了，体积和原图一样'
-                      : sizeText.isEmpty
-                          ? '体积更小，省流量'
-                          : '原图 $sizeText，压到 $packedText',
-                  style: const TextStyle(fontSize: 12, color: Color(0xFF8A939F)),
-                ),
-                onTap: () => Navigator.pop(ctx, false),
-              ),
-              ListTile(
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                leading: const CircleAvatar(
-                  backgroundColor: Color(0xFFEFF3F8),
-                  child: Icon(Icons.hd_rounded, color: Color(0xFF4C8DFF)),
-                ),
-                title: Text(
-                  sizeText.isEmpty ? '原图' : '原图 · $sizeText',
-                  style: const TextStyle(fontSize: 15),
-                ),
-                subtitle: Text(
-                  sizeText.isEmpty ? '保持原始画质' : '保持原始画质，不压缩',
-                  style: const TextStyle(fontSize: 12, color: Color(0xFF8A939F)),
-                ),
-                onTap: () => Navigator.pop(ctx, true),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
 
   void _startVoiceCall(Chat chat) {
     final peer = chat.peer;

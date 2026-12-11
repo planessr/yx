@@ -7,6 +7,7 @@ import 'package:flutter/material.dart' show ThemeMode;
 import 'local_cache.dart';
 import 'update_service.dart';
 import 'package:flutter_image_compress/flutter_image_compress.dart';
+import 'package:video_compress/video_compress.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -902,6 +903,10 @@ class AppState extends ChangeNotifier {
       if (kind == 'image' && !original) {
         compressed = prepared ?? await _compressImage(file);
         if (compressed != null) toSend = compressed;
+      } else if (kind == 'video' && prepared != null) {
+        // 视频已在外面压好了，直接传压缩版
+        compressed = prepared;
+        toSend = prepared;
       }
 
       uploadProgress[clientId] = 0;
@@ -1015,6 +1020,29 @@ class AppState extends ChangeNotifier {
       return File(out.path);
     } catch (_) {
       return null;
+    }
+  }
+
+  /// 压缩视频：压到 480p 中等质量，30 秒的短片一般能落到 10MB 以内
+  Future<File?> compressVideo(File input) async {
+    try {
+      final info = await VideoCompress.compressVideo(
+        input.path,
+        quality: VideoQuality.MediumQuality,
+        deleteOrigin: false,
+        includeAudio: true,
+      );
+      final out = info?.file;
+      if (out == null) return null;
+      // 压完反而更大就别用了
+      final a = await input.length();
+      final b = await out.length();
+      if (b >= a) return null;
+      return out;
+    } catch (_) {
+      return null;
+    } finally {
+      VideoCompress.deleteAllCache().catchError((_) => <String>[]);
     }
   }
 
