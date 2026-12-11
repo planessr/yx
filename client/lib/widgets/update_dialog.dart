@@ -27,7 +27,10 @@ class _UpdateDialog extends StatefulWidget {
   State<_UpdateDialog> createState() => _UpdateDialogState();
 }
 
-class _UpdateDialogState extends State<_UpdateDialog> {
+class _UpdateDialogState extends State<_UpdateDialog>
+    with WidgetsBindingObserver {
+  /// 去系统设置开了「安装未知应用」后回到 App，自动接着下
+  bool _waitingPermission = false;
   String _step = '';
   double _progress = 0;
   int _received = 0;
@@ -39,6 +42,27 @@ class _UpdateDialogState extends State<_UpdateDialog> {
   String? _error;
 
   UpdateInfo get info => widget.info;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed || !_waitingPermission) return;
+    _waitingPermission = false;
+    UpdateService.canInstall().then((ok) {
+      if (ok && mounted) _start();
+    });
+  }
 
   String _size(int b) {
     if (b <= 0) return '0 B';
@@ -57,6 +81,7 @@ class _UpdateDialogState extends State<_UpdateDialog> {
     // 先看有没有装应用权限，没有就引导去开
     final can = await UpdateService.canInstall();
     if (!can) {
+      _waitingPermission = true;
       await UpdateService.openInstallSetting();
       if (!mounted) return;
       setState(() {

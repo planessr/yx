@@ -38,7 +38,12 @@ class _HomePageState extends State<HomePage> {
   Future<void> _autoCheckUpdate() async {
     if (_updateChecked || !mounted) return;
     _updateChecked = true;
-    final info = await UpdateService.check();
+    UpdateInfo? info;
+    try {
+      info = await UpdateService.check();
+    } catch (_) {
+      return; // 网络不行就不打扰
+    }
     if (info == null || !mounted) return;
     if (await UpdateService.isSkipped(info.version)) return;
     if (!mounted) return;

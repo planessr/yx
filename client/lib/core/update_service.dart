@@ -73,25 +73,26 @@ class UpdateService {
 
   static const _channel = MethodChannel('com.yingxun.im/service');
 
-  /// 问服务端要最新版本；返回 null 表示已是最新或拿不到
+  /// 问服务端要最新版本
+  /// 返回 null = 已是最新；抛异常 = 问不到（网络或服务端没配好）
   static Future<UpdateInfo?> check() async {
-    try {
-      final res = await http
-          .get(Uri.parse('${AppState.kServer}/api/v1/version'))
-          .timeout(const Duration(seconds: 12));
-      if (res.statusCode != 200) return null;
-      final body = jsonDecode(utf8.decode(res.bodyBytes));
-      if (body is! Map || body['ok'] != true) return null;
-      final data = body['data'];
-      if (data is! Map) return null;
-      final info = UpdateInfo.fromJson(Map<String, dynamic>.from(data));
-      if (info == null) return null;
-      // 哈希一样就是最新，不用打扰
-      if (info.version == kBuildSha) return null;
-      return info;
-    } catch (_) {
-      return null;
+    final res = await http
+        .get(Uri.parse('${AppState.kServer}/api/v1/version'))
+        .timeout(const Duration(seconds: 20));
+    if (res.statusCode != 200) {
+      throw Exception('服务器返回 ${res.statusCode}');
     }
+    final body = jsonDecode(utf8.decode(res.bodyBytes));
+    if (body is! Map || body['ok'] != true) {
+      throw Exception('版本信息不完整');
+    }
+    final data = body['data'];
+    if (data is! Map) throw Exception('版本信息不完整');
+    final info = UpdateInfo.fromJson(Map<String, dynamic>.from(data));
+    if (info == null) throw Exception('版本信息不完整');
+    // 哈希一样就是最新，不用打扰
+    if (info.version == kBuildSha) return null;
+    return info;
   }
 
   /// 下载进度

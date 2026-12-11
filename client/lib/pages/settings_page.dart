@@ -40,9 +40,23 @@ class _SettingsPageState extends State<SettingsPage> {
 
   Future<void> _checkUpdate({bool manual = false}) async {
     setState(() => _checkingUpdate = true);
-    final info = await UpdateService.check();
+    UpdateInfo? info;
+    var failed = false;
+    try {
+      info = await UpdateService.check();
+    } catch (_) {
+      failed = true;
+    }
     if (!mounted) return;
     setState(() => _checkingUpdate = false);
+    if (failed) {
+      if (manual) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('检查更新失败，服务器可能没升级')),
+        );
+      }
+      return;
+    }
     if (info == null) {
       if (manual) {
         ScaffoldMessenger.of(context).showSnackBar(
