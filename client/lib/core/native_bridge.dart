@@ -104,6 +104,41 @@ class NativeBridge {
     }
   }
 
+  /// 消息通知总开关：关掉之后后台收到消息不再弹任何东西
+  static Future<void> setMessageNotify(bool enabled) async {
+    if (!supported) return;
+    try {
+      await _channel.invokeMethod('setMessageNotify', {'enabled': enabled});
+    } catch (_) {}
+  }
+
+  static Future<bool> getMessageNotify() async {
+    if (!supported) return true;
+    try {
+      return await _channel.invokeMethod<bool>('getMessageNotify') ?? true;
+    } catch (_) {
+      return true;
+    }
+  }
+
+  /// 跳到系统的本应用通知设置页
+  static Future<bool> openNotificationSettings() async {
+    if (!supported) return false;
+    try {
+      return await _channel.invokeMethod<bool>('openNotificationSettings') ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// 清掉所有消息通知
+  static Future<void> cancelAllNotifications() async {
+    if (!supported) return;
+    try {
+      await _channel.invokeMethod('cancelAllNotifications');
+    } catch (_) {}
+  }
+
   static Future<void> cancelNotification(int chatId) async {
     if (!supported) return;
     try {

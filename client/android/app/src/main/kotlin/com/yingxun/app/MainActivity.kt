@@ -119,6 +119,31 @@ class MainActivity : FlutterActivity() {
                         result.success(true)
                     }
 
+                    "cancelAllNotifications" -> {
+                        ImNotifications.cancelAllMessages(this)
+                        result.success(true)
+                    }
+
+                    "setMessageNotify" -> {
+                        val on = call.argument<Boolean>("enabled") ?: true
+                        ImNotifications.setNotifyEnabled(this, on)
+                        result.success(true)
+                    }
+
+                    "getMessageNotify" -> result.success(ImNotifications.notifyEnabled(this))
+
+                    // 用户把通知权限关掉之后，只能引导去系统设置里打开
+                    "openNotificationSettings" -> {
+                        try {
+                            val i = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                                .putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+                            startActivity(i)
+                            result.success(true)
+                        } catch (e: Exception) {
+                            result.success(false)
+                        }
+                    }
+
                     "sendCommand" -> {
                         val payload = call.argument<String>("payload")
                         if (payload != null) ImForegroundService.sendRaw(payload)

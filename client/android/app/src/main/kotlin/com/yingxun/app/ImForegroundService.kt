@@ -179,10 +179,18 @@ class ImForegroundService : Service() {
         // 用户把 App 从最近任务里划掉：服务已经被系统停掉的话，用闹钟拉一次
         try {
             val restart = Intent(applicationContext, ImForegroundService::class.java)
-            val pi = PendingIntent.getService(
-                this, 1001, restart,
-                PendingIntent.FLAG_ONE_SHOT or PendingIntent.FLAG_IMMUTABLE
-            )
+            // 用 getForegroundService：安卓 8 以后后台起普通服务会被拒，前台服务才允许
+            val pi = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                PendingIntent.getForegroundService(
+                    this, 1001, restart,
+                    PendingIntent.FLAG_ONE_SHOT or PendingIntent.FLAG_IMMUTABLE
+                )
+            } else {
+                PendingIntent.getService(
+                    this, 1001, restart,
+                    PendingIntent.FLAG_ONE_SHOT or PendingIntent.FLAG_IMMUTABLE
+                )
+            }
             val am = getSystemService(Context.ALARM_SERVICE) as AlarmManager
             am.set(AlarmManager.RTC, System.currentTimeMillis() + 1500, pi)
         } catch (_: Exception) {
@@ -291,9 +299,16 @@ class ImForegroundService : Service() {
         }
         failCount++
         if (failCount >= 20) {
-            // 连着失败二十次（服务器挂了或者网络被挡），停下来只留轮询
+            // 连着失败二十次：先别自旋耗电，只留轮询保底，五分钟后再悄悄试一次实时连接
             paused = true
-            updateServiceNotification("消息服务已暂停 · 打开应用恢复")
+            updateServiceNotification("消息靠定时检查接收 · 打开应用恢复实时")
+            handler.postDelayed({
+                if (destroyed) return@postDelayed
+                paused = false
+                failCount = 0
+                retryCount = 0
+                connect()
+            }, 5 * 60 * 1000L)
             return
         }
         updateServiceNotification(if (failCount <= 2) "正在连接…" else "连接不稳定，正在重试")
@@ -359,7 +374,7 @@ class ImForegroundService : Service() {
 
     // ---------------- 兜底轮询 ----------------
 
-    /** 长连接正常时不轮询，断开了才每 20 秒拉一次，尽量少走流量 */
+    /** 长连接正常时不轮询，断开了才每 15 秒拉一次，尽量少走流量 */
     private fun startPolling() {
         if (pollRunnable != null) return
         val r = object : Runnable {
@@ -368,11 +383,11 @@ class ImForegroundService : Service() {
                     pollOnce()
                 } catch (_: Exception) {
                 }
-                handler.postDelayed(this, 20000)
+                handler.postDelayed(this, 15000)
             }
         }
         pollRunnable = r
-        handler.postDelayed(r, 12000)
+        handler.postDelayed(r, 8000)
     }
 
     private fun pollOnce() {
@@ -435,23 +450,31 @@ class ImForegroundService : Service() {
 
             val nick = chat.optJSONObject("peer")?.optString("nickname").orEmpty()
                 .ifBlank { chat.optString("title").ifBlank { "新消息" } }
-            val type = lastObj.optString("type")
-            val text = when (type) {
-                "image" -> "[图片]"
-                "video" -> "[视频]"
-                "audio" -> "[语音]"
-                "file" -> "[文件]"
-                else -> lastObj.optString("text")
-            }.ifBlank { "发来一条消息" }
+            val text = notificationText(lastObj)
 
             try {
-                ImNotifications.showMessage(this, chatId, nick, text)
+                val n = ImNotifications.bumpUnread(this, chatId)
+                ImNotifications.showMessage(this, chatId, nick, text, n)
             } catch (_: Exception) {
             }
         }
 
         editor.putBoolean("poll_inited", true)
         editor.apply()
+    }
+
+    /** 通知栏里显示的文案：附件消息给个占位，文字消息用正文 */
+    private fun notificationText(data: JSONObject): String {
+        val t = data.optString("type")
+        val placeholder = when (t) {
+            "image" -> "[图片]"
+            "video" -> "[视频]"
+            "audio" -> "[语音]"
+            "file" -> "[文件]"
+            else -> ""
+        }
+        if (placeholder.isNotEmpty()) return placeholder
+        return data.optString("text").ifBlank { "发来一条消息" }
     }
 
     // ---------------- 消息处理 ----------------
@@ -490,10 +513,11 @@ class ImForegroundService : Service() {
             val data = obj.optJSONObject("data") ?: return
             if (data.optLong("sender_id") == myUserId) return
             val chatId = data.optLong("chat_id")
-            val body = data.optString("text")
             val nick = data.optString("sender_nickname").ifBlank { "新消息" }
+            val body = notificationText(data)
             if (body.isNotBlank()) {
-                ImNotifications.showMessage(this, chatId, nick, body)
+                val n = ImNotifications.bumpUnread(this, chatId)
+                ImNotifications.showMessage(this, chatId, nick, body, n)
             }
         }
     }

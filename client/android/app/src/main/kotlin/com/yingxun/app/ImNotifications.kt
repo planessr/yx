@@ -6,6 +6,8 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.media.AudioAttributes
+import android.media.RingtoneManager
 import android.os.Build
 import androidx.core.app.NotificationCompat
 
@@ -13,8 +15,48 @@ import androidx.core.app.NotificationCompat
 object ImNotifications {
 
     const val CHANNEL_SERVICE = "im_service"
-    const val CHANNEL_MESSAGES = "im_messages"
+    // v2：旧渠道一旦创建，声音和震动就改不动了，所以换新 id 保证新配置生效
+    const val CHANNEL_MESSAGES = "im_messages_v2"
+    const val CHANNEL_MESSAGES_OLD = "im_messages"
     const val SERVICE_NOTIFICATION_ID = 1001
+
+    private const val PREFS = "im_prefs"
+    private const val KEY_NOTIFY = "notify_enabled"
+    private const val KEY_UNREAD_PREFIX = "unread_"
+
+    /** 用户有没有在设置里打开消息通知 */
+    fun notifyEnabled(ctx: Context): Boolean {
+        val sp = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        return sp.getBoolean(KEY_NOTIFY, true)
+    }
+
+    fun setNotifyEnabled(ctx: Context, on: Boolean) {
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit().putBoolean(KEY_NOTIFY, on).apply()
+    }
+
+    /** 同一会话累计未读数，用来在通知上显示"3 条新消息" */
+    fun bumpUnread(ctx: Context, chatId: Long): Int {
+        val sp = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val key = KEY_UNREAD_PREFIX + chatId
+        val n = sp.getInt(key, 0) + 1
+        sp.edit().putInt(key, n).apply()
+        return n
+    }
+
+    fun resetUnread(ctx: Context, chatId: Long) {
+        val sp = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        sp.edit().remove(KEY_UNREAD_PREFIX + chatId).apply()
+    }
+
+    fun resetAllUnread(ctx: Context) {
+        val sp = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val ed = sp.edit()
+        for (k in sp.all.keys) {
+            if (k.startsWith(KEY_UNREAD_PREFIX)) ed.remove(k)
+        }
+        ed.apply()
+    }
 
     fun createChannels(ctx: Context) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
@@ -30,17 +72,35 @@ object ImNotifications {
             setShowBadge(false)
             enableLights(false)
             enableVibration(false)
+            setSound(null, null)
         }
 
-        // 消息通知：正常优先级，响铃震动
+        // 消息通知：横幅弹出、响铃、震动、锁屏可见
         val messages = NotificationChannel(
             CHANNEL_MESSAGES,
             "新消息",
             NotificationManager.IMPORTANCE_HIGH
         ).apply {
-            description = "收到新聊天消息时提醒"
+            description = "收到新聊天消息时弹横幅、响铃并震动"
             enableLights(true)
+            lightColor = 0xFFC6F04D.toInt()
             enableVibration(true)
+            vibrationPattern = longArrayOf(0, 180, 120, 180)
+            setShowBadge(true)
+            lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+            setSound(
+                RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION),
+                AudioAttributes.Builder()
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                    .setUsage(AudioAttributes.USAGE_NOTIFICATION)
+                    .build()
+            )
+        }
+
+        // 老的渠道留着会把设置页搞出两个"新消息"，直接删掉让 v2 接管
+        try {
+            nm.deleteNotificationChannel(CHANNEL_MESSAGES_OLD)
+        } catch (_: Exception) {
         }
 
         nm.createNotificationChannel(service)
@@ -69,7 +129,8 @@ object ImNotifications {
     }
 
     /** 一条新消息通知，同一个会话复用同一个通知 id，后到的消息覆盖前面的 */
-    fun showMessage(ctx: Context, chatId: Long, title: String, body: String) {
+    fun showMessage(ctx: Context, chatId: Long, title: String, body: String, count: Int = 1) {
+        if (!notifyEnabled(ctx)) return
         val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
 
         val intent = Intent(ctx, MainActivity::class.java).apply {
@@ -83,32 +144,48 @@ object ImNotifications {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
+        val text = if (count > 1) "$body（共 $count 条未读）" else body
         val notification = NotificationCompat.Builder(ctx, CHANNEL_MESSAGES)
             .setSmallIcon(R.drawable.ic_stat_yingxun)
             .setContentTitle(title)
-            .setContentText(body)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+            .setContentText(text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setNumber(count)
             .setAutoCancel(true)
             .setContentIntent(pi)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setOnlyAlertOnce(false)
+            .setGroup("im_chat_" + chatId)
             .setDefaults(NotificationCompat.DEFAULT_ALL)
             .build()
 
         try {
-            nm.notify(chatId.toInt(), notification)
+            nm.notify(notifId(chatId), notification)
         } catch (_: SecurityException) {
             // 用户没给通知权限，静默失败即可
         }
     }
 
+    // 通知 id 用 chatId 的低位，避免和前台服务那条 1001 撞上
+    private fun notifId(chatId: Long): Int {
+        val v = (chatId % 100000L).toInt()
+        return 2000 + v
+    }
+
     fun cancelMessage(ctx: Context, chatId: Long) {
         val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        nm.cancel(chatId.toInt())
+        nm.cancel(notifId(chatId))
+        resetUnread(ctx, chatId)
     }
 
     fun cancelAllMessages(ctx: Context) {
         val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        nm.cancelAll()
+        val all = nm.activeNotifications
+        for (n in all) {
+            if (n.id != SERVICE_NOTIFICATION_ID) nm.cancel(n.id)
+        }
+        resetAllUnread(ctx)
     }
 }

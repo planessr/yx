@@ -17,8 +17,10 @@ class PermissionPage extends StatefulWidget {
 class _PermissionPageState extends State<PermissionPage> {
   bool _notifyOk = false;
   bool _batteryOk = false;
+  bool _notifyEnabled = true;
   bool _loading = true;
   bool _autoStartTapped = false;
+  bool _notifyOn = true;
 
   @override
   void initState() {
@@ -29,10 +31,12 @@ class _PermissionPageState extends State<PermissionPage> {
   Future<void> _refresh() async {
     final notify = await NativeBridge.hasNotificationPermission();
     final battery = await NativeBridge.isIgnoringBatteryOptimizations();
+    final on = await NativeBridge.getMessageNotify();
     if (!mounted) return;
     setState(() {
       _notifyOk = notify;
       _batteryOk = battery;
+      _notifyOn = on;
       _loading = false;
     });
   }
@@ -60,6 +64,55 @@ class _PermissionPageState extends State<PermissionPage> {
                   _notice('当前平台不需要额外设置。长连接会随 App 一起运行，'
                       '只有安卓才需要做后台保活。'),
                 if (supported) ...[
+                  Container(
+                    margin: const EdgeInsets.only(bottom: 14),
+                    padding: const EdgeInsets.fromLTRB(14, 10, 8, 10),
+                    decoration: BoxDecoration(
+                      color: Yx.card(context),
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(color: const Color(0xFFE6E9EF)),
+                    ),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Text(
+                                '消息通知',
+                                style: TextStyle(
+                                    fontSize: 15, fontWeight: FontWeight.w600),
+                              ),
+                              const SizedBox(height: 4),
+                              Text(
+                                _notifyOn
+                                    ? '收到消息会弹横幅、响铃并震动'
+                                    : '已关闭，只有打开 App 才能看到新消息',
+                                style: TextStyle(
+                                  fontSize: 12.5,
+                                  color: Colors.grey.shade600,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        Switch(
+                          value: _notifyOn,
+                          activeThumbColor: kBrand,
+                          onChanged: (v) async {
+                            setState(() => _notifyOn = v);
+                            await NativeBridge.setMessageNotify(v);
+                            if (!v) {
+                              await NativeBridge.cancelAllNotifications();
+                            } else if (!_notifyOk) {
+                              await NativeBridge.requestNotificationPermission();
+                              await _refresh();
+                            }
+                          },
+                        ),
+                      ],
+                    ),
+                  ),
                   const Padding(
                     padding: EdgeInsets.only(bottom: 12, left: 4),
                     child: Text(
@@ -79,7 +132,8 @@ class _PermissionPageState extends State<PermissionPage> {
                             final ok = await NativeBridge.requestNotificationPermission();
                             await _refresh();
                             if (!ok && mounted) {
-                              _toast('未获得通知权限，可到系统设置里手动打开');
+                              _toast('未获得通知权限，正在打开系统设置');
+                              await NativeBridge.openNotificationSettings();
                             }
                           },
                   ),
@@ -160,6 +214,69 @@ class _PermissionPageState extends State<PermissionPage> {
                 ],
               ],
             ),
+    );
+  }
+
+  /// 消息通知总开关：关掉之后后台收消息不再弹横幅、不响不震
+  Widget _switchCard() {
+    final dark = Yx.dark(context);
+    return Container(
+      padding: const EdgeInsets.fromLTRB(16, 12, 10, 12),
+      decoration: BoxDecoration(
+        color: Yx.card(context),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: Yx.line(context)),
+      ),
+      child: Row(
+        children: [
+          Icon(
+            _notifyEnabled
+                ? Icons.notifications_active_rounded
+                : Icons.notifications_off_rounded,
+            color: _notifyEnabled ? Yx.accent(context) : Yx.dim(context),
+            size: 22,
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  '新消息通知',
+                  style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+                ),
+                const SizedBox(height: 3),
+                Text(
+                  _notifyEnabled
+                      ? '后台收到消息会弹横幅、响铃、震动'
+                      : '已关闭，只会在 App 里默默收着',
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    color: dark ? const Color(0xFF8695A6) : const Color(0xFF6E7B8A),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Switch(
+            value: _notifyEnabled,
+            activeThumbColor: kBrandInk,
+            activeTrackColor: kBrand,
+            onChanged: (v) async {
+              setState(() => _notifyEnabled = v);
+              await NativeBridge.setMessageNotify(v);
+              if (v) {
+                // 打开时顺手确认权限，没给就引导去开
+                final ok = await NativeBridge.hasNotificationPermission();
+                if (!ok) {
+                  await NativeBridge.requestNotificationPermission();
+                  await _refresh();
+                }
+              }
+            },
+          ),
+        ],
+      ),
     );
   }
 
