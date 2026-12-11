@@ -454,6 +454,7 @@ class AppState extends ChangeNotifier {
     chats = [];
     messages.clear();
     peerLastRead.clear();
+    _readReported.clear();
     currentChatId = null;
     await _prefs?.remove(_kToken);
     notifyListeners();
@@ -971,10 +972,21 @@ class AppState extends ChangeNotifier {
     }
   }
 
+  /// 每个会话已经成功上报过的最新的已读位置，避免重复请求
+  final Map<int, int> _readReported = {};
+
   Future<void> markRead(int chatId, int messageId) async {
     if (messageId <= 0) return;
-    // 本地立即生效，同时走实时通道通知对方
+    if ((_readReported[chatId] ?? 0) >= messageId) return;
+    // 实时通道先发一份，对方在线就是秒变双勾
     _rt?.sendRead(chatId, messageId);
+    // 再走 HTTP 落库：长连接断着的时候也不会把已读弄丢
+    try {
+      await api.markRead(chatId, messageId);
+      _readReported[chatId] = messageId;
+    } catch (_) {
+      // 网络不行就下次再报，不记已上报
+    }
     notifyListeners();
   }
 
