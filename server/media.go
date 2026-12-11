@@ -16,8 +16,8 @@ import (
 // 中转文件的存活参数。
 // 接收方下载完成后，再等一会儿才真删——留出断线重试的余地。
 var (
-	mediaGrace = 5 * time.Minute      // 投递完成后多久删
-	mediaTTL   = 24 * time.Hour       // 一直没人领就多久删
+	mediaGrace = 7 * 24 * time.Hour   // 投递完成后多久删
+	mediaTTL   = 30 * 24 * time.Hour  // 一直没人领就多久删
 	cleanTicks = 30 * time.Second     // 清理扫描间隔
 )
 

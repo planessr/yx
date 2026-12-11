@@ -59,15 +59,22 @@ class _ContactsPageState extends State<ContactsPage> {
     }
   }
 
+  /// 正在打开，挡住连点，否则会一口气压进去好几个一样的页面
+  bool _opening = false;
+
   Future<void> _open(User u) async {
+    if (_opening) return;
+    setState(() => _opening = true);
     try {
       final chat = await widget.app.startDirectChat(u);
       if (!mounted) return;
-      Navigator.of(context).push(
+      setState(() => _opening = false);
+      await Navigator.of(context).push(
         MaterialPageRoute(builder: (_) => ChatPage(app: widget.app, chat: chat)),
       );
     } catch (e) {
       if (!mounted) return;
+      setState(() => _opening = false);
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString())));
     }
   }
@@ -131,7 +138,8 @@ class _ContactsPageState extends State<ContactsPage> {
               ),
             ),
           ),
-          if (_loading) const LinearProgressIndicator(minHeight: 2, color: kBrand),
+          if (_loading || _opening)
+            const LinearProgressIndicator(minHeight: 2, color: kBrand),
           Expanded(
             child: _hint != null
                 ? Center(

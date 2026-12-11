@@ -108,4 +108,18 @@ class NativeBridge {
       await _channel.invokeMethod('sendCommand', {'payload': jsonEncode(command)});
     } catch (_) {}
   }
+
+  /// 把文件存到手机的下载目录，返回是否成功
+  static Future<bool> saveToDownloads(String path, String name) async {
+    if (!supported) return false;
+    try {
+      return await _channel.invokeMethod<bool>('saveFileToDownloads', {
+            'path': path,
+            'name': name,
+          }) ??
+          false;
+    } catch (_) {
+      return false;
+    }
+  }
 }

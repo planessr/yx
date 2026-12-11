@@ -18,6 +18,12 @@ dependencies:
   video_player: ^2.9.2
   path_provider: ^2.1.4
   flutter_webrtc: ^1.7.0
+  file_picker:
+    hosted: https://pub.dev
+    version: ^13.6.1
+  gal:
+    hosted: https://pub.dev
+    version: ^3.0.1
 
 dev_dependencies:
   flutter_test:

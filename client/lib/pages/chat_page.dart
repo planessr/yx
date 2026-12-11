@@ -2,9 +2,12 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:file_picker/file_picker.dart';
+import 'package:gal/gal.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../core/app_state.dart';
+import '../core/native_bridge.dart';
 import '../core/theme.dart';
 import '../models/models.dart';
 import '../utils/time_text.dart';
@@ -364,6 +367,14 @@ class _ChatPageState extends State<ChatPage> {
             builder: (_) => ImageViewerPage(filePath: local, heroTag: 'img_${m.id}'),
           ));
         },
+        onLongPress: () async {
+          if (local == null) {
+            _toast('还没下载完');
+            return;
+          }
+          final ok = await _saveImageToGallery(local);
+          _toast(ok ? '已保存到相册' : '保存失败，检查相册权限');
+        },
         child: ClipRRect(
           borderRadius: BorderRadius.circular(12),
           child: Stack(
@@ -391,6 +402,68 @@ class _ChatPageState extends State<ChatPage> {
       );
     }
 
+    // 文件
+    if (m.type == 'file') {
+      final name = (m.media?.name.isNotEmpty ?? false) ? m.media!.name : '文件';
+      final size = m.media?.size ?? 0;
+      Future<void> save() async {
+        if (local == null) {
+          widget.app.ensureMedia(m);
+          _toast('正在下载，稍等一下');
+          return;
+        }
+        final ok = await NativeBridge.saveToDownloads(local, name);
+        _toast(ok ? '已保存到下载目录' : '保存失败');
+      }
+
+      return GestureDetector(
+        onTap: save,
+        onLongPress: save,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          decoration: BoxDecoration(
+            color: mine ? const Color(0xFFDCF3B0) : Colors.white,
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(Icons.insert_drive_file_rounded, size: 32, color: Color(0xFF7C5CFF)),
+              const SizedBox(width: 10),
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 190),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      name,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500),
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      size > 0 ? _sizeText(size) : '点击下载',
+                      style: const TextStyle(fontSize: 11.5, color: Color(0xFF8A939F)),
+                    ),
+                  ],
+                ),
+              ),
+              if (sending) ...[
+                const SizedBox(width: 8),
+                SizedBox(
+                  width: 16,
+                  height: 16,
+                  child: CircularProgressIndicator(strokeWidth: 2, value: progress),
+                ),
+              ],
+            ],
+          ),
+        ),
+      );
+    }
+
     // 视频
     final dur = m.media?.duration ?? 0;
     return GestureDetector(
@@ -399,6 +472,14 @@ class _ChatPageState extends State<ChatPage> {
         Navigator.of(context).push(MaterialPageRoute(
           builder: (_) => VideoPlayerPage(filePath: local),
         ));
+      },
+      onLongPress: () async {
+        if (local == null) {
+          _toast('还没下载完');
+          return;
+        }
+        final ok = await _saveVideoToGallery(local);
+        _toast(ok ? '已保存到相册' : '保存失败，检查相册权限');
       },
       child: ClipRRect(
         borderRadius: BorderRadius.circular(12),
@@ -651,6 +732,16 @@ class _ChatPageState extends State<ChatPage> {
                     Navigator.pop(ctx);
                     _pickImage();
                   }),
+                  const SizedBox(width: 26),
+                  _attachItem(Icons.video_library_rounded, '视频', const Color(0xFFFF8A4C), () {
+                    Navigator.pop(ctx);
+                    _pickVideo();
+                  }),
+                  const SizedBox(width: 26),
+                  _attachItem(Icons.insert_drive_file_rounded, '文件', const Color(0xFF7C5CFF), () {
+                    Navigator.pop(ctx);
+                    _pickFile();
+                  }),
                 ],
               ),
             ],
@@ -736,6 +827,82 @@ class _ChatPageState extends State<ChatPage> {
     );
     if (mounted) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToBottom());
+    }
+  }
+
+  Future<void> _pickVideo() async {
+    XFile? x;
+    try {
+      x = await ImagePicker().pickVideo(source: ImageSource.gallery);
+    } catch (e) {
+      _toast('打开相册失败');
+      return;
+    }
+    if (x == null || !mounted) return;
+    final f = File(x.path);
+    int size = 0;
+    try {
+      size = await f.length();
+    } catch (_) {}
+    if (size > 50 * 1024 * 1024) {
+      _toast('视频不能超过 50MB');
+      return;
+    }
+    await widget.app.sendMedia(widget.chat.id, f, kind: 'video', original: true);
+    if (mounted) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToBottom());
+    }
+  }
+
+  Future<void> _pickFile() async {
+    PlatformFile? picked;
+    try {
+      picked = await FilePicker.pickFile();
+    } catch (e) {
+      _toast('打开文件管理器失败');
+      return;
+    }
+    if (picked == null) return;
+    final path = picked.path;
+    if (path == null) return;
+    final f = File(path);
+    int size = 0;
+    try {
+      size = await f.length();
+    } catch (_) {}
+    if (size > 20 * 1024 * 1024) {
+      _toast('文件不能超过 20MB');
+      return;
+    }
+    await widget.app.sendMedia(
+      widget.chat.id,
+      f,
+      kind: 'file',
+      original: true,
+      displayName: picked.name,
+    );
+    if (mounted) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToBottom());
+    }
+  }
+
+  Future<bool> _saveImageToGallery(String path) async {
+    try {
+      if (!await Gal.hasPermission()) await Gal.requestPermission();
+      await Gal.putImage(path);
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<bool> _saveVideoToGallery(String path) async {
+    try {
+      if (!await Gal.hasPermission()) await Gal.requestPermission();
+      await Gal.putVideo(path);
+      return true;
+    } catch (_) {
+      return false;
     }
   }
 

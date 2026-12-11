@@ -41,8 +41,9 @@ class Media {
   final int width;
   final int height;
   final int size;
-  final int duration; // 视频时长，秒
+  final int duration; // 视频或语音时长，秒
   final bool original; // 是否原图
+  final String name; // 原始文件名，文件消息用
 
   const Media({
     this.id = 0,
@@ -52,6 +53,7 @@ class Media {
     this.size = 0,
     this.duration = 0,
     this.original = false,
+    this.name = '',
   });
 
   factory Media.fromJson(Map<String, dynamic> j) => Media(
@@ -62,6 +64,7 @@ class Media {
         size: (j['size'] as num?)?.toInt() ?? 0,
         duration: (j['duration'] as num?)?.toInt() ?? 0,
         original: j['original'] as bool? ?? false,
+        name: j['name'] as String? ?? '',
       );
 
   Map<String, dynamic> toJson() => {
@@ -72,6 +75,7 @@ class Media {
         'size': size,
         'duration': duration,
         'original': original,
+        if (name.isNotEmpty) 'name': name,
       };
 
   Media copyWith({int? id, int? width, int? height, int? size, bool? original}) => Media(

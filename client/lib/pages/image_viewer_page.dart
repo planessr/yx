@@ -30,11 +30,12 @@ class _ImageViewerPageState extends State<ImageViewerPage> {
     if (_transform.value.getMaxScaleOnAxis() > 1.05) {
       _transform.value = Matrix4.identity();
     } else {
+      // 放大时把点击的那个点钉在原地，视觉上就是从正中放大
+      const s = 2.2;
       final p = d.localPosition;
       _transform.value = Matrix4.identity()
-        ..translateByDouble(-p.dx, -p.dy, 0, 1)
-        ..scaleByDouble(2.2, 2.2, 2.2, 1)
-        ..translateByDouble(p.dx / 2.2, p.dy / 2.2, 0, 1);
+        ..translateByDouble(-p.dx * (s - 1), -p.dy * (s - 1), 0, 1)
+        ..scaleByDouble(s, s, s, 1);
     }
   }
 

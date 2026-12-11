@@ -245,8 +245,8 @@ func (s *Server) handleSendMessage(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, "消息过长")
 		return
 	}
-	// 图片和视频必须带上上传时拿到的文件编号
-	if req.Type == "image" || req.Type == "video" {
+	// 图片、视频、语音、文件都必须带上上传时拿到的文件编号
+	if req.Type == "image" || req.Type == "video" || req.Type == "audio" || req.Type == "file" {
 		if req.Media == nil || req.Media.ID <= 0 {
 			fail(w, 400, "缺少附件")
 			return

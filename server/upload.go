@@ -17,7 +17,11 @@ const (
 	// 单张图片上限
 	maxImageBytes = 20 << 20 // 20MB
 	// 单个视频上限
-	maxVideoBytes = 200 << 20 // 200MB
+	maxVideoBytes = 50 << 20 // 50MB
+	// 语音消息上限，60 秒的录音远用不到 8MB
+	maxAudioBytes = 8 << 20
+	// 普通文件上限
+	maxFileBytes = 20 << 20
 )
 
 // 允许的扩展名，其它一律拒绝，避免传上来奇怪的东西
@@ -33,6 +37,35 @@ var allowExt = map[string]string{
 	".m4v":  "video",
 	".webm": "video",
 	".3gp":  "video",
+	".m4a":  "audio",
+	".aac":  "audio",
+	".amr":  "audio",
+	".mp3":  "audio",
+	".ogg":  "audio",
+	".opus": "audio",
+	".wav":  "audio",
+	// 普通文件：只放常见文档与压缩包，别的后缀一律拒绝
+	".pdf":  "file",
+	".doc":  "file",
+	".docx": "file",
+	".xls":  "file",
+	".xlsx": "file",
+	".ppt":  "file",
+	".pptx": "file",
+	".txt":  "file",
+	".md":   "file",
+	".csv":  "file",
+	".zip":  "file",
+	".rar":  "file",
+	".7z":   "file",
+	".apk":  "file",
+	".json": "file",
+}
+
+// 普通文件的显示名，别让用户看到一串随机数字
+func isAllowedExt(ext string) bool {
+	_, ok := allowExt[ext]
+	return ok
 }
 
 // 上传文件：POST /api/v1/upload  (multipart/form-data，字段名 file)
@@ -59,15 +92,23 @@ func (s *Server) handleUpload(w http.ResponseWriter, r *http.Request, me int64) 
 	}
 
 	limit := int64(maxImageBytes)
-	if kind == "video" {
-		// 自托管带宽有限，视频会把服务端压垮，服务端直接拒收
-		fail(w, 415, "暂不支持发送视频")
-		return
+	switch kind {
+	case "video":
+		limit = maxVideoBytes
+	case "audio":
+		limit = maxAudioBytes
+	case "file":
+		limit = maxFileBytes
 	}
 	if header.Size > limit {
-		if kind == "video" {
-			fail(w, 413, "视频不能超过 200MB")
-		} else {
+		switch kind {
+		case "video":
+			fail(w, 413, "视频不能超过 50MB")
+		case "audio":
+			fail(w, 413, "语音太长")
+		case "file":
+			fail(w, 413, "文件不能超过 20MB")
+		default:
 			fail(w, 413, "图片不能超过 20MB")
 		}
 		return

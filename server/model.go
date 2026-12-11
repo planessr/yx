@@ -40,8 +40,9 @@ type Media struct {
 	Width    int    `json:"width,omitempty"`
 	Height   int    `json:"height,omitempty"`
 	Size     int64  `json:"size,omitempty"`
-	Duration int    `json:"duration,omitempty"` // 视频时长，秒
+	Duration int    `json:"duration,omitempty"` // 视频或语音时长，秒
 	Original bool   `json:"original,omitempty"` // 是否按原图发送
+	Name     string `json:"name,omitempty"`     // 原始文件名，文件消息用
 }
 
 // 会话（列表项）

@@ -3,6 +3,10 @@ package com.yingxun.app
 import android.Manifest
 import android.content.ComponentName
 import android.content.Intent
+import java.io.File
+import android.provider.MediaStore
+import android.os.Environment
+import android.content.ContentValues
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
@@ -110,6 +114,12 @@ class MainActivity : FlutterActivity() {
                         val payload = call.argument<String>("payload")
                         if (payload != null) ImForegroundService.sendRaw(payload)
                         result.success(true)
+                    }
+
+                    "saveFileToDownloads" -> {
+                        val path = call.argument<String>("path")
+                        val name = call.argument<String>("name") ?: "file"
+                        result.success(saveFileToDownloads(path, name))
                     }
 
                     else -> result.notImplemented()
@@ -251,6 +261,45 @@ class MainActivity : FlutterActivity() {
             startActivity(intent)
             true
         } catch (_: Exception) {
+            false
+        }
+    }
+
+    /// 把应用私有目录里的文件复制到系统下载目录
+    private fun saveFileToDownloads(path: String?, name: String): Boolean {
+        if (path == null) return false
+        return try {
+            val src = File(path)
+            if (!src.exists()) return false
+            val safeName = name.replace("/", "_").ifBlank { "file" }
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val values = ContentValues().apply {
+                    put(MediaStore.Downloads.DISPLAY_NAME, safeName)
+                    put(MediaStore.Downloads.MIME_TYPE, "application/octet-stream")
+                    put(MediaStore.Downloads.IS_PENDING, 1)
+                }
+                val uri = contentResolver.insert(
+                    MediaStore.Downloads.EXTERNAL_CONTENT_URI, values
+                ) ?: return false
+                contentResolver.openOutputStream(uri)?.use { out ->
+                    src.inputStream().use { it.copyTo(out) }
+                } ?: return false
+                values.clear()
+                values.put(MediaStore.Downloads.IS_PENDING, 0)
+                contentResolver.update(uri, values, null, null)
+            } else {
+                val dir = Environment.getExternalStoragePublicDirectory(
+                    Environment.DIRECTORY_DOWNLOADS
+                )
+                if (!dir.exists()) dir.mkdirs()
+                val dest = File(dir, safeName)
+                src.inputStream().use { input ->
+                    dest.outputStream().use { input.copyTo(it) }
+                }
+            }
+            true
+        } catch (e: Exception) {
             false
         }
     }

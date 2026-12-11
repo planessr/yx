@@ -429,6 +429,10 @@ class AppState extends ChangeNotifier {
   }
 
   Future<Chat> startDirectChat(User peer) async {
+    // 已有会话就直接用本地的，省一次网络往返，点进去是秒开的
+    for (final c in chats) {
+      if (c.peer?.id == peer.id) return c;
+    }
     final chat = await api.createDirect(peer.id);
     if (!chats.any((c) => c.id == chat.id)) {
       chats = [chat, ...chats];
@@ -520,14 +524,19 @@ class AppState extends ChangeNotifier {
     }
   }
 
-  /// 发送图片或视频。[original] 为 true 表示按原图发送，不做压缩。
+  /// 发送附件。[kind] 取 image / video / audio / file。
+  /// [original] 只在图片上生效，为 true 表示按原图发送。
   Future<void> sendMedia(
     int chatId,
     File file, {
-    required bool isVideo,
+    String kind = 'image',
+    bool isVideo = false,
     required bool original,
     File? prepared,
+    String? displayName,
+    int duration = 0,
   }) async {
+    if (isVideo) kind = 'video';
     final clientId = 'c${DateTime.now().microsecondsSinceEpoch}';
     final list = messages[chatId] ??= [];
     final temp = Message(
@@ -535,7 +544,7 @@ class AppState extends ChangeNotifier {
       chatId: chatId,
       senderId: me!.id,
       clientMsgId: clientId,
-      type: isVideo ? 'video' : 'image',
+      type: kind,
       text: '',
       replyTo: 0,
       createdAt: DateTime.now().millisecondsSinceEpoch,
@@ -550,7 +559,7 @@ class AppState extends ChangeNotifier {
     try {
       // 图片且不选原图时才压缩，视频一律原样上传
       var toSend = file;
-      if (!isVideo && !original) {
+      if (kind == 'image' && !original) {
         compressed = prepared ?? await _compressImage(file);
         if (compressed != null) toSend = compressed;
       }
@@ -587,13 +596,24 @@ class AppState extends ChangeNotifier {
       final media = Media(
         id: mediaId,
         size: size,
-        original: original || isVideo,
+        original: original || kind != 'image',
+        duration: duration,
+        name: displayName ?? '',
       );
 
       // 服务器那头的文件迟早会被清掉，本地必须先留一份，自己随时能看
       try {
         final dir = await _mediaDir();
-        final path = '${dir.path}/$mediaId.${isVideo ? 'mp4' : 'jpg'}';
+        final ext = kind == 'image'
+            ? 'jpg'
+            : (displayName != null && displayName.contains('.'))
+                ? displayName.split('.').last
+                : kind == 'video'
+                    ? 'mp4'
+                    : kind == 'audio'
+                        ? 'm4a'
+                        : 'bin';
+        final path = '${dir.path}/$mediaId.$ext';
         await toSend.copy(path);
         _mediaPaths[mediaId] = path;
       } catch (_) {}
@@ -602,7 +622,7 @@ class AppState extends ChangeNotifier {
         chatId,
         '',
         clientMsgId: clientId,
-        type: isVideo ? 'video' : 'image',
+        type: kind,
         media: media,
       );
       final i = list.indexWhere((x) => x.clientMsgId == clientId);

@@ -52,10 +52,10 @@ func main() {
 	srv.applyCosFromSettings()
 
 	// 中转文件保留时长，可按需调整
-	if v := envInt("MEDIA_GRACE_SECONDS", 300); v > 0 {
+	if v := envInt("MEDIA_GRACE_SECONDS", 604800); v > 0 {
 		mediaGrace = time.Duration(v) * time.Second
 	}
-	if v := envInt("MEDIA_TTL_HOURS", 24); v > 0 {
+	if v := envInt("MEDIA_TTL_HOURS", 720); v > 0 {
 		mediaTTL = time.Duration(v) * time.Hour
 	}
 	if v := envInt("MEDIA_SCAN_SECONDS", 30); v > 0 {

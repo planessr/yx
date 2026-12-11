@@ -39,12 +39,26 @@ func (s *Server) handleMediaPresign(w http.ResponseWriter, r *http.Request, me i
 		fail(w, 415, "不支持这种文件格式")
 		return
 	}
-	if kind == "video" {
-		fail(w, 415, "暂不支持发送视频")
-		return
+	limit := int64(maxImageBytes)
+	switch kind {
+	case "video":
+		limit = maxVideoBytes
+	case "audio":
+		limit = maxAudioBytes
+	case "file":
+		limit = maxFileBytes
 	}
-	if req.Size > maxImageBytes {
-		fail(w, 413, "图片不能超过 20MB")
+	if req.Size > limit {
+		switch kind {
+		case "video":
+			fail(w, 413, "视频不能超过 50MB")
+		case "audio":
+			fail(w, 413, "语音太长")
+		case "file":
+			fail(w, 413, "文件不能超过 20MB")
+		default:
+			fail(w, 413, "图片不能超过 20MB")
+		}
 		return
 	}
 	if req.ChatID > 0 && !s.store.IsMember(req.ChatID, me) {
