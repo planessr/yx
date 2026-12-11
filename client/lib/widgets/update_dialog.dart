@@ -213,6 +213,23 @@ class _UpdateDialogState extends State<_UpdateDialog>
                 ),
               ],
             ),
+            if (info.building) ...[
+              const SizedBox(height: 12),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Icon(Icons.hourglass_top_rounded,
+                      size: 14, color: Color(0xFFFFA726)),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      '这个提交刚推上去，云端还在打包。现在装可能还是上一版，过几分钟再点一次检查更稳。',
+                      style: TextStyle(fontSize: 12, height: 1.4, color: dim),
+                    ),
+                  ),
+                ],
+              ),
+            ],
             const SizedBox(height: 16),
             Text('本次更新',
                 style: TextStyle(

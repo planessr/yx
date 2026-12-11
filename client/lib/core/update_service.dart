@@ -19,6 +19,9 @@ class UpdateInfo {
   final String apk;
   final List<String> mirrors;
 
+  /// 最新的提交还没打包完成：能提示，但装完可能还是旧的
+  final bool building;
+
   UpdateInfo({
     required this.version,
     required this.date,
@@ -26,6 +29,7 @@ class UpdateInfo {
     required this.size,
     required this.apk,
     required this.mirrors,
+    this.building = false,
   });
 
   String get sizeText {
@@ -46,6 +50,14 @@ class UpdateInfo {
       mirrors: (j['mirrors'] as List?)?.map((e) => e.toString()).toList() ?? [],
     );
   }
+}
+
+/// 仓库最新提交
+class _Commit {
+  final String sha;
+  final List<String> lines;
+  final String date;
+  _Commit(this.sha, this.lines, this.date);
 }
 
 /// 一个加速源的实测结果
@@ -125,16 +137,127 @@ class UpdateService {
   /// 最近一次查到的线上版本，用来在提示里显示对比
   static String lastRemote = '';
 
-  /// 问最新版本
-  /// 返回 null = 已是最新；抛异常 = 真的查不到
+  /// 问最新版本。
+  /// 判断依据是仓库最新提交的哈希：有新提交就一定会有新包，
+  /// 不再依赖可能滞后的清单文件。
+  /// 返回 null = 已是最新；抛异常 = 线路全不通
   static Future<UpdateInfo?> check() async {
-    // 先问自己的服务端（它会帮我们汇总加速源）
+    // 并行拿两样：最新提交（判版本）、发布清单（拿大小和说明）
+    final results = await Future.wait([
+      _latestCommit(),
+      _manifest(),
+    ]);
+    final commit = results[0] as _Commit?;
+    final manifest = results[1] as UpdateInfo?;
+
+    if (commit == null && manifest == null) {
+      throw Exception('线路都不通');
+    }
+
+    // 提交哈希就是版本号
+    final version = commit?.sha ?? manifest!.version;
+    lastRemote = version;
+    if (version == kBuildSha) return null;
+
+    // 清单里的版本落后于最新提交，说明这次提交还在打包
+    final building = commit != null &&
+        manifest != null &&
+        manifest.version != commit.sha;
+
+    final notes = (commit != null && commit.lines.isNotEmpty)
+        ? commit.lines
+        : (manifest?.notes ?? const <String>[]);
+
+    return UpdateInfo(
+      version: version,
+      date: commit?.date ?? manifest?.date ?? '',
+      notes: notes,
+      size: manifest?.size ?? 0,
+      apk: manifest?.apk ?? 'yingxun.apk',
+      mirrors: manifest?.mirrors.isNotEmpty == true
+          ? manifest!.mirrors
+          : _defaultMirrorUrls(manifest?.apk ?? 'yingxun.apk'),
+      building: building,
+    );
+  }
+
+  /// 仓库最新提交：短哈希 + 提交说明
+  static Future<_Commit?> _latestCommit() async {
+    final ts = DateTime.now().millisecondsSinceEpoch;
+    const path = 'https://github.com/planessr/yx/commits/main.atom';
+    final urls = <String>[
+      '$path?t=$ts',
+      for (final p in _activeProxies) '$p$path?t=$ts',
+    ];
+
+    final completer = Completer<_Commit?>();
+    var pending = urls.length;
+
+    for (final u in urls) {
+      () async {
+        try {
+          final res = await http
+              .get(Uri.parse(u))
+              .timeout(const Duration(seconds: 7));
+          if (res.statusCode == 200) {
+            final c = _parseCommit(utf8.decode(res.bodyBytes));
+            if (c != null && !completer.isCompleted) {
+              completer.complete(c);
+              return;
+            }
+          }
+        } catch (_) {}
+        pending--;
+        if (pending == 0 && !completer.isCompleted) completer.complete(null);
+      }();
+    }
+    return completer.future.timeout(
+      const Duration(seconds: 9),
+      onTimeout: () => null,
+    );
+  }
+
+  static _Commit? _parseCommit(String xml) {
+    final sha =
+        RegExp(r'Grit::Commit/([0-9a-fA-F]{40})').firstMatch(xml)?.group(1);
+    if (sha == null) return null;
+
+    // 只取第一条 entry 的标题当更新说明
+    final entry = RegExp(r'<entry>([\s\S]*?)</entry>').firstMatch(xml);
+    final titleRaw = entry == null
+        ? ''
+        : (RegExp(r'<title>([\s\S]*?)</title>')
+                .firstMatch(entry.group(1)!)
+                ?.group(1) ??
+            '');
+    final title = titleRaw
+        .replaceAll('<![CDATA[', '')
+        .replaceAll(']]>', '')
+        .trim();
+    final date =
+        RegExp(r'<updated>([^<]+)</updated>').firstMatch(xml)?.group(1) ?? '';
+
+    final lines = title
+        .split('\n')
+        .map((e) => e.trim())
+        .where((e) => e.isNotEmpty)
+        .toList();
+
+    return _Commit(sha.substring(0, 7), lines, date);
+  }
+
+  static List<String> _defaultMirrorUrls(String apk) {
+    final direct = '$_ghBase$apk';
+    return [direct, ..._activeProxies.map((p) => '$p$direct')];
+  }
+
+  /// 拿发布清单：先问自家服务端，再并发问 GitHub 加速源
+  static Future<UpdateInfo?> _manifest() async {
     try {
       final res = await http
           .get(Uri.parse('${AppState.kServer}/api/v1/version'))
-          .timeout(const Duration(seconds: 8));
+          .timeout(const Duration(seconds: 6));
       if (res.statusCode == 200) {
-        // 服务端可以在后台自己加代理，这里顺手记下来，下次不用等它
         try {
           final body = jsonDecode(utf8.decode(res.bodyBytes));
           final data = body is Map ? body['data'] : null;
@@ -146,18 +269,12 @@ class UpdateService {
             if (px.isNotEmpty) await _saveProxies(px);
           }
         } catch (_) {}
-
         final info = _parse(res.bodyBytes);
-        if (info != null) return _compare(info);
+        if (info != null) return _withMirrors(info);
       }
-    } catch (_) {
-      // 服务端没这接口或者不通，往下走兜底
-    }
+    } catch (_) {}
 
-    // 服务端不通就直接问 GitHub（并发问所有加速源，谁先回用谁）
-    final info = await _fromGithub();
-    if (info == null) throw Exception('所有线路都不通');
-    return _compare(info);
+    return _fromGithub();
   }
 
   /// 并发向所有加速源 + 直连要 latest.json，取最快回来的那份
