@@ -13,10 +13,10 @@ const ghReleaseBase = "https://github.com/planessr/yx/releases/latest/download/"
 
 // 常用加速前缀，按经验顺序排，真实快慢由客户端嗅探决定
 var ghMirrors = []string{
-	"https://ghfast.top/",
 	"https://gh-proxy.com/",
+	"https://gh-proxy.net/",
+	"https://ghfast.top/",
 	"https://ghproxy.net/",
-	"https://ghproxy.cc/",
 }
 
 // 发布时一起传到 Release 的 latest.json
@@ -49,7 +49,7 @@ func fetchManifest() *updateManifest {
 		used string
 	}
 	ch := make(chan result, len(ghMirrors))
-	client := &http.Client{Timeout: 8 * time.Second}
+	client := &http.Client{Timeout: 6 * time.Second}
 
 	for _, prefix := range ghMirrors {
 		go func(prefix string) {
