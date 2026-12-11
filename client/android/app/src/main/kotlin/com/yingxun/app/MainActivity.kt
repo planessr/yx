@@ -62,6 +62,12 @@ class MainActivity : FlutterActivity() {
                     }
                     // 冷启动时点了"接听"，等 Flutter 起来再补发
                     ImBus.consumePendingCallAction()?.let { events?.success(it) }
+                    // 连接状态补发：服务可能早就连上了，事件在订阅前就发过了
+                    when (ImForegroundService.connected) {
+                        true -> events?.success(mapOf("type" to "_connected"))
+                        false -> events?.success(mapOf("type" to "_disconnected"))
+                        null -> {}
+                    }
                 }
 
                 override fun onCancel(arguments: Any?) {
@@ -91,6 +97,8 @@ class MainActivity : FlutterActivity() {
                     }
 
                     "isRunning" -> result.success(ImForegroundService.running)
+
+                    "isConnected" -> result.success(ImForegroundService.connected == true)
 
                     "hasNotificationPermission" -> result.success(hasNotificationPermission())
 

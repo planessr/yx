@@ -34,6 +34,11 @@ class ImForegroundService : Service() {
 
         @Volatile
         var running: Boolean = false
+
+        /** 长连接当前状态：null 未知、true 已连上、false 断开。
+            用来在 Flutter 重启订阅后补发状态，否则界面会一直停在"连接中"。 */
+        @Volatile
+        var connected: Boolean? = null
             private set
 
         @Volatile
@@ -119,7 +124,27 @@ class ImForegroundService : Service() {
             return START_NOT_STICKY
         }
 
-        wsUrl = buildWsUrl(base, token)
+        val newUrl = buildWsUrl(base, token)
+        val urlChanged = wsUrl != null && wsUrl != newUrl
+        wsUrl = newUrl
+
+        // 已经在连且地址没变：绝不重建，否则每次进 App 都把连接打断一次
+        if (socket != null && !urlChanged) {
+            if (connected == true) {
+                ImBus.emit(mapOf("type" to "_connected"))
+                return START_STICKY
+            }
+            // 还断着：把排队等退避的重连立刻提前做一次
+            reconnectTask?.let { handler.removeCallbacks(it) }
+            retryCount = 0
+            socket?.cancel()
+            socket = null
+            connect()
+            return START_STICKY
+        }
+
+        socket?.close(1000, "restart")
+        socket = null
         connect()
         return START_STICKY
     }
@@ -129,6 +154,7 @@ class ImForegroundService : Service() {
     override fun onDestroy() {
         destroyed = true
         running = false
+        connected = null
         if (instance === this) instance = null
         reconnectTask?.let { handler.removeCallbacks(it) }
         handler.removeCallbacksAndMessages(null)
@@ -169,6 +195,7 @@ class ImForegroundService : Service() {
         socket = httpClient.newWebSocket(request, object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
                 retryCount = 0
+                connected = true
                 ImBus.emit(mapOf("type" to "_connected"))
                 updateServiceNotification("消息服务运行中")
                 Log.i(TAG, "长连接已建立")
@@ -190,10 +217,20 @@ class ImForegroundService : Service() {
                 onDisconnected("连接失败: ${t.message}")
             }
         })
+
+        // 卡在握手阶段（隧道没起来最常见）：20 秒还没连上就掐掉重来
+        val thisSocket = socket
+        handler.postDelayed({
+            if (!destroyed && connected != true && socket != null && socket === thisSocket) {
+                Log.w(TAG, "握手超时，重新连接")
+                thisSocket?.cancel()
+            }
+        }, 20000)
     }
 
     private fun onDisconnected(reason: String) {
         Log.w(TAG, reason)
+        connected = false
         ImBus.emit(mapOf("type" to "_disconnected"))
         updateServiceNotification("连接已断开，正在重连…")
         scheduleReconnect()

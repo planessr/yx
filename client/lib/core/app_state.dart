@@ -173,10 +173,17 @@ class AppState extends ChangeNotifier {
 
   bool get realtimeConnected => _rt?.connected ?? false;
 
+  /// 这次连接是什么时候开始的：超过 8 秒还没连上，就不再糊"连接中"
+  DateTime? _connectStartedAt;
+
   /// 顶部状态条文案：连上就返回 null，不占位置
   String? get linkHint {
     if (realtimeConnected) return null;
-    return hasEverConnected ? '连接失败，点此重试' : '连接中…';
+    final waited = _connectStartedAt == null
+        ? 99
+        : DateTime.now().difference(_connectStartedAt!).inSeconds;
+    if (hasEverConnected || waited >= 8) return '连接失败，点此重试';
+    return '连接中…';
   }
 
   /// 手动重连（点顶部提示条时调用）
@@ -449,6 +456,11 @@ class AppState extends ChangeNotifier {
       token: () => api.token,
       userId: () => me?.id,
     );
+    _connectStartedAt = DateTime.now();
+    // 到点重算一次文案，别让用户一直看着"连接中"
+    Timer(const Duration(seconds: 9), () {
+      if (!realtimeConnected) notifyListeners();
+    });
     _rt!.onEvent = _handleEvent;
     _rt!.onConnectionChange = (ok) {
       connecting = !ok;

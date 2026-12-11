@@ -134,8 +134,14 @@ class NativeTransport implements RealtimeTransport {
     final t = token();
     final u = userId();
     if (b.isNotEmpty && t != null && t.isNotEmpty && u != null) {
-      NativeBridge.startService(baseUrl: b, token: t, userId: u).then((ok) {
-        if (!ok) _setConnected(false);
+      NativeBridge.startService(baseUrl: b, token: t, userId: u).then((ok) async {
+        if (!ok) {
+          _setConnected(false);
+          return;
+        }
+        // 服务可能早就连好了，事件在我们订阅之前就发过，主动问一次
+        final c = await NativeBridge.isConnected();
+        if (c) _setConnected(true);
       });
     }
   }

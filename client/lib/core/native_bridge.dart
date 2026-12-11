@@ -42,6 +42,16 @@ class NativeBridge {
     } catch (_) {}
   }
 
+  /// 原生服务当前是否已经连上服务器（事件发给得太早时靠它补一次）
+  static Future<bool> isConnected() async {
+    if (!supported) return false;
+    try {
+      return await _channel.invokeMethod<bool>('isConnected') ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
   static Future<bool> isRunning() async {
     if (!supported) return false;
     try {
