@@ -297,6 +297,20 @@
           手机上传和下载都不经过本服务器，只占对象存储的流量包。
         </div>
       </div>
+      <div class="panel">
+        <h2>更新加速源</h2>
+        <div class="hint">
+          手机检查更新时，会先用这里的地址去 GitHub 拉版本清单，一行一个，留空就用内置的。
+          填了会自动排在内置源前面，客户端仍然会实测速度，慢的自动跳过。
+        </div>
+        <textarea id="mirrorBox" rows="5" placeholder="https://gh-proxy.com/&#10;https://ghfast.top/"
+          style="width:100%;margin-top:12px;padding:10px 12px;border-radius:10px;border:1px solid var(--line);
+                 background:var(--bg);color:var(--fg);font-family:ui-monospace,monospace;font-size:13px"></textarea>
+        <div class="row" style="margin-top:12px">
+          <button onclick="saveMirrors()">保存</button>
+          <span id="mirrorState" style="font-size:13px;color:var(--dim)"></span>
+        </div>
+      </div>
     </div>
     <!-- 系统 -->
     <div id="tab-sys" class="hidden">
@@ -436,7 +450,7 @@ function switchTab(name){
     const btn = document.querySelector(`.tab[data-tab="${t}"]`);
     if(btn) btn.classList.toggle('on', t===name);
   });
-  if(name === 'storage') loadStorage();
+  if(name === 'storage'){ loadStorage(); loadMirrors(); }
   if(name === 'invites') loadInvites();
 }
 
@@ -519,6 +533,27 @@ async function testStorage(){
     const d = await api('/storage/test', {method:'POST'});
     toast(d.message || '读写正常', 'ok');
   }catch(e){ toast(e.message || '测试失败', 'err'); }
+}
+
+/* ---------- 更新加速源 ---------- */
+async function loadMirrors(){
+  try{
+    const d = await api('/update');
+    document.getElementById('mirrorBox').value = d.mirrors || '';
+    document.getElementById('mirrorState').textContent =
+      (d.mirrors ? '已使用自定义源' : '当前使用内置源') + '（内置：' + (d.builtin || []).join('  ') + '）';
+  }catch(e){}
+}
+
+async function saveMirrors(){
+  try{
+    const d = await api('/update', {
+      method:'POST',
+      body: JSON.stringify({mirrors: document.getElementById('mirrorBox').value})
+    });
+    toast(d.count > 0 ? '已保存 ' + d.count + ' 条自定义源' : '已清空，改用内置源', 'ok');
+    loadMirrors();
+  }catch(e){ toast(e.message || '保存失败', 'err'); }
 }
 
 /* ---------- 用户 ---------- */

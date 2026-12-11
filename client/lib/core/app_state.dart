@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart' show ThemeMode;
 
 import 'local_cache.dart';
+import 'update_service.dart';
 import 'package:flutter_image_compress/flutter_image_compress.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -232,6 +233,8 @@ class AppState extends ChangeNotifier {
 
   Future<void> init() async {
     _prefs = await SharedPreferences.getInstance();
+    // 更新用的加速源先认出来，后面检查更新不用等
+    UpdateService.warmUp();
     // 上次存的附件先认回来，省得重复下载（服务端那份可能已经被清了）
     await _loadLocalMedia();
     customServerEnabled = _prefs?.getBool(_kCustom) ?? false;

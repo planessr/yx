@@ -73,24 +73,158 @@ class UpdateService {
 
   static const _channel = MethodChannel('com.yingxun.im/service');
 
-  /// 问服务端要最新版本
-  /// 返回 null = 已是最新；抛异常 = 问不到（网络或服务端没配好）
+  /// 内置加速源：服务端没升级、或者自家服务器连不上时，直接走这些去 GitHub 拿清单。
+  /// 顺序只是参考，实际用哪个由测速决定，不通的会被自动跳过。
+  static const List<String> kBuiltinProxies = [
+    'https://gh-proxy.com/',
+    'https://ghfast.top/',
+    'https://gh-proxy.net/',
+    'https://ghproxy.net/',
+    'https://ghproxy.cc/',
+  ];
+
+  static const _ghBase = 'https://github.com/planessr/yx/releases/latest/download/';
+
+  /// 服务端（或用户在后台）自定义的代理，缓存在本地，下次直接先用
+  static const _proxiesKey = 'update_proxies';
+
+  static List<String> _activeProxies = kBuiltinProxies;
+
+  /// 启动时先把上次记下的自定义代理读出来
+  static Future<void> warmUp() async {
+    try {
+      final p = await SharedPreferences.getInstance();
+      final saved = p.getStringList(_proxiesKey);
+      if (saved != null && saved.isNotEmpty) {
+        _activeProxies = _mergeProxies(saved, kBuiltinProxies);
+      }
+    } catch (_) {}
+  }
+
+  static Future<void> _saveProxies(List<String> proxies) async {
+    final merged = _mergeProxies(proxies, kBuiltinProxies);
+    _activeProxies = merged;
+    try {
+      final p = await SharedPreferences.getInstance();
+      await p.setStringList(_proxiesKey, merged);
+    } catch (_) {}
+  }
+
+  static List<String> _mergeProxies(List<String> a, List<String> b) {
+    final out = <String>[];
+    for (final x in [...a, ...b]) {
+      var v = x.trim();
+      if (v.isEmpty) continue;
+      if (!v.startsWith('http://') && !v.startsWith('https://')) continue;
+      if (!v.endsWith('/')) v = '$v/';
+      if (!out.contains(v)) out.add(v);
+    }
+    return out;
+  }
+
+  /// 最近一次查到的线上版本，用来在提示里显示对比
+  static String lastRemote = '';
+
+  /// 问最新版本
+  /// 返回 null = 已是最新；抛异常 = 真的查不到
   static Future<UpdateInfo?> check() async {
-    final res = await http
-        .get(Uri.parse('${AppState.kServer}/api/v1/version'))
-        .timeout(const Duration(seconds: 20));
-    if (res.statusCode != 200) {
-      throw Exception('服务器返回 ${res.statusCode}');
+    // 先问自己的服务端（它会帮我们汇总加速源）
+    try {
+      final res = await http
+          .get(Uri.parse('${AppState.kServer}/api/v1/version'))
+          .timeout(const Duration(seconds: 8));
+      if (res.statusCode == 200) {
+        // 服务端可以在后台自己加代理，这里顺手记下来，下次不用等它
+        try {
+          final body = jsonDecode(utf8.decode(res.bodyBytes));
+          final data = body is Map ? body['data'] : null;
+          if (data is Map && data['proxies'] is List) {
+            final px = (data['proxies'] as List)
+                .map((e) => e.toString())
+                .where((e) => e.startsWith('http'))
+                .toList();
+            if (px.isNotEmpty) await _saveProxies(px);
+          }
+        } catch (_) {}
+
+        final info = _parse(res.bodyBytes);
+        if (info != null) return _compare(info);
+      }
+    } catch (_) {
+      // 服务端没这接口或者不通，往下走兜底
     }
-    final body = jsonDecode(utf8.decode(res.bodyBytes));
-    if (body is! Map || body['ok'] != true) {
-      throw Exception('版本信息不完整');
+
+    // 服务端不通就直接问 GitHub（并发问所有加速源，谁先回用谁）
+    final info = await _fromGithub();
+    if (info == null) throw Exception('所有线路都不通');
+    return _compare(info);
+  }
+
+  /// 并发向所有加速源 + 直连要 latest.json，取最快回来的那份
+  static Future<UpdateInfo?> _fromGithub() async {
+    final ts = DateTime.now().millisecondsSinceEpoch;
+    final urls = <String>[
+      '$_ghBase latest.json'.replaceFirst(' ', ''),
+      for (final p in _activeProxies) '${p}${_ghBase}latest.json',
+    ];
+
+    final completer = Completer<UpdateInfo?>();
+    var pending = urls.length;
+
+    for (final u in urls) {
+      () async {
+        try {
+          final res = await http
+              .get(Uri.parse('$u?t=$ts'))
+              .timeout(const Duration(seconds: 7));
+          if (res.statusCode == 200) {
+            final info = _parse(res.bodyBytes);
+            if (info != null && !completer.isCompleted) {
+              completer.complete(_withMirrors(info));
+              return;
+            }
+          }
+        } catch (_) {}
+        pending--;
+        if (pending == 0 && !completer.isCompleted) completer.complete(null);
+      }();
     }
-    final data = body['data'];
-    if (data is! Map) throw Exception('版本信息不完整');
-    final info = UpdateInfo.fromJson(Map<String, dynamic>.from(data));
-    if (info == null) throw Exception('版本信息不完整');
-    // 哈希一样就是最新，不用打扰
+    return completer.future.timeout(
+      const Duration(seconds: 10),
+      onTimeout: () => null,
+    );
+  }
+
+  static UpdateInfo? _parse(List<int> bytes) {
+    try {
+      final body = jsonDecode(utf8.decode(bytes));
+      if (body is Map && body['ok'] == true && body['data'] is Map) {
+        return UpdateInfo.fromJson(Map<String, dynamic>.from(body['data'] as Map));
+      }
+      if (body is Map) {
+        return UpdateInfo.fromJson(Map<String, dynamic>.from(body));
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  /// 兜底路径拿到的清单里没有加速源，自己补上
+  static UpdateInfo _withMirrors(UpdateInfo i) {
+    if (i.mirrors.isNotEmpty) return i;
+    final apk = i.apk.isEmpty ? 'yingxun.apk' : i.apk;
+    final direct = '$_ghBase$apk';
+    return UpdateInfo(
+      version: i.version,
+      date: i.date,
+      notes: i.notes,
+      size: i.size,
+      apk: apk,
+      mirrors: [direct, ..._activeProxies.map((p) => '$p$direct')],
+    );
+  }
+
+  static UpdateInfo? _compare(UpdateInfo info) {
+    lastRemote = info.version;
     if (info.version == kBuildSha) return null;
     return info;
   }
