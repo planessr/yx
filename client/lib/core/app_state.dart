@@ -267,6 +267,10 @@ class AppState extends ChangeNotifier {
       api.token = token;
 
       // 上次登录过的资料本地有，就直接进首页，不等服务器
+      final cachedReads = await LocalCache.loadPeerReads();
+      if (cachedReads.isNotEmpty) {
+        peerLastRead.addAll(cachedReads);
+      }
       final cachedMe = await LocalCache.loadMe();
       if (cachedMe != null) {
         me = cachedMe;
@@ -455,6 +459,7 @@ class AppState extends ChangeNotifier {
     messages.clear();
     peerLastRead.clear();
     _readReported.clear();
+    LocalCache.savePeerReads({});
     currentChatId = null;
     await _prefs?.remove(_kToken);
     notifyListeners();
@@ -529,6 +534,7 @@ class AppState extends ChangeNotifier {
         final reader = (d['user_id'] as num).toInt();
         if (reader != me?.id) {
           peerLastRead[chatId] = (d['last_read_message_id'] as num).toInt();
+          LocalCache.savePeerReads(peerLastRead);
           notifyListeners();
         }
         break;
@@ -653,6 +659,14 @@ class AppState extends ChangeNotifier {
       loadChats(silent: true);
     }
 
+    if (!isMine) {
+      // 对方能发出这条消息，说明这条之前的消息她一定看过了
+      final guess = m.id - 1;
+      if (guess > (peerLastRead[m.chatId] ?? 0)) {
+        peerLastRead[m.chatId] = guess;
+        LocalCache.savePeerReads(peerLastRead);
+      }
+    }
     if (!isMine && isOpen) {
       markRead(m.chatId, m.id);
     }
@@ -756,15 +770,44 @@ class AppState extends ChangeNotifier {
         beforeId: beforeId,
         afterId: (beforeId == 0 && lastId > 0) ? lastId : 0,
       );
-      // 增量接口偶尔没带这个字段，不能把已有的双勾状态冲成 0
-      if (page.peerLastRead > 0 || !peerLastRead.containsKey(chatId)) {
+      // 只有服务端明确给出更靠后的已读位置才更新，缺字段时保留本地记录
+      if (page.peerLastRead > (peerLastRead[chatId] ?? 0)) {
         peerLastRead[chatId] = page.peerLastRead;
+        LocalCache.savePeerReads(peerLastRead);
+      } else if (!peerLastRead.containsKey(chatId)) {
+        peerLastRead[chatId] = page.peerLastRead;
+      }
+      // 增量接口在旧服务端上不带「对方读到哪」，补一次轻量请求把双勾捞回来
+      if ((peerLastRead[chatId] ?? 0) == 0) {
+        try {
+          final probe = await api.messages(chatId, limit: 1);
+          if (probe.peerLastRead > (peerLastRead[chatId] ?? 0)) {
+            peerLastRead[chatId] = probe.peerLastRead;
+            await LocalCache.savePeerReads(peerLastRead);
+          }
+        } catch (_) {}
       }
       final list = messages[chatId] ??= [];
       for (final m in page.messages) {
         if (!list.any((x) => x.id == m.id)) list.add(m);
       }
       list.sort((a, b) => a.createdAt != b.createdAt ? a.createdAt.compareTo(b.createdAt) : a.id.compareTo(b.id));
+      // 对方在这个会话里最后说过话，就说明那条之前的消息她已经读过了
+      int? lastPeerMsgId;
+      for (final m in list.reversed) {
+        if (m.senderId != me?.id && m.id > 0) {
+          lastPeerMsgId = m.id;
+          break;
+        }
+      }
+      if (lastPeerMsgId != null) {
+        final guess = lastPeerMsgId - 1;
+        if (guess > (peerLastRead[chatId] ?? 0)) {
+          peerLastRead[chatId] = guess;
+          await LocalCache.savePeerReads(peerLastRead);
+        }
+      }
+
       hasMore[chatId] = page.hasMore;
       _saveMessagesSoon(chatId);
       notifyListeners();

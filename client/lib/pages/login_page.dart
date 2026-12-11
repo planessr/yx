@@ -65,8 +65,9 @@ class _LoginPageState extends State<LoginPage> {
 
   @override
   Widget build(BuildContext context) {
+    final dark = Theme.of(context).brightness == Brightness.dark;
     return Scaffold(
-      backgroundColor: const Color(0xFF0E1621),
+      backgroundColor: dark ? kNight : Colors.white,
       body: Center(
         child: SingleChildScrollView(
           padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 40),
@@ -78,26 +79,22 @@ class _LoginPageState extends State<LoginPage> {
               children: [
                 // 品牌
                 Center(
-                  child: Container(
-                    width: 88,
-                    height: 88,
-                    decoration: const BoxDecoration(
-                      shape: BoxShape.circle,
-                      gradient: LinearGradient(
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
-                        colors: [Color(0xFF37BBFE), Color(0xFF007DBB)],
-                      ),
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(24),
+                    child: Image.asset(
+                      'assets/logo.png',
+                      width: 88,
+                      height: 88,
+                      fit: BoxFit.cover,
                     ),
-                    child: const Icon(Icons.send_rounded, color: Colors.white, size: 42),
                   ),
                 ),
                 const SizedBox(height: 18),
-                const Center(
+                Center(
                   child: Text(
                     '萤讯',
                     style: TextStyle(
-                      color: Colors.white,
+                      color: Yx.fg(context),
                       fontSize: 28,
                       fontWeight: FontWeight.w700,
                       letterSpacing: 2,
@@ -108,7 +105,7 @@ class _LoginPageState extends State<LoginPage> {
                 Center(
                   child: Text(
                     _isRegister ? '创建账号，开始聊天' : '欢迎回来',
-                    style: TextStyle(color: Colors.white.withValues(alpha: 0.55), fontSize: 14),
+                    style: TextStyle(color: Yx.dim(context), fontSize: 14),
                   ),
                 ),
                 const SizedBox(height: 32),
@@ -117,19 +114,19 @@ class _LoginPageState extends State<LoginPage> {
                   controller: _user,
                   hint: '用户名',
                   icon: Icons.person_outline_rounded,
-                  dark: true,
+                  dark: dark,
                 ),
                 const SizedBox(height: 12),
                 _field(
                   controller: _pass,
                   hint: '密码',
                   icon: Icons.lock_outline_rounded,
-                  dark: true,
+                  dark: dark,
                   obscure: _obscure,
                   suffix: IconButton(
                     icon: Icon(
                       _obscure ? Icons.visibility_off_outlined : Icons.visibility_outlined,
-                      color: Colors.white38,
+                      color: dark ? Colors.white38 : Colors.black38,
                       size: 20,
                     ),
                     onPressed: () => setState(() => _obscure = !_obscure),
@@ -141,14 +138,14 @@ class _LoginPageState extends State<LoginPage> {
                     controller: _nick,
                     hint: '昵称（别人看到的名字）',
                     icon: Icons.badge_outlined,
-                    dark: true,
+                    dark: dark,
                   ),
                   const SizedBox(height: 12),
                   _field(
                     controller: _invite,
                     hint: '邀请码（找管理员要）',
                     icon: Icons.confirmation_number_outlined,
-                    dark: true,
+                    dark: dark,
                   ),
                 ],
 
@@ -157,7 +154,7 @@ class _LoginPageState extends State<LoginPage> {
                   Container(
                     padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
                     decoration: BoxDecoration(
-                      color: const Color(0xFF3A1D24),
+                      color: dark ? const Color(0xFF3A1D24) : const Color(0xFFFDECEC),
                       borderRadius: BorderRadius.circular(8),
                     ),
                     child: Row(
@@ -167,7 +164,10 @@ class _LoginPageState extends State<LoginPage> {
                         Expanded(
                           child: Text(
                             _error!,
-                            style: const TextStyle(color: Color(0xFFFF9B9B), fontSize: 13),
+                            style: TextStyle(
+                              color: dark ? const Color(0xFFFF9B9B) : const Color(0xFFC0392B),
+                              fontSize: 13,
+                            ),
                           ),
                         ),
                       ],
@@ -188,11 +188,15 @@ class _LoginPageState extends State<LoginPage> {
                         ? const SizedBox(
                             width: 20,
                             height: 20,
-                            child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                            child: CircularProgressIndicator(strokeWidth: 2, color: kBrandInk),
                           )
                         : Text(
                             _isRegister ? '注册并登录' : '登录',
-                            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+                            style: const TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w700,
+                              color: kBrandInk,
+                            ),
                           ),
                   ),
                 ),
@@ -230,7 +234,7 @@ class _LoginPageState extends State<LoginPage> {
       controller: controller,
       obscureText: obscure,
       keyboardType: keyboard,
-      style: TextStyle(color: dark ? Colors.white : Colors.black87, fontSize: 15),
+      style: TextStyle(color: dark ? Colors.white : kBrandInk, fontSize: 15),
       decoration: InputDecoration(
         hintText: hint,
         hintStyle: TextStyle(color: dark ? Colors.white30 : Colors.black38, fontSize: 14),

@@ -19,6 +19,31 @@ class LocalCache {
     return d;
   }
 
+  // ---------------- 对方的已读位置 ----------------
+
+  /// 存一份「对方读到哪条」，服务端某次没带回来时也不会把双勾冲掉
+  static Future<void> savePeerReads(Map<int, int> map) async {
+    try {
+      final d = await _base();
+      await File('${d.path}/peer_reads.json')
+          .writeAsString(jsonEncode(map.map((k, v) => MapEntry('$k', v))));
+    } catch (_) {}
+  }
+
+  static Future<Map<int, int>> loadPeerReads() async {
+    try {
+      final d = await _base();
+      final f = File('${d.path}/peer_reads.json');
+      if (!await f.exists()) return {};
+      final raw = await f.readAsString();
+      if (raw.isEmpty) return {};
+      final m = jsonDecode(raw) as Map<String, dynamic>;
+      return m.map((k, v) => MapEntry(int.parse(k), (v as num).toInt()));
+    } catch (_) {
+      return {};
+    }
+  }
+
   // ---------------- 自己的资料 ----------------
 
   static Future<void> saveMe(User u) async {
