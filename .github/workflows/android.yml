@@ -77,9 +77,20 @@ jobs:
         working-directory: client
         run: flutter pub get
 
+      # Gradle 插件仓库偶尔抽风，失败就重试，保证「有新提交就一定有新包」
       - name: 打包
         working-directory: client
-        run: flutter build apk --release --target-platform android-arm64 --tree-shake-icons
+        run: |
+          for i in 1 2 3; do
+            if flutter build apk --release --target-platform android-arm64 --tree-shake-icons; then
+              echo "第 $i 次打包成功"
+              exit 0
+            fi
+            echo "第 $i 次打包失败，30 秒后重试"
+            sleep 30
+          done
+          echo "打包连续三次失败" >&2
+          exit 1
 
       - name: 读取版本号
         id: ver
