@@ -187,9 +187,16 @@ class AppState extends ChangeNotifier {
       u = 'http://$u';
     }
     if (u.endsWith('/')) u = u.substring(0, u.length - 1);
+    final changed = serverUrl != u;
     serverUrl = u;
     api.baseUrl = u;
     await _prefs?.setString(_kServer, u);
+    // 换了地址要立刻用新地址重连，否则还在拿旧地址死磕
+    if (changed && me != null && (api.token ?? '').isNotEmpty) {
+      _rt?.close();
+      _rt = null;
+      _startRealtime();
+    }
     notifyListeners();
   }
 
