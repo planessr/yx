@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 自托管场景：服务端常用 http://内网IP:8080，必须放行明文，
+     否则原生长连接（OkHttp）会被系统直接拒绝，表现为“能注册、能登录、但一直连不上服务器” -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>
