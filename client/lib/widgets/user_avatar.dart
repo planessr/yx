@@ -23,6 +23,13 @@ class UserAvatar extends StatelessWidget {
     this.avatar = '',
   });
 
+  /// 头像地址。带上版本号，换了头像立刻换图，不会被旧缓存挡住
+  String get _avatarUrl {
+    if (avatar.startsWith('http')) return avatar;
+    final path = avatar.startsWith('/') ? avatar : '/api/v1/avatar/$id';
+    return '${AppState.kServer}$path?v=${avatar.hashCode}';
+  }
+
   String get _initial {
     final n = name.trim();
     if (n.isEmpty) return '?';
@@ -53,11 +60,8 @@ class UserAvatar extends StatelessWidget {
             ),
           )
           : Image.network(
-              avatar.startsWith('http')
-                  ? avatar
-                  : avatar.startsWith('/')
-                      ? '${AppState.kServer}$avatar'
-                      : '${AppState.kServer}/api/v1/avatar/$id',
+              _avatarUrl,
+              key: ValueKey(_avatarUrl),
               width: size,
               height: size,
               fit: BoxFit.cover,

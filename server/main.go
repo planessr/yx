@@ -63,6 +63,7 @@ func main() {
 		log.Printf("[资料] 字段检查：%v", err)
 	}
 	store.migrateExistingChatsToFriends()
+	store.messageMigrate()
 
 	// 中转文件保留时长，可按需调整
 	if v := envInt("MEDIA_GRACE_SECONDS", 604800); v > 0 {
@@ -89,6 +90,12 @@ func main() {
 	mux.HandleFunc("POST /api/v1/chats/direct", srv.authMiddleware(srv.handleCreateDirect))
 	mux.HandleFunc("GET /api/v1/chats/{id}/messages", srv.authMiddleware(srv.handleListMessages))
 	mux.HandleFunc("POST /api/v1/chats/{id}/messages", srv.authMiddleware(srv.handleSendMessage))
+	mux.HandleFunc("POST /api/v1/messages/{id}/edit", srv.authMiddleware(func(w http.ResponseWriter, r *http.Request) {
+		srv.handleEditMessage(w, r, uid(r))
+	}))
+	mux.HandleFunc("POST /api/v1/messages/{id}/delete", srv.authMiddleware(func(w http.ResponseWriter, r *http.Request) {
+		srv.handleDeleteMessage(w, r, uid(r))
+	}))
 	mux.HandleFunc("POST /api/v1/chats/{id}/read", srv.authMiddleware(srv.handleRead))
 
 	// 连麦配置：走不走自建中转服由这里决定
@@ -114,6 +121,9 @@ func main() {
 	// 资料
 	mux.HandleFunc("POST /api/v1/me/profile", srv.authMiddleware(func(w http.ResponseWriter, r *http.Request) {
 		srv.handleUpdateProfile(w, r, uid(r))
+	}))
+	mux.HandleFunc("POST /api/v1/me/password", srv.authMiddleware(func(w http.ResponseWriter, r *http.Request) {
+		srv.handleChangePassword(w, r, uid(r))
 	}))
 	mux.HandleFunc("POST /api/v1/me/username", srv.authMiddleware(func(w http.ResponseWriter, r *http.Request) {
 		srv.handleUpdateUsername(w, r, uid(r))

@@ -106,7 +106,7 @@ class _YunxinAppState extends State<YunxinApp> {
       navigatorKey: _navKey,
       theme: AppTheme.light(),
       darkTheme: AppTheme.dark(),
-      themeMode: ThemeMode.light,
+      themeMode: ThemeMode.system,
       home: AnimatedBuilder(
         animation: _app,
         builder: (context, _) {

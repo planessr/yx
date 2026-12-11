@@ -111,7 +111,9 @@ func (s *Store) ExpiredMediaFiles(graceMS, ttlMS int64) ([]*MediaFile, error) {
 	now := nowMS()
 	rows, err := s.db.Query(`SELECT id,path,storage,kind,size,uploader_id,chat_id,message_id,created_at,delivered_at,deleted_at
 		FROM media_files
-		WHERE deleted_at=0 AND (
+		WHERE deleted_at=0
+		AND path NOT IN (SELECT avatar FROM users WHERE avatar <> '')
+		AND (
 			(delivered_at>0 AND delivered_at < ?) OR
 			(delivered_at=0 AND created_at < ?)
 		) LIMIT 200`, now-graceMS, now-ttlMS)

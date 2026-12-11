@@ -383,7 +383,7 @@ func (s *Store) GetChat(userID, chatID int64) (*Chat, error) {
 const msgCols = `id,chat_id,sender_id,client_msg_id,type,text,reply_to,created_at,
 	COALESCE(media_url,''),COALESCE(media_width,0),COALESCE(media_height,0),
 	COALESCE(media_size,0),COALESCE(media_duration,0),COALESCE(media_original,0),
-	COALESCE(media_id,0)`
+	COALESCE(media_id,0),COALESCE(edited_at,0),COALESCE(deleted,0)`
 
 type rowScanner interface {
 	Scan(dest ...interface{}) error
@@ -395,19 +395,22 @@ func scanMessage(sc rowScanner) (*Message, error) {
 	var w, h, dur, orig int
 	var size int64
 	var mid int64
+	var edited, deleted int64
 	if err := sc.Scan(&m.ID, &m.ChatID, &m.SenderID, &m.ClientMsgID, &m.Type, &m.Text,
-		&m.ReplyTo, &m.CreatedAt, &url, &w, &h, &size, &dur, &orig, &mid); err != nil {
+		&m.ReplyTo, &m.CreatedAt, &url, &w, &h, &size, &dur, &orig, &mid, &edited, &deleted); err != nil {
 		return nil, err
 	}
 	if url != "" || mid != 0 {
 		m.Media = &Media{ID: mid, URL: url, Width: w, Height: h, Size: size, Duration: dur, Original: orig == 1}
 	}
+	m.EditedAt = edited
+	m.Deleted = deleted == 1
 	return &m, nil
 }
 
 // 会话列表只需要最后一条，单独抽出来
 func (s *Store) lastMessageOf(chatID int64) (*Message, error) {
-	row := s.db.QueryRow(`SELECT `+msgCols+` FROM messages WHERE chat_id=? ORDER BY id DESC LIMIT 1`, chatID)
+	row := s.db.QueryRow(`SELECT `+msgCols+` FROM messages WHERE chat_id=? AND COALESCE(deleted,0)=0 ORDER BY id DESC LIMIT 1`, chatID)
 	return scanMessage(row)
 }
 
@@ -448,8 +451,27 @@ func (s *Store) InsertMessage(chatID, senderID int64, clientMsgID, typ, text str
 	return m, nil
 }
 
+func (s *Store) GetMessageByID(id int64) (*Message, error) {
+	row := s.db.QueryRow(`SELECT `+msgCols+` FROM messages WHERE id=?`, id)
+	m, err := scanMessage(row)
+	if err != nil {
+		return nil, err
+	}
+	return m, nil
+}
+
+func (s *Store) EditMessage(id int64, text string) error {
+	_, err := s.db.Exec(`UPDATE messages SET text=?, edited_at=? WHERE id=?`, text, nowMS(), id)
+	return err
+}
+
+func (s *Store) DeleteMessage(id int64) error {
+	_, err := s.db.Exec(`UPDATE messages SET deleted=1, text='', media_id=0, media_url='' WHERE id=?`, id)
+	return err
+}
+
 func (s *Store) ListMessages(chatID, beforeID int64, limit int) ([]*Message, error) {
-	q := `SELECT ` + msgCols + ` FROM messages WHERE chat_id=?`
+	q := `SELECT ` + msgCols + ` FROM messages WHERE chat_id=? AND COALESCE(deleted,0)=0`
 	args := []interface{}{chatID}
 	if beforeID > 0 {
 		q += ` AND id<?`

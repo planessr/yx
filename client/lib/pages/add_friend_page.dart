@@ -112,7 +112,7 @@ class _AddFriendPageState extends State<AddFriendPage> {
             child: Container(
               height: 42,
               decoration: BoxDecoration(
-                color: const Color(0xFFF2F4F7),
+                color: Yx.chip(context),
                 borderRadius: BorderRadius.circular(12),
               ),
               padding: const EdgeInsets.symmetric(horizontal: 12),

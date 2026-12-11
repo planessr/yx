@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 
 import '../core/app_state.dart';
+import '../core/theme.dart';
 import '../utils/time_text.dart';
 import '../widgets/user_avatar.dart';
 import 'permission_page.dart';
+import 'password_page.dart';
 import 'profile_edit_page.dart';
 
 class SettingsPage extends StatefulWidget {
@@ -93,7 +95,7 @@ class _SettingsPageState extends State<SettingsPage> {
           const SizedBox(height: 24),
           const Divider(height: 1),
           ListTile(
-            leading: const Icon(Icons.edit_outlined, color: Color(0xFF6B7280)),
+            leading: Icon(Icons.edit_outlined, color: Yx.dim(context)),
             title: const Text('编辑资料', style: TextStyle(fontSize: 15)),
             subtitle: const Text('头像、昵称、用户名', style: TextStyle(fontSize: 13)),
             trailing: const Icon(Icons.chevron_right_rounded, color: Color(0xFFB0B7C3)),
@@ -103,7 +105,16 @@ class _SettingsPageState extends State<SettingsPage> {
           ),
           const Divider(height: 1, indent: 56),
           ListTile(
-            leading: const Icon(Icons.notifications_active_outlined, color: Color(0xFF6B7280)),
+            leading: Icon(Icons.lock_outline_rounded, color: Yx.dim(context)),
+            title: const Text('修改密码', style: TextStyle(fontSize: 15)),
+            trailing: const Icon(Icons.chevron_right_rounded, color: Color(0xFFB0B7C3)),
+            onTap: () => Navigator.of(context).push(
+              MaterialPageRoute(builder: (_) => PasswordPage(app: app)),
+            ),
+          ),
+          const Divider(height: 1, indent: 56),
+          ListTile(
+            leading: Icon(Icons.notifications_active_outlined, color: Yx.dim(context)),
             title: const Text('后台消息与通知', style: TextStyle(fontSize: 15)),
             subtitle: const Text('锁屏、切后台后仍能收到新消息', style: TextStyle(fontSize: 13)),
             trailing: const Icon(Icons.chevron_right_rounded, color: Color(0xFFB0B7C3)),
@@ -113,7 +124,7 @@ class _SettingsPageState extends State<SettingsPage> {
           ),
           const Divider(height: 1, indent: 56),
           ListTile(
-            leading: const Icon(Icons.access_time_rounded, color: Color(0xFF6B7280)),
+            leading: Icon(Icons.access_time_rounded, color: Yx.dim(context)),
             title: const Text('上次登录', style: TextStyle(fontSize: 15)),
             subtitle: Text(lastSeenText(me?.lastSeen ?? 0, app.realtimeConnected)),
           ),

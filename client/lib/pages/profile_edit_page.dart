@@ -276,6 +276,6 @@ class _Label extends StatelessWidget {
   Widget build(BuildContext context) => Padding(
         padding: const EdgeInsets.only(bottom: 8),
         child: Text(text,
-            style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: Color(0xFF6B7280))),
+            style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: Yx.dim(context))),
       );
 }

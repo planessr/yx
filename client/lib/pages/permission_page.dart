@@ -186,7 +186,7 @@ class _PermissionPageState extends State<PermissionPage> {
       margin: const EdgeInsets.only(bottom: 12),
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: Yx.card(context),
         borderRadius: BorderRadius.circular(14),
         border: Border.all(
           color: done ? const Color(0xFFB7E4C7) : const Color(0xFFE6E9EF),
@@ -209,8 +209,8 @@ class _PermissionPageState extends State<PermissionPage> {
                     ? const Icon(Icons.check, size: 15, color: Colors.white)
                     : Text(
                         '$index',
-                        style: const TextStyle(
-                          color: Colors.white,
+                        style: TextStyle(
+                          color: Yx.card(context),
                           fontSize: 13,
                           fontWeight: FontWeight.w700,
                         ),

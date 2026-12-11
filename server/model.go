@@ -27,6 +27,8 @@ type Message struct {
 	Text        string `json:"text"`
 	ReplyTo     int64  `json:"reply_to"`
 	CreatedAt   int64  `json:"created_at"`
+	EditedAt    int64  `json:"edited_at"`
+	Deleted     bool   `json:"deleted,omitempty"`
 	// 图片/视频消息的附件信息
 	Media *Media `json:"media,omitempty"`
 	// 仅实时推送时填充，供客户端通知栏显示"谁发的"

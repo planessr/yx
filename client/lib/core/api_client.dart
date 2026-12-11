@@ -161,6 +161,11 @@ class ApiClient {
     return User.fromJson(d['user'] as Map<String, dynamic>);
   }
 
+  Future<void> changePassword(String oldPwd, String newPwd) async {
+    await _request('POST', '/api/v1/me/password',
+        body: {'old_password': oldPwd, 'new_password': newPwd});
+  }
+
   Future<User> updateUsername(String username) async {
     final d = await _request('POST', '/api/v1/me/username',
         body: {'username': username}) as Map<String, dynamic>;
@@ -316,6 +321,16 @@ class ApiClient {
   }
 
   /// 告诉服务端"我已经拿到了"，触发删除倒计时
+  /// 改自己发过的文字消息
+  Future<void> editMessage(int id, String text) async {
+    await _request('POST', '/api/v1/messages/$id/edit', body: {'text': text});
+  }
+
+  /// 删消息，对方那边也会消失
+  Future<void> deleteMessage(int id) async {
+    await _request('POST', '/api/v1/messages/$id/delete');
+  }
+
   Future<void> ackMedia(int mediaId) async {
     await _request('POST', '/api/v1/media/$mediaId/ack', body: const {});
   }

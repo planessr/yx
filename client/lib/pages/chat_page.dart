@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/services.dart';
+
 import 'package:flutter/material.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:gal/gal.dart';
@@ -34,11 +36,33 @@ class _ChatPageState extends State<ChatPage> {
   bool _typingSent = false;
   int _lastCount = 0;
 
+  /// 是否贴着底部。用户往上翻就先别拽他
+  bool _pinned = true;
+
   @override
   void initState() {
     super.initState();
+    _lastCount = (widget.app.messages[widget.chat.id] ?? []).length;
     widget.app.openChat(widget.chat.id);
     widget.app.addListener(_onApp);
+    _scroll.addListener(() {
+      if (!_scroll.hasClients) return;
+      final gap = _scroll.position.maxScrollExtent - _scroll.offset;
+      _pinned = gap < 80;
+    });
+    // 图片、视频慢慢把高度撑开，前几秒反复贴一次底
+    for (final ms in [0, 40, 120, 260, 520, 900, 1500, 2300]) {
+      Future.delayed(Duration(milliseconds: ms), () {
+        if (mounted && _pinned) _jumpBottom();
+      });
+    }
+  }
+
+  void _jumpBottom() {
+    if (!_scroll.hasClients) return;
+    final max = _scroll.position.maxScrollExtent;
+    if ((max - _scroll.offset).abs() < 2) return;
+    _scroll.jumpTo(max);
   }
 
   // 语音消息
@@ -68,19 +92,26 @@ class _ChatPageState extends State<ChatPage> {
     if (list.length != _lastCount) {
       final grew = list.length > _lastCount;
       _lastCount = list.length;
-      if (grew) {
-        WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToBottom());
+      if (grew && _pinned) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          _jumpBottom();
+          // 图还没解码完，晚一点再贴一次
+          Future.delayed(const Duration(milliseconds: 240), () {
+            if (mounted && _pinned) _jumpBottom();
+          });
+        });
       }
     }
   }
 
   void _scrollToBottom() {
     if (!_scroll.hasClients) return;
-    _scroll.animateTo(
-      _scroll.position.maxScrollExtent,
-      duration: const Duration(milliseconds: 220),
-      curve: Curves.easeOut,
-    );
+    _pinned = true;
+    final max = _scroll.position.maxScrollExtent;
+    _scroll.animateTo(max, duration: const Duration(milliseconds: 200), curve: Curves.easeOut);
+    Future.delayed(const Duration(milliseconds: 240), () {
+      if (mounted && _pinned) _jumpBottom();
+    });
   }
 
   void _onInputChanged(String v) {
@@ -269,7 +300,9 @@ class _ChatPageState extends State<ChatPage> {
         constraints: BoxConstraints(
           maxWidth: MediaQuery.of(context).size.width * 0.78,
         ),
-        child: Container(
+        child: GestureDetector(
+          onLongPress: () => _showMessageMenu(m),
+          child: Container(
           margin: EdgeInsets.only(
             left: mine ? 24 : 0,
             right: mine ? 0 : 24,
@@ -281,7 +314,7 @@ class _ChatPageState extends State<ChatPage> {
                   ? const EdgeInsets.fromLTRB(10, 8, 10, 6)
                   : const EdgeInsets.fromLTRB(12, 8, 10, 6),
           decoration: BoxDecoration(
-            color: mine ? kBrand : Colors.white,
+            color: mine ? kBrand : Yx.bubbleIn(context),
             borderRadius: BorderRadius.only(
               topLeft: const Radius.circular(16),
               topRight: const Radius.circular(16),
@@ -310,7 +343,7 @@ class _ChatPageState extends State<ChatPage> {
                   style: TextStyle(
                     fontSize: 15.5,
                     height: 1.35,
-                    color: mine ? Colors.white : const Color(0xFF14181F),
+                    color: mine ? Colors.white : Yx.fg(context),
                   ),
                 ),
               Padding(
@@ -321,7 +354,7 @@ class _ChatPageState extends State<ChatPage> {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Text(
-                      bubbleTime(m.createdAt),
+                      m.editedAt > 0 ? '${bubbleTime(m.createdAt)} · 已编辑' : bubbleTime(m.createdAt),
                       style: TextStyle(
                         fontSize: 10.5,
                         color: mine
@@ -338,6 +371,7 @@ class _ChatPageState extends State<ChatPage> {
               ),
             ],
           ),
+          ),
         ),
       ),
     );
@@ -348,7 +382,7 @@ class _ChatPageState extends State<ChatPage> {
     final playing = _playingId == m.media?.id;
     final sending = m.status == MsgStatus.sending;
     final width = 70.0 + secs * 2.4;
-    final fg = mine ? Colors.white : const Color(0xFF14181F);
+    final fg = mine ? Colors.white : Yx.fg(context);
 
     return GestureDetector(
       onTap: sending ? null : () => _playAudio(m),
@@ -482,7 +516,9 @@ class _ChatPageState extends State<ChatPage> {
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
           decoration: BoxDecoration(
-            color: mine ? const Color(0xFFDCF3B0) : Colors.white,
+            color: mine
+                ? (Yx.dark(context) ? const Color(0xFF2B3A20) : const Color(0xFFDCF3B0))
+                : Yx.bubbleIn(context),
             borderRadius: BorderRadius.circular(12),
           ),
           child: Row(
@@ -686,9 +722,9 @@ class _ChatPageState extends State<ChatPage> {
 
   Widget _composer() {
     return Container(
-      decoration: const BoxDecoration(
-        color: Colors.white,
-        border: Border(top: BorderSide(color: Color(0xFFE8EBEF), width: 0.7)),
+      decoration: BoxDecoration(
+        color: Yx.card(context),
+        border: Border(top: BorderSide(color: Yx.line(context), width: 0.7)),
       ),
       padding: const EdgeInsets.fromLTRB(10, 8, 10, 10),
       child: SafeArea(
@@ -745,7 +781,7 @@ class _ChatPageState extends State<ChatPage> {
               child: Container(
                 constraints: const BoxConstraints(minHeight: 42),
                 decoration: BoxDecoration(
-                  color: const Color(0xFFF2F4F7),
+                  color: Yx.chip(context),
                   borderRadius: BorderRadius.circular(21),
                 ),
                 child: TextField(
@@ -916,6 +952,153 @@ class _ChatPageState extends State<ChatPage> {
     }
   }
 
+  // ---------------- 长按消息 ----------------
+
+  void _showMessageMenu(Message m) {
+    if (m.id == 0) {
+      _toast('还在发送中');
+      return;
+    }
+    final mine = m.senderId == widget.app.me?.id;
+    final canEdit = mine && m.type == 'text';
+    final isMedia = m.type == 'image' || m.type == 'video' || m.type == 'file';
+
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => Container(
+        decoration: BoxDecoration(
+          color: Theme.of(context).cardColor,
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(18)),
+        ),
+        padding: const EdgeInsets.fromLTRB(8, 10, 8, 20),
+        child: SafeArea(
+          top: false,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (m.type == 'text')
+                ListTile(
+                  leading: const Icon(Icons.copy_rounded, size: 21),
+                  title: const Text('复制', style: TextStyle(fontSize: 15)),
+                  onTap: () {
+                    Clipboard.setData(ClipboardData(text: m.text));
+                    Navigator.pop(ctx);
+                    _toast('已复制');
+                  },
+                ),
+              if (canEdit)
+                ListTile(
+                  leading: const Icon(Icons.edit_outlined, size: 21),
+                  title: const Text('编辑', style: TextStyle(fontSize: 15)),
+                  onTap: () {
+                    Navigator.pop(ctx);
+                    _editMessage(m);
+                  },
+                ),
+              if (isMedia)
+                ListTile(
+                  leading: const Icon(Icons.download_rounded, size: 21),
+                  title: Text(m.type == 'file' ? '保存到手机' : '保存到相册',
+                      style: const TextStyle(fontSize: 15)),
+                  onTap: () async {
+                    Navigator.pop(ctx);
+                    await _saveMedia(m);
+                  },
+                ),
+              if (mine)
+                ListTile(
+                  leading: const Icon(Icons.delete_outline_rounded, size: 21, color: Color(0xFFE53935)),
+                  title: const Text('删除', style: TextStyle(fontSize: 15, color: Color(0xFFE53935))),
+                  onTap: () {
+                    Navigator.pop(ctx);
+                    _deleteMessage(m);
+                  },
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _editMessage(Message m) async {
+    final c = TextEditingController(text: m.text);
+    c.selection = TextSelection.collapsed(offset: c.text.length);
+    final text = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('编辑消息', style: TextStyle(fontSize: 17)),
+        content: TextField(
+          controller: c,
+          autofocus: true,
+          maxLines: 5,
+          minLines: 1,
+          decoration: const InputDecoration(hintText: '改点什么'),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('取消')),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, c.text.trim()),
+            style: FilledButton.styleFrom(backgroundColor: kBrand, foregroundColor: const Color(0xFF0E1621)),
+            child: const Text('保存'),
+          ),
+        ],
+      ),
+    );
+    if (text == null || text.isEmpty || text == m.text) return;
+    try {
+      await widget.app.editMessage(widget.chat.id, m.id, text);
+    } catch (e) {
+      _toast('改不了，网络可能断了');
+    }
+  }
+
+  Future<void> _deleteMessage(Message m) async {
+    final sure = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('删除这条消息？', style: TextStyle(fontSize: 17)),
+        content: const Text('你和他那边都会消失，删了就找不回来了。',
+            style: TextStyle(fontSize: 14, height: 1.5)),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('取消')),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            style: FilledButton.styleFrom(backgroundColor: const Color(0xFFE53935)),
+            child: const Text('删除'),
+          ),
+        ],
+      ),
+    );
+    if (sure != true) return;
+    try {
+      await widget.app.deleteMessage(widget.chat.id, m.id);
+    } catch (e) {
+      _toast('删不掉，网络可能断了');
+    }
+  }
+
+  Future<void> _saveMedia(Message m) async {
+    var local = widget.app.mediaPathOf(m.media);
+    if (local == null) {
+      widget.app.ensureMedia(m);
+      _toast('正在下载，稍等一下再长按');
+      return;
+    }
+    if (m.type == 'image') {
+      final ok = await _saveImageToGallery(local);
+      _toast(ok ? '已保存到相册' : '保存失败，检查相册权限');
+    } else if (m.type == 'video') {
+      final ok = await _saveVideoToGallery(local);
+      _toast(ok ? '已保存到相册' : '保存失败，检查相册权限');
+    } else {
+      final name = (m.media?.name.isNotEmpty ?? false) ? m.media!.name : '文件';
+      final ok = await NativeBridge.saveToDownloads(local, name);
+      _toast(ok ? '已保存到下载目录' : '保存失败');
+    }
+  }
+
   void _toast(String msg) {
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
@@ -928,9 +1111,9 @@ class _ChatPageState extends State<ChatPage> {
       context: context,
       backgroundColor: Colors.transparent,
       builder: (ctx) => Container(
-        decoration: const BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.vertical(top: Radius.circular(18)),
+        decoration: BoxDecoration(
+          color: Yx.card(context),
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(18)),
         ),
         padding: const EdgeInsets.fromLTRB(20, 18, 20, 20),
         child: SafeArea(
@@ -1138,9 +1321,9 @@ class _ChatPageState extends State<ChatPage> {
       context: context,
       backgroundColor: Colors.transparent,
       builder: (ctx) => Container(
-        decoration: const BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.vertical(top: Radius.circular(18)),
+        decoration: BoxDecoration(
+          color: Yx.card(context),
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(18)),
         ),
         padding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
         child: SafeArea(
@@ -1218,9 +1401,9 @@ class _ChatPageState extends State<ChatPage> {
       context: context,
       backgroundColor: Colors.transparent,
       builder: (_) => Container(
-        decoration: const BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.vertical(top: Radius.circular(18)),
+        decoration: BoxDecoration(
+          color: Yx.card(context),
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(18)),
         ),
         padding: const EdgeInsets.all(20),
         child: Column(

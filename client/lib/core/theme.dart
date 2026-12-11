@@ -89,3 +89,26 @@ Color avatarColor(int id) {
   ];
   return palette[id.abs() % palette.length];
 }
+
+/// 深浅色切换用的取色器，页面里别再写死白底黑字
+class Yx {
+  static bool dark(BuildContext c) => Theme.of(c).brightness == Brightness.dark;
+
+  /// 卡片、气泡、输入栏这类面板底色
+  static Color card(BuildContext c) => dark(c) ? const Color(0xFF1E2126) : Colors.white;
+
+  /// 比卡片再深一层的槽位（搜索框、输入框）
+  static Color chip(BuildContext c) => dark(c) ? const Color(0xFF2A2F36) : const Color(0xFFF2F4F7);
+
+  /// 正文字色
+  static Color fg(BuildContext c) => dark(c) ? const Color(0xFFEDEFF2) : const Color(0xFF14181F);
+
+  /// 次要说明文字
+  static Color dim(BuildContext c) => dark(c) ? const Color(0xFF9AA3AF) : const Color(0xFF8A939F);
+
+  /// 别人发来的气泡
+  static Color bubbleIn(BuildContext c) => dark(c) ? const Color(0xFF23272D) : Colors.white;
+
+  /// 分割线
+  static Color line(BuildContext c) => dark(c) ? const Color(0xFF2C3138) : const Color(0xFFEDEFF2);
+}

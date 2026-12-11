@@ -148,10 +148,10 @@ class _ChatsTab extends StatelessWidget {
                   const SizedBox(height: 120),
                   Icon(Icons.forum_outlined, size: 64, color: Colors.black.withValues(alpha: 0.12)),
                   const SizedBox(height: 14),
-                  const Center(
+                  Center(
                     child: Text(
                       '还没有对话',
-                      style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: Color(0xFF6B7280)),
+                      style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: Yx.fg(context)),
                     ),
                   ),
                   const SizedBox(height: 6),
@@ -238,7 +238,7 @@ class _ChatTile extends StatelessWidget {
                           style: TextStyle(
                             fontSize: 16,
                             fontWeight: hasUnread ? FontWeight.w700 : FontWeight.w500,
-                            color: const Color(0xFF14181F),
+                            color: Yx.fg(context),
                           ),
                         ),
                       ),

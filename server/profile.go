@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"io"
 	"net/http"
 	"strconv"
 	"strings"
@@ -123,11 +124,25 @@ func (s *Server) handleAvatar(w http.ResponseWriter, r *http.Request) {
 		fail(w, 404, "没有")
 		return
 	}
+	w.Header().Set("Cache-Control", "no-cache")
 	if cosStore != nil && cosStore.Enabled {
-		http.Redirect(w, r, cosStore.DownloadURL(u.Avatar, 30*time.Minute), http.StatusFound)
-		return
+		// 服务端替客户端去对象存储取图再转发，客户端只管最简单的 GET
+		req, err := http.NewRequest("GET", cosStore.DownloadURL(u.Avatar, 10*time.Minute), nil)
+		if err == nil {
+			resp, e2 := (&http.Client{Timeout: 8 * time.Second}).Do(req)
+			if e2 == nil {
+				defer resp.Body.Close()
+				if resp.StatusCode == http.StatusOK {
+					if ct := resp.Header.Get("Content-Type"); ct != "" {
+						w.Header().Set("Content-Type", ct)
+					}
+					_, _ = io.Copy(w, resp.Body)
+					return
+				}
+			}
+		}
+		// 取不到就直接回源本地，至少别白屏
 	}
-	// 没有对象存储时头像存本地
 	http.ServeFile(w, r, s.uploadDir+"/"+u.Avatar)
 }
 
@@ -180,6 +195,41 @@ func (s *Server) handleAdminUpdateUser(w http.ResponseWriter, r *http.Request) {
 			fail(w, 500, "改密码失败")
 			return
 		}
+	}
+	ok(w, map[string]interface{}{"ok": true})
+}
+
+// 改自己的密码：要验旧密码
+func (s *Server) handleChangePassword(w http.ResponseWriter, r *http.Request, me int64) {
+	var req struct {
+		Old string `json:"old_password"`
+		New string `json:"new_password"`
+	}
+	if err := decode(r, &req); err != nil {
+		fail(w, 400, "参数不对")
+		return
+	}
+	if len([]rune(req.New)) < 6 {
+		fail(w, 400, "新密码至少 6 位")
+		return
+	}
+	var hash string
+	if err := s.store.db.QueryRow(`SELECT password_hash FROM users WHERE id=?`, me).Scan(&hash); err != nil {
+		fail(w, 500, "读取失败")
+		return
+	}
+	if !checkPassword(hash, req.Old) {
+		fail(w, 400, "旧密码不对")
+		return
+	}
+	nh, err := hashPassword(req.New)
+	if err != nil {
+		fail(w, 500, "密码处理失败")
+		return
+	}
+	if _, err := s.store.db.Exec(`UPDATE users SET password_hash=? WHERE id=?`, nh, me); err != nil {
+		fail(w, 500, "保存失败")
+		return
 	}
 	ok(w, map[string]interface{}{"ok": true})
 }

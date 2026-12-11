@@ -100,6 +100,8 @@ class Message {
   final String text;
   final int replyTo;
   final int createdAt;
+  /// 改过的时间，0 表示没改过
+  final int editedAt;
   final MsgStatus status;
   final Media? media;
   /// 本地文件路径，只在发送过程中用，用来显示缩略图
@@ -114,6 +116,7 @@ class Message {
     required this.text,
     required this.replyTo,
     required this.createdAt,
+    this.editedAt = 0,
     this.status = MsgStatus.sent,
     this.media,
     this.localPath,
@@ -128,18 +131,20 @@ class Message {
         text: j['text'] as String? ?? '',
         replyTo: (j['reply_to'] as num?)?.toInt() ?? 0,
         createdAt: (j['created_at'] as num).toInt(),
+        editedAt: (j['edited_at'] as num?)?.toInt() ?? 0,
         media: j['media'] == null ? null : Media.fromJson(j['media'] as Map<String, dynamic>),
       );
 
-  Message copyWith({int? id, MsgStatus? status, Media? media, String? localPath}) => Message(
+  Message copyWith({int? id, MsgStatus? status, Media? media, String? localPath, String? text, int? editedAt}) => Message(
         id: id ?? this.id,
         chatId: chatId,
         senderId: senderId,
         clientMsgId: clientMsgId,
         type: type,
-        text: text,
+        text: text ?? this.text,
         replyTo: replyTo,
         createdAt: createdAt,
+        editedAt: editedAt ?? this.editedAt,
         status: status ?? this.status,
         media: media ?? this.media,
         localPath: localPath ?? this.localPath,
@@ -149,6 +154,8 @@ class Message {
   String get preview {
     if (type == 'image') return '[图片]';
     if (type == 'video') return '[视频]';
+    if (type == 'audio') return '[语音]';
+    if (type == 'file') return '[文件] ${media?.name ?? ''}'.trim();
     return text;
   }
 }

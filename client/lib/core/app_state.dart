@@ -275,6 +275,29 @@ class AppState extends ChangeNotifier {
     await _afterAuth(data);
   }
 
+  /// 改自己的文字消息，对方那边同步更新
+  Future<void> editMessage(int chatId, int id, String text) async {
+    final list = messages[chatId];
+    if (list != null) {
+      final i = list.indexWhere((m) => m.id == id);
+      if (i >= 0) {
+        list[i] = list[i].copyWith(text: text, editedAt: DateTime.now().millisecondsSinceEpoch);
+        notifyListeners();
+      }
+    }
+    await api.editMessage(id, text);
+  }
+
+  /// 删消息，双方一起消失
+  Future<void> deleteMessage(int chatId, int id) async {
+    final list = messages[chatId];
+    if (list != null) {
+      list.removeWhere((m) => m.id == id);
+      notifyListeners();
+    }
+    await api.deleteMessage(id);
+  }
+
   // ---------------- 好友 ----------------
 
   List<User> friends = [];
@@ -410,6 +433,33 @@ class AppState extends ChangeNotifier {
         final reader = (d['user_id'] as num).toInt();
         if (reader != me?.id) {
           peerLastRead[chatId] = (d['last_read_message_id'] as num).toInt();
+          notifyListeners();
+        }
+        break;
+      case 'message.edit':
+        final d = ev['data'] as Map<String, dynamic>;
+        final cid = (d['chat_id'] as num).toInt();
+        final mid = (d['id'] as num).toInt();
+        final list = messages[cid];
+        if (list != null) {
+          final i = list.indexWhere((m) => m.id == mid);
+          if (i >= 0) {
+            list[i] = list[i].copyWith(
+              text: d['text'] as String? ?? list[i].text,
+              editedAt: (d['edited_at'] as num?)?.toInt() ??
+                  DateTime.now().millisecondsSinceEpoch,
+            );
+            notifyListeners();
+          }
+        }
+        break;
+      case 'message.delete':
+        final d = ev['data'] as Map<String, dynamic>;
+        final cid = (d['chat_id'] as num).toInt();
+        final mid = (d['id'] as num).toInt();
+        final list = messages[cid];
+        if (list != null) {
+          list.removeWhere((m) => m.id == mid);
           notifyListeners();
         }
         break;
