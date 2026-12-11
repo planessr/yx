@@ -54,6 +54,111 @@ class DartTransport implements RealtimeTransport {
   void sendEvent(Map<String, dynamic> event) => _client.send(event);
 }
 
+/// Android 用：原生服务优先（能后台常驻），8 秒还没连上就让 Dart 自己连一条，
+/// 保证 App 在前台时一定能收发，不至于卡在"连接中"。
+class HybridTransport implements RealtimeTransport {
+  final NativeTransport _native;
+  final DartTransport _dart;
+
+  HybridTransport({required this._native, required this._dart});
+
+  Timer? _fallback;
+  bool _usingDart = false;
+  bool _connected = false;
+
+  @override
+  void Function(Map<String, dynamic> event)? onEvent;
+
+  @override
+  void Function(bool connected)? onConnectionChange;
+
+  void _mark(bool v) {
+    if (_connected == v) return;
+    _connected = v;
+    onConnectionChange?.call(v);
+  }
+
+  @override
+  bool get connected => _connected;
+
+  @override
+  void connect() {
+    _native.onEvent = (e) {
+      if (!_usingDart) onEvent?.call(e);
+    };
+    _native.onConnectionChange = (ok) {
+      if (ok) {
+        _fallback?.cancel();
+        if (_usingDart) {
+          _dart.close();
+          _usingDart = false;
+        }
+      } else {
+        // 原生又断了：给它 8 秒，不行就换 Dart 顶上
+        _armFallback();
+      }
+      _mark(ok);
+    };
+
+    _dart.onEvent = (e) {
+      if (_usingDart) onEvent?.call(e);
+    };
+    _dart.onConnectionChange = (ok) {
+      if (_usingDart) _mark(ok);
+    };
+
+    _native.connect();
+
+    _armFallback();
+  }
+
+  /// 原生迟迟连不上就换 Dart 直连，前台先能用
+  void _armFallback() {
+    _fallback?.cancel();
+    _fallback = Timer(const Duration(seconds: 8), () {
+      if (_native.connected || _usingDart) return;
+      _usingDart = true;
+      _dart.connect();
+    });
+  }
+
+  @override
+  void close() {
+    _fallback?.cancel();
+    _usingDart = false;
+    _dart.close();
+    _native.close();
+    _mark(false);
+  }
+
+  @override
+  void sendEvent(Map<String, dynamic> event) {
+    if (_usingDart) {
+      _dart.sendEvent(event);
+    } else {
+      _native.sendEvent(event);
+    }
+  }
+
+  @override
+  void sendRead(int chatId, int messageId) {
+    if (_usingDart) {
+      _dart.sendRead(chatId, messageId);
+    } else {
+      _native.sendRead(chatId, messageId);
+    }
+  }
+
+  @override
+  void sendTyping(int chatId) {
+    if (_usingDart) {
+      _dart.sendTyping(chatId);
+    } else {
+      _native.sendTyping(chatId);
+    }
+  }
+}
+
 /// Android：连接由原生前台服务持有，这里只负责转发。
 /// 好处是整个进程只有一条连接，不会出现重复推送。
 class NativeTransport implements RealtimeTransport {
@@ -183,7 +288,10 @@ RealtimeTransport createTransport({
   required int? Function() userId,
 }) {
   if (NativeBridge.supported) {
-    return NativeTransport(baseUrl: baseUrl, token: token, userId: userId);
+    return HybridTransport(
+      native: NativeTransport(baseUrl: baseUrl, token: token, userId: userId),
+      dart: DartTransport(RealtimeClient(wsUrl)),
+    );
   }
   return DartTransport(RealtimeClient(wsUrl));
 }

@@ -2,6 +2,8 @@ package com.yingxun.app
 
 import android.app.NotificationManager
 import android.app.Service
+import android.app.AlarmManager
+import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
@@ -94,6 +96,15 @@ class ImForegroundService : Service() {
             .build()
     }
 
+    /** 长连接断着的时候用它拉消息：WebSocket 走不通也能收到通知 */
+    private val pollClient: OkHttpClient by lazy {
+        OkHttpClient.Builder()
+            .connectTimeout(10, TimeUnit.SECONDS)
+            .readTimeout(15, TimeUnit.SECONDS)
+            .build()
+    }
+    private var pollRunnable: Runnable? = null
+
     private val handler = Handler(Looper.getMainLooper())
     private var socket: WebSocket? = null
     private var reconnectTask: Runnable? = null
@@ -146,10 +157,26 @@ class ImForegroundService : Service() {
         socket?.close(1000, "restart")
         socket = null
         connect()
+        startPolling()
         return START_STICKY
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        // 用户把 App 从最近任务里划掉：服务已经被系统停掉的话，用闹钟拉一次
+        try {
+            val restart = Intent(applicationContext, ImForegroundService::class.java)
+            val pi = PendingIntent.getService(
+                this, 1001, restart,
+                PendingIntent.FLAG_ONE_SHOT or PendingIntent.FLAG_IMMUTABLE
+            )
+            val am = getSystemService(Context.ALARM_SERVICE) as AlarmManager
+            am.set(AlarmManager.RTC, System.currentTimeMillis() + 1500, pi)
+        } catch (_: Exception) {
+        }
+        super.onTaskRemoved(rootIntent)
+    }
 
     override fun onDestroy() {
         destroyed = true
@@ -157,6 +184,8 @@ class ImForegroundService : Service() {
         connected = null
         if (instance === this) instance = null
         reconnectTask?.let { handler.removeCallbacks(it) }
+        pollRunnable?.let { handler.removeCallbacks(it) }
+        pollRunnable = null
         handler.removeCallbacksAndMessages(null)
         socket?.close(1000, "service destroyed")
         socket = null
@@ -189,7 +218,7 @@ class ImForegroundService : Service() {
     private fun connect() {
         if (destroyed) return
         val url = wsUrl ?: return
-        updateServiceNotification("正在连接…")
+        updateServiceNotification("消息接收中")
 
         val request = Request.Builder().url(url).build()
         socket = httpClient.newWebSocket(request, object : WebSocketListener() {
@@ -232,7 +261,7 @@ class ImForegroundService : Service() {
         Log.w(TAG, reason)
         connected = false
         ImBus.emit(mapOf("type" to "_disconnected"))
-        updateServiceNotification("连接已断开，正在重连…")
+        updateServiceNotification("连接中断，正在用轮询收消息")
         scheduleReconnect()
     }
 
@@ -245,6 +274,100 @@ class ImForegroundService : Service() {
         val task = Runnable { connect() }
         reconnectTask = task
         handler.postDelayed(task, delay)
+    }
+
+    // ---------------- 兜底轮询 ----------------
+
+    /** 长连接正常时不轮询，断开了才每 20 秒拉一次，尽量少走流量 */
+    private fun startPolling() {
+        if (pollRunnable != null) return
+        val r = object : Runnable {
+            override fun run() {
+                try {
+                    pollOnce()
+                } catch (_: Exception) {
+                }
+                handler.postDelayed(this, 20000)
+            }
+        }
+        pollRunnable = r
+        handler.postDelayed(r, 12000)
+    }
+
+    private fun pollOnce() {
+        if (connected == true) return
+        val p = getSharedPreferences(PREFS, MODE_PRIVATE)
+        val base = p.getString(K_BASE_URL, null) ?: return
+        val token = p.getString(K_TOKEN, null) ?: return
+        if (base.isBlank() || token.isBlank()) return
+
+        val req = Request.Builder()
+            .url(base.trimEnd('/') + "/api/v1/chats")
+            .header("Authorization", "Bearer $token")
+            .build()
+
+        pollClient.newCall(req).enqueue(object : okhttp3.Callback {
+            override fun onFailure(call: okhttp3.Call, e: java.io.IOException) {}
+
+            override fun onResponse(call: okhttp3.Call, response: Response) {
+                response.use { r ->
+                    if (!r.isSuccessful) return
+                    val body = r.body?.string() ?: return
+                    handlePolledChats(body)
+                }
+            }
+        })
+    }
+
+    private fun handlePolledChats(body: String) {
+        val root = try {
+            JSONObject(body)
+        } catch (_: Exception) {
+            return
+        }
+        val arr = root.optJSONArray("data") ?: return
+        val prefs = getSharedPreferences(PREFS, MODE_PRIVATE)
+        val first = !prefs.getBoolean("poll_inited", false)
+        val editor = prefs.edit()
+
+        for (i in 0 until arr.length()) {
+            val chat = arr.optJSONObject(i) ?: continue
+            val chatId = chat.optLong("id")
+            val lastObj = chat.optJSONObject("last_message") ?: continue
+            val msgId = lastObj.optLong("id")
+            val sender = lastObj.optLong("sender_id")
+            val key = "seen_$chatId"
+            val seen = prefs.getLong(key, 0)
+
+            if (first) {
+                editor.putLong(key, msgId)
+                continue
+            }
+            if (msgId <= seen) continue
+            editor.putLong(key, msgId)
+
+            if (sender == myUserId) continue
+            if (ImBus.appInForeground) continue
+
+            val nick = chat.optJSONObject("peer")?.optString("nickname").orEmpty()
+                .ifBlank { chat.optString("title").ifBlank { "新消息" } }
+            val type = lastObj.optString("type")
+            val text = when (type) {
+                "image" -> "[图片]"
+                "video" -> "[视频]"
+                "audio" -> "[语音]"
+                "file" -> "[文件]"
+                else -> lastObj.optString("text")
+            }.ifBlank { "发来一条消息" }
+
+            try {
+                ImNotifications.showMessage(this, chatId, nick, text)
+            } catch (_: Exception) {
+            }
+        }
+
+        editor.putBoolean("poll_inited", true)
+        editor.apply()
     }
 
     // ---------------- 消息处理 ----------------
