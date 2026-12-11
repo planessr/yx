@@ -141,7 +141,7 @@ class _ChatsTab extends StatelessWidget {
               ),
             ),
             const SizedBox(width: 12),
-            LinkStatus.badge(context, app.linkState, fontSize: 13),
+            LinkStatus.dotOnly(context, app.linkState, size: 10),
           ],
         ),
         actions: [

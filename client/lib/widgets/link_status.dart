@@ -3,11 +3,12 @@ import 'package:flutter/material.dart';
 import '../core/app_state.dart';
 import '../core/theme.dart';
 
-/// 会呼吸的状态点：连上呼吸绿、连接中呼吸黄、失败呼吸红
+/// 会呼吸的状态灯：像萤火虫一样由暗慢慢亮起来，再暗下去
+/// 占位尺寸固定，只有颜色和光晕在变，不会带动页面其它元素跳动
 class PulseDot extends StatefulWidget {
   final Color color;
   final double size;
-  const PulseDot({super.key, required this.color, this.size = 8});
+  const PulseDot({super.key, required this.color, this.size = 9});
 
   @override
   State<PulseDot> createState() => _PulseDotState();
@@ -16,8 +17,11 @@ class PulseDot extends StatefulWidget {
 class _PulseDotState extends State<PulseDot> with SingleTickerProviderStateMixin {
   late final AnimationController _c = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: 1100),
+    duration: const Duration(milliseconds: 1500),
   )..repeat(reverse: true);
+
+  late final Animation<double> _breathe =
+      CurvedAnimation(parent: _c, curve: Curves.easeInOut);
 
   @override
   void dispose() {
@@ -27,40 +31,35 @@ class _PulseDotState extends State<PulseDot> with SingleTickerProviderStateMixin
 
   @override
   Widget build(BuildContext context) {
-    return AnimatedBuilder(
-      animation: _c,
-      builder: (context, _) {
-        final t = _c.value;
-        final glow = widget.size * (1.9 + t * 0.6);
-        return SizedBox(
-          width: glow,
-          height: glow,
-          child: Center(
-            child: Stack(
-              alignment: Alignment.center,
-              children: [
-                // 外圈光晕，跟着呼吸放大缩小
-                Container(
-                  width: glow,
-                  height: glow,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: widget.color.withValues(alpha: 0.10 + 0.16 * (1 - t)),
-                  ),
+    final span = widget.size * 2.6;
+    return SizedBox(
+      width: span,
+      height: span,
+      child: Center(
+        child: RepaintBoundary(
+          child: AnimatedBuilder(
+            animation: _breathe,
+            builder: (context, _) {
+              final t = _breathe.value; // 0=最暗, 1=最亮
+              return Container(
+                width: widget.size,
+                height: widget.size,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: widget.color.withValues(alpha: 0.18 + 0.82 * t),
+                  boxShadow: [
+                    BoxShadow(
+                      color: widget.color.withValues(alpha: 0.10 + 0.40 * t),
+                      blurRadius: 2 + 6 * t,
+                      spreadRadius: 0.5 + 1.2 * t,
+                    ),
+                  ],
                 ),
-                Container(
-                  width: widget.size,
-                  height: widget.size,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: widget.color.withValues(alpha: 0.65 + 0.35 * t),
-                  ),
-                ),
-              ],
-            ),
+              );
+            },
           ),
-        );
-      },
+        ),
+      ),
     );
   }
 }
@@ -109,7 +108,7 @@ class LinkStatus {
     );
   }
 
-  /// 只有点，不带文字（空间紧张时用）
-  static Widget dotOnly(BuildContext c, LinkState s) =>
-      PulseDot(color: colorOf(c, s), size: 8);
+  /// 只有灯，不带文字
+  static Widget dotOnly(BuildContext c, LinkState s, {double size = 9}) =>
+      PulseDot(color: colorOf(c, s), size: size);
 }

@@ -261,7 +261,7 @@ class _SettingsPageState extends State<SettingsPage> {
             ),
           ),
           const SizedBox(height: 10),
-          Center(child: LinkStatus.badge(context, app.linkState, fontSize: 12.5)),
+          Center(child: LinkStatus.dotOnly(context, app.linkState, size: 10)),
           const SizedBox(height: 22),
           _group(context, [
             _tile(context,
@@ -319,7 +319,7 @@ class _SettingsPageState extends State<SettingsPage> {
             onTap: _tapVersion,
             child: Center(
               child: Text(
-                '萤讯 $buildVersionText · 自托管版',
+                '萤讯 $buildVersionText',
                 style: TextStyle(fontSize: 11.5, color: Yx.dim(context).withValues(alpha: 0.8)),
               ),
             ),
