@@ -4,6 +4,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -125,6 +126,11 @@ func (s *Server) handleAvatar(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Cache-Control", "no-cache")
+	// 头像存在本机就直接给，不走对象存储
+	if strings.HasPrefix(u.Avatar, "avatars/") {
+		http.ServeFile(w, r, filepath.Join(s.uploadDir, filepath.FromSlash(u.Avatar)))
+		return
+	}
 	if cosStore != nil && cosStore.Enabled {
 		// 服务端替客户端去对象存储取图再转发，客户端只管最简单的 GET
 		req, err := http.NewRequest("GET", cosStore.DownloadURL(u.Avatar, 10*time.Minute), nil)

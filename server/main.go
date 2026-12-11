@@ -122,6 +122,9 @@ func main() {
 	mux.HandleFunc("POST /api/v1/me/profile", srv.authMiddleware(func(w http.ResponseWriter, r *http.Request) {
 		srv.handleUpdateProfile(w, r, uid(r))
 	}))
+	mux.HandleFunc("POST /api/v1/me/avatar", srv.authMiddleware(func(w http.ResponseWriter, r *http.Request) {
+		srv.handleUploadAvatar(w, r, uid(r))
+	}))
 	mux.HandleFunc("POST /api/v1/me/password", srv.authMiddleware(func(w http.ResponseWriter, r *http.Request) {
 		srv.handleChangePassword(w, r, uid(r))
 	}))

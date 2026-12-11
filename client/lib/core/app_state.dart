@@ -342,6 +342,18 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// 换头像：直接传到服务器，返回后立刻刷新当前用户
+  Future<void> uploadAvatar(File f) async {
+    me = await api.uploadAvatar(f);
+    notifyListeners();
+  }
+
+  /// 服务端已经存好了资料，直接替换本地这份并刷界面
+  void applyMe(User u) {
+    me = u;
+    notifyListeners();
+  }
+
   Future<void> updateUsername(String name) async {
     me = await api.updateUsername(name);
     notifyListeners();

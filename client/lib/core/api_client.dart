@@ -161,6 +161,25 @@ class ApiClient {
     return User.fromJson(d['user'] as Map<String, dynamic>);
   }
 
+  /// 头像直传服务器本地，不经过对象存储
+  Future<User> uploadAvatar(File file) async {
+    final req = http.MultipartRequest('POST', _uri('/api/v1/me/avatar'));
+    if (token != null) req.headers['Authorization'] = 'Bearer $token';
+    req.files.add(await http.MultipartFile.fromPath('file', file.path));
+    http.StreamedResponse res;
+    try {
+      res = await req.send().timeout(const Duration(minutes: 2));
+    } catch (e) {
+      throw ApiException('上传失败，请检查网络后重试');
+    }
+    final body = await res.stream.bytesToString();
+    final json = jsonDecode(body) as Map<String, dynamic>;
+    if (json['ok'] != true) {
+      throw ApiException(json['error']?.toString() ?? '上传失败');
+    }
+    return User.fromJson((json['data'] as Map<String, dynamic>)['user'] as Map<String, dynamic>);
+  }
+
   Future<void> changePassword(String oldPwd, String newPwd) async {
     await _request('POST', '/api/v1/me/password',
         body: {'old_password': oldPwd, 'new_password': newPwd});

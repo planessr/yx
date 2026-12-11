@@ -62,8 +62,7 @@ class _ProfileEditPageState extends State<ProfileEditPage> {
       File f = File(x.path);
       final small = await widget.app.prepareImage(f);
       if (small != null) f = small;
-      final id = await widget.app.api.uploadFile(f);
-      await widget.app.updateProfile(avatarMediaId: id);
+      await widget.app.uploadAvatar(f);
       if (!mounted) return;
       setState(() => _avatarLocal = null);
       _toast('头像已更新');
