@@ -9,6 +9,11 @@ on:
       - '.github/workflows/server.yml'
   workflow_dispatch:
 
+# 所有发版动作排进同一个队列：两个工作流同时往 latest 这个 Release 传文件会撞出 404
+concurrency:
+  group: release-latest
+  cancel-in-progress: false
+
 permissions:
   contents: write
 
@@ -52,6 +57,14 @@ jobs:
             gh release create "$TAG" --repo "$GITHUB_REPOSITORY" \
               --title "萤讯 最新版" --notes "客户端与服务端安装包，每次构建自动更新" --latest || true
           fi
-          gh release upload "$TAG" "out/yingxun-server-${{ matrix.suffix }}" \
-            --repo "$GITHUB_REPOSITORY" --clobber
-          echo "已发布 yingxun-server-${{ matrix.suffix }}"
+          for i in 1 2 3; do
+            if gh release upload "$TAG" "out/yingxun-server-${{ matrix.suffix }}" \
+                 --repo "$GITHUB_REPOSITORY" --clobber; then
+              echo "已发布 yingxun-server-${{ matrix.suffix }}"
+              exit 0
+            fi
+            echo "第 $i 次上传失败，等 5 秒重试"
+            sleep 5
+          done
+          echo "上传三次都失败" >&2
+          exit 1

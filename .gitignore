@@ -22,3 +22,6 @@ client/android/key.properties
 
 # 本地 SDK 路径
 client/android/local.properties
+
+# 构建时自动生成，存的是本次提交短哈希
+client/lib/core/build_info.dart

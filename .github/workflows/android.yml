@@ -12,6 +12,11 @@ on:
   workflow_dispatch:
 
 # 只需要写仓库内容（创建 Release、上传资产），其余权限一律不给
+# 所有发版动作排进同一个队列：两个工作流同时往 latest 这个 Release 传文件会撞出 404
+concurrency:
+  group: release-latest
+  cancel-in-progress: false
+
 permissions:
   contents: write
 
