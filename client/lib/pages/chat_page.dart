@@ -1097,6 +1097,7 @@ class _ChatPageState extends State<ChatPage> {
       _input.text = old.isEmpty ? text.trim() : '$old${text.trim()}';
       _input.selection = TextSelection.collapsed(offset: _input.text.length);
       setState(() {});
+      _send();
       return;
     }
 
