@@ -16,9 +16,9 @@ import (
 // 中转文件的存活参数。
 // 接收方下载完成后，再等一会儿才真删——留出断线重试的余地。
 var (
-	mediaGrace = 7 * 24 * time.Hour   // 投递完成后多久删
-	mediaTTL   = 30 * 24 * time.Hour  // 一直没人领就多久删
-	cleanTicks = 30 * time.Second     // 清理扫描间隔
+	mediaGrace = 7 * 24 * time.Hour  // 投递完成后多久删
+	mediaTTL   = 30 * 24 * time.Hour // 一直没人领就多久删
+	cleanTicks = 30 * time.Second    // 清理扫描间隔
 )
 
 // 一条待中转的文件记录
@@ -139,7 +139,7 @@ func (s *Store) MarkMediaDeleted(id int64) {
 
 // 删掉磁盘上的文件，同时记一笔
 func (s *Server) removeMediaFile(m *MediaFile) {
-	if m.Storage == "cos" {
+	if m.Storage == "cos" || m.Storage == "s3" {
 		s.removeCosObject(m)
 		return
 	}
@@ -153,10 +153,10 @@ func (s *Server) removeMediaFile(m *MediaFile) {
 
 // 删掉对象存储里的对象
 func (s *Server) removeCosObject(m *MediaFile) {
-	if cosStore == nil || !cosStore.Enabled {
+	if obj == nil || !obj.IsOn() {
 		return
 	}
-	req, err := http.NewRequest("DELETE", cosStore.DeleteURL(m.Path), nil)
+	req, err := http.NewRequest("DELETE", obj.DeleteURL(m.Path), nil)
 	if err != nil {
 		log.Printf("[清理] 构造删除请求失败：%v", err)
 		return
@@ -225,8 +225,8 @@ func (s *Server) handleGetMedia(w http.ResponseWriter, r *http.Request, me int64
 	}
 
 	// 放在对象存储上的，给个带签名的临时地址让他自己去拿，本机不落任何流量
-	if m.Storage == "cos" && cosStore != nil && cosStore.Enabled {
-		http.Redirect(w, r, cosStore.DownloadURL(m.Path, 30*time.Minute), http.StatusFound)
+	if (m.Storage == "cos" || m.Storage == "s3") && obj != nil && obj.IsOn() {
+		http.Redirect(w, r, obj.DownloadURL(m.Path, 30*time.Minute), http.StatusFound)
 		return
 	}
 

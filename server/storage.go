@@ -25,7 +25,25 @@ type CosStorage struct {
 	Enabled   bool
 }
 
+// 对象存储统一接口：腾讯 COS 和通用 S3 都实现它，业务代码只认这个
+type ObjectStore interface {
+	Kind() string
+	IsOn() bool
+	UploadURL(key string, expire time.Duration) string
+	DownloadURL(key string, expire time.Duration) string
+	HeadURL(key string, expire time.Duration) string
+	DeleteURL(key string) string
+}
+
 var cosStore *CosStorage
+var s3Store *S3Storage
+
+// 当前生效的那个存储，没配就是 nil
+var obj ObjectStore
+
+func (c *CosStorage) Kind() string { return "cos" }
+func (c *CosStorage) IsOn() bool   { return c != nil && c.Enabled }
+func (s *S3Storage) IsOn() bool    { return s != nil && s.Enabled }
 
 // 从环境变量读配置，没配就继续用本地磁盘
 func initCos() {
@@ -106,6 +124,25 @@ func (c *CosStorage) HeadURL(key string, expire time.Duration) string {
 func (c *CosStorage) DeleteURL(key string) string {
 	path := "/" + key
 	return fmt.Sprintf("https://%s%s?%s", c.host(), escapePath(path), c.sign("delete", path, 10*time.Minute))
+}
+
+// 当前存储类型标记，写进 media 表
+func storageKind() string {
+	if obj != nil && obj.IsOn() {
+		return obj.Kind()
+	}
+	return "local"
+}
+
+// 当前存储用的对象前缀
+func storagePrefix() string {
+	if s3Store != nil && s3Store.IsOn() {
+		return s3Store.Prefix
+	}
+	if cosStore != nil {
+		return cosStore.Prefix
+	}
+	return "media"
 }
 
 // 路径里的中文和空格要转义，斜杠保留

@@ -303,6 +303,60 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// 清掉本机缓存：聊天记录、附件（图片/视频/语音/文件）、头像、临时文件。
+  /// [includeLogin] 为 true 时连登录态一起清掉。返回释放的字节数。
+  Future<int> clearLocalCache({bool includeLogin = false}) async {
+    var freed = 0;
+
+    // 附件目录（图片、视频、语音、文件都在这里）
+    try {
+      final dir = await _mediaDir();
+      await for (final e in dir.list()) {
+        try {
+          if (e is File) {
+            freed += await e.length();
+            await e.delete();
+          }
+        } catch (_) {}
+      }
+    } catch (_) {}
+
+    // 缓存目录（聊天记录 json、已读位置、我的资料、头像缓存）
+    freed += await LocalCache.clearAll();
+
+    // 录音、压缩产生的临时文件
+    try {
+      final tmp = await getTemporaryDirectory();
+      await for (final e in tmp.list()) {
+        try {
+          if (e is File) {
+            final n = e.path.split(Platform.pathSeparator).last;
+            if (n.startsWith('yx_') || n.startsWith('yingxun-')) {
+              freed += await e.length();
+              await e.delete();
+            }
+          }
+        } catch (_) {}
+      }
+    } catch (_) {}
+
+    // 内存里的也一起清，界面立刻变空
+    _mediaPaths.clear();
+    _mediaGone.clear();
+    _mediaFetching.clear();
+    messages.clear();
+    chats = [];
+    peerLastRead.clear();
+    _readReported.clear();
+    lastError = null;
+
+    if (includeLogin) {
+      await logout();
+    }
+    notifyListeners();
+    return freed;
+  }
+
   /// 后台校验登录态：网络不好当没发生，只有 401 才退出登录
   Future<void> _refreshMe() async {
     try {

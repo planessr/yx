@@ -131,9 +131,9 @@ func (s *Server) handleAvatar(w http.ResponseWriter, r *http.Request) {
 		http.ServeFile(w, r, filepath.Join(s.uploadDir, filepath.FromSlash(u.Avatar)))
 		return
 	}
-	if cosStore != nil && cosStore.Enabled {
+	if obj != nil && obj.IsOn() {
 		// 服务端替客户端去对象存储取图再转发，客户端只管最简单的 GET
-		req, err := http.NewRequest("GET", cosStore.DownloadURL(u.Avatar, 10*time.Minute), nil)
+		req, err := http.NewRequest("GET", obj.DownloadURL(u.Avatar, 10*time.Minute), nil)
 		if err == nil {
 			resp, e2 := (&http.Client{Timeout: 8 * time.Second}).Do(req)
 			if e2 == nil {
@@ -153,6 +153,7 @@ func (s *Server) handleAvatar(w http.ResponseWriter, r *http.Request) {
 }
 
 var errNoUser = errors.New("用户不存在")
+
 // 管理员改任何人的资料，不受一年限制
 func (s *Server) handleAdminUpdateUser(w http.ResponseWriter, r *http.Request) {
 	var req struct {

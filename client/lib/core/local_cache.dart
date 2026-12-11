@@ -19,6 +19,23 @@ class LocalCache {
     return d;
   }
 
+  /// 把 cache 目录整个清空，返回释放的字节数
+  static Future<int> clearAll() async {
+    var freed = 0;
+    try {
+      final d = await _base();
+      await for (final e in d.list(recursive: true)) {
+        try {
+          if (e is File) {
+            freed += await e.length();
+            await e.delete();
+          }
+        } catch (_) {}
+      }
+    } catch (_) {}
+    return freed;
+  }
+
   // ---------------- 对方的已读位置 ----------------
 
   /// 存一份「对方读到哪条」，服务端某次没带回来时也不会把双勾冲掉

@@ -237,9 +237,9 @@ func (s *Server) handleListMessages(w http.ResponseWriter, r *http.Request) {
 		msgs = msgs[len(msgs)-limit:]
 	}
 	ok(w, map[string]interface{}{
-		"messages":      msgs,
-		"has_more":      hasMore,
-		"my_last_read":  s.store.LastReadOf(chatID, me),
+		"messages":       msgs,
+		"has_more":       hasMore,
+		"my_last_read":   s.store.LastReadOf(chatID, me),
 		"peer_last_read": s.store.PeerLastRead(chatID, me),
 	})
 }

@@ -555,6 +555,7 @@ func (s *Store) MessageExists(id int64) bool {
 	_ = s.db.QueryRow(`SELECT COUNT(1) FROM messages WHERE id=?`, id).Scan(&n)
 	return n > 0
 }
+
 // 跟这个用户有私聊关系的所有人，通知类事件用
 func (s *Store) ChatPeerIDs(userID int64) []int64 {
 	rows, err := s.db.Query(`SELECT DISTINCT b.user_id

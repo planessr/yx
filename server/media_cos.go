@@ -23,7 +23,7 @@ type presignReq struct {
 }
 
 func (s *Server) handleMediaPresign(w http.ResponseWriter, r *http.Request, me int64) {
-	if cosStore == nil || !cosStore.Enabled {
+	if obj == nil || !obj.IsOn() {
 		// 没配对象存储就告诉客户端走老路子
 		fail(w, 501, "未启用对象存储")
 		return
@@ -66,8 +66,8 @@ func (s *Server) handleMediaPresign(w http.ResponseWriter, r *http.Request, me i
 		return
 	}
 
-	key := cosKey(cosStore.Prefix, ext)
-	id, err := s.store.CreateMediaFile(key, "cos", kind, req.Size, me)
+	key := cosKey(storagePrefix(), ext)
+	id, err := s.store.CreateMediaFile(key, storageKind(), kind, req.Size, me)
 	if err != nil {
 		fail(w, 500, "创建失败")
 		return
@@ -75,7 +75,7 @@ func (s *Server) handleMediaPresign(w http.ResponseWriter, r *http.Request, me i
 
 	ok(w, map[string]interface{}{
 		"id":         id,
-		"upload_url": cosStore.UploadURL(key, 15*time.Minute),
+		"upload_url": obj.UploadURL(key, 15*time.Minute),
 		"expires_in": 900,
 	})
 }
@@ -96,7 +96,7 @@ func (s *Server) handleMediaCommit(w http.ResponseWriter, r *http.Request, me in
 		fail(w, 403, "不是你的文件")
 		return
 	}
-	if m.Storage != "cos" {
+	if m.Storage != "cos" && m.Storage != "s3" {
 		ok(w, map[string]interface{}{"size": m.Size})
 		return
 	}
@@ -112,7 +112,7 @@ func (s *Server) handleMediaCommit(w http.ResponseWriter, r *http.Request, me in
 
 // 问对象存储这个文件多大，顺便确认它真存在
 func cosHeadSize(key string) (int64, error) {
-	req, err := http.NewRequest("HEAD", cosStore.HeadURL(key, 10*time.Minute), nil)
+	req, err := http.NewRequest("HEAD", obj.HeadURL(key, 10*time.Minute), nil)
 	if err != nil {
 		return 0, err
 	}

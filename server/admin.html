@@ -264,28 +264,88 @@
     <!-- 对象存储 -->
     <div id="tab-storage" class="hidden">
       <div class="panel">
-        <h2>腾讯云对象存储</h2>
+        <h2>对象存储</h2>
         <div class="hint">
           填完保存即刻生效，不用重启服务。开启后手机发图片会直接传到对象存储，
           一个字节都不经过这台服务器，家里宽带的上行完全不占用。
         </div>
         <div class="row" style="margin-top:14px">
-          <div class="grow"><label>地域</label><input id="cosRegion" placeholder="如 ap-guangzhou"></div>
-          <div class="grow"><label>存储桶</label><input id="cosBucket" placeholder="如 yingxun-1300000000"></div>
+          <div class="grow">
+            <label>存储方式</label>
+            <select id="stProvider" onchange="switchProvider()"
+              style="width:100%;padding:11px 12px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--fg)">
+              <option value="local">本地磁盘（默认）</option>
+              <option value="cos">腾讯云 COS</option>
+              <option value="s3">S3 兼容（AWS / MinIO / R2 / 七牛 / OSS）</option>
+            </select>
+          </div>
+        </div>
+
+        <div id="cosFields">
+          <div class="row" style="margin-top:12px">
+            <div class="grow"><label>地域</label><input id="cosRegion" placeholder="如 ap-guangzhou"></div>
+            <div class="grow"><label>存储桶</label><input id="cosBucket" placeholder="如 yingxun-1300000000"></div>
+          </div>
+          <div class="row" style="margin-top:10px">
+            <div class="grow"><label>SecretId</label><input id="cosSecretID" placeholder="访问密钥 ID"></div>
+            <div class="grow"><label>SecretKey</label><input id="cosSecretKey" type="password" placeholder="留空表示不修改"></div>
+          </div>
+          <div class="row" style="margin-top:10px">
+            <div class="grow"><label>目录前缀</label><input id="cosPrefix" placeholder="media"></div>
+          </div>
+        </div>
+
+        <div id="s3Fields" class="hidden">
+          <div class="row" style="margin-top:12px">
+            <div class="grow"><label>接入地址 Endpoint</label><input id="s3Endpoint" placeholder="如 https://xxx.r2.cloudflarestorage.com"></div>
+            <div style="width:220px"><label>地域 Region</label><input id="s3Region" placeholder="如 auto / us-east-1"></div>
+          </div>
+          <div class="row" style="margin-top:10px">
+            <div class="grow"><label>存储桶</label><input id="s3Bucket" placeholder="桶名"></div>
+            <div style="width:220px"><label>目录前缀</label><input id="s3Prefix" placeholder="media"></div>
+          </div>
+          <div class="row" style="margin-top:10px">
+            <div class="grow"><label>AccessKey</label><input id="s3AccessKey" placeholder="访问密钥"></div>
+            <div class="grow"><label>SecretKey</label><input id="s3SecretKey" type="password" placeholder="留空表示不修改"></div>
+          </div>
+          <div class="row" style="margin-top:10px;align-items:center">
+            <label style="display:flex;align-items:center;gap:8px;font-size:13px;color:var(--dim)">
+              <input type="checkbox" id="s3PathStyle" style="width:16px;height:16px">
+              用 Path Style 访问（MinIO 一般要勾，云厂商不用）
+            </label>
+          </div>
+        </div>
+
+        <div class="row" style="margin-top:16px">
+          <button onclick="saveStorage()">保存</button>
+          <button class="ghost" onclick="testStorage()">测试连接</button>
+          <span id="cosState" style="font-size:13px;color:var(--dim)"></span>
+        </div>
+      </div>
+
+      <div class="panel">
+        <h2>删除数据</h2>
+        <div class="hint">
+          这里的操作是真删：数据库记录删掉，对象存储或磁盘里的文件也一起删掉，删了找不回来。
+        </div>
+        <div class="row" style="margin-top:14px">
+          <div class="grow"><label>会话 ID</label><input id="purgeChatID" placeholder="在下面用户列表里点会话可以看到 ID"></div>
+          <div style="width:220px;display:flex;align-items:flex-end">
+            <button class="ghost grow" onclick="purgeChat()">删掉这个会话</button>
+          </div>
         </div>
         <div class="row" style="margin-top:10px">
-          <div class="grow"><label>SecretId</label><input id="cosSecretID" placeholder="访问密钥 ID"></div>
-          <div class="grow"><label>SecretKey</label><input id="cosSecretKey" type="password" placeholder="留空表示不修改"></div>
-        </div>
-        <div class="row" style="margin-top:10px">
-          <div class="grow"><label>目录前缀</label><input id="cosPrefix" placeholder="media"></div>
-          <div style="width:200px;display:flex;align-items:flex-end">
-            <button class="ghost grow" onclick="testStorage()">测试连接</button>
+          <div class="grow"><label>消息 ID</label><input id="purgeMsgID" placeholder="填单条消息的 ID"></div>
+          <div style="width:220px;display:flex;align-items:flex-end">
+            <button class="ghost grow" onclick="purgeMessage()">删掉这条消息</button>
           </div>
         </div>
         <div class="row" style="margin-top:16px">
-          <button onclick="saveStorage()">保存</button>
-          <span id="cosState" style="font-size:13px;color:var(--dim)"></span>
+          <button class="ghost" onclick="purgeMedia('orphan')">清理无用附件</button>
+          <button class="ghost" onclick="purgeMedia('all')">清空全部附件文件</button>
+        </div>
+        <div class="hint" style="margin-top:12px">
+          「无用附件」指没挂到消息上的、或消息已经删掉的文件，安全；「全部附件」会把所有人还在用的图片视频都删掉，慎点。
         </div>
       </div>
       <div class="panel">
@@ -497,34 +557,93 @@ async function delInvite(id){
 }
 
 /* ---------- 对象存储 ---------- */
+function switchProvider(){
+  const p = document.getElementById('stProvider').value;
+  document.getElementById('cosFields').classList.toggle('hidden', p !== 'cos');
+  document.getElementById('s3Fields').classList.toggle('hidden', p !== 's3');
+}
+
 async function loadStorage(){
   try{
     const d = await api('/storage');
+    document.getElementById('stProvider').value = d.provider || 'local';
     document.getElementById('cosRegion').value = d.region || '';
     document.getElementById('cosBucket').value = d.bucket || '';
     document.getElementById('cosSecretID').value = d.secret_id || '';
     document.getElementById('cosSecretKey').value = '';
     document.getElementById('cosPrefix').value = d.prefix || 'media';
-    document.getElementById('cosState').textContent = d.enabled
-      ? '当前已启用'
-      : '当前未启用，图片仍存在本机';
-    document.getElementById('cosState').style.color = d.enabled ? 'var(--ok)' : 'var(--dim)';
+    document.getElementById('s3Endpoint').value = d.endpoint || '';
+    document.getElementById('s3Region').value = d.s3_region || '';
+    document.getElementById('s3Bucket').value = d.s3_bucket || '';
+    document.getElementById('s3Prefix').value = d.s3_prefix || 'media';
+    document.getElementById('s3AccessKey').value = d.access_key || '';
+    document.getElementById('s3SecretKey').value = '';
+    document.getElementById('s3PathStyle').checked = !!d.path_style;
+    switchProvider();
+    const st = document.getElementById('cosState');
+    if (d.enabled) {
+      st.textContent = '当前已启用：' + (d.kind === 's3' ? 'S3 兼容存储' : '腾讯 COS');
+      st.style.color = 'var(--ok)';
+    } else {
+      st.textContent = d.provider === 'local' ? '当前用本地磁盘存文件' : '配置还不完整，暂未启用';
+      st.style.color = 'var(--dim)';
+    }
   }catch(e){}
 }
 
 async function saveStorage(){
   const body = {
+    provider: document.getElementById('stProvider').value,
     region: document.getElementById('cosRegion').value.trim(),
     bucket: document.getElementById('cosBucket').value.trim(),
     secret_id: document.getElementById('cosSecretID').value.trim(),
     secret_key: document.getElementById('cosSecretKey').value,
-    prefix: document.getElementById('cosPrefix').value.trim()
+    prefix: document.getElementById('cosPrefix').value.trim(),
+    endpoint: document.getElementById('s3Endpoint').value.trim(),
+    s3_region: document.getElementById('s3Region').value.trim(),
+    s3_bucket: document.getElementById('s3Bucket').value.trim(),
+    s3_prefix: document.getElementById('s3Prefix').value.trim(),
+    access_key: document.getElementById('s3AccessKey').value.trim(),
+    access_secret: document.getElementById('s3SecretKey').value,
+    path_style: document.getElementById('s3PathStyle').checked
   };
   try{
     const d = await api('/storage', {method:'POST', body: JSON.stringify(body)});
     toast(d.enabled ? '已保存并启用' : '已保存，配置还不完整', d.enabled ? 'ok' : 'warn');
     loadStorage();
   }catch(e){ toast(e.message || '保存失败', 'err'); }
+}
+
+async function purgeChat(){
+  const id = parseInt(document.getElementById('purgeChatID').value, 10);
+  if (!id) { toast('先填会话 ID', 'warn'); return; }
+  if (!confirm('会把这个会话的所有消息和附件都删掉，确定？')) return;
+  try{
+    const d = await api('/chat/purge', {method:'POST', body: JSON.stringify({chat_id:id, vacuum:true})});
+    toast('已删除 ' + d.deleted_messages + ' 条消息、' + d.deleted_files + ' 个附件', 'ok');
+    loadStorage();
+  }catch(e){ toast(e.message || '删除失败', 'err'); }
+}
+
+async function purgeMessage(){
+  const id = parseInt(document.getElementById('purgeMsgID').value, 10);
+  if (!id) { toast('先填消息 ID', 'warn'); return; }
+  if (!confirm('删掉这条消息和它的附件？')) return;
+  try{
+    const d = await api('/message/delete', {method:'POST', body: JSON.stringify({message_id:id})});
+    toast('已删除 ' + d.deleted_messages + ' 条消息、' + d.deleted_files + ' 个附件', 'ok');
+  }catch(e){ toast(e.message || '删除失败', 'err'); }
+}
+
+async function purgeMedia(scope){
+  const tip = scope === 'all'
+    ? '会把所有图片视频文件都删掉，聊天里会全部显示附件已失效，确定？'
+    : '清理没用的附件文件，继续？';
+  if (!confirm(tip)) return;
+  try{
+    const d = await api('/media/purge', {method:'POST', body: JSON.stringify({scope:scope})});
+    toast('已清理 ' + d.deleted_files + ' 个文件，释放 ' + bytes(d.freed_bytes), 'ok');
+  }catch(e){ toast(e.message || '清理失败', 'err'); }
 }
 
 async function testStorage(){

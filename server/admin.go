@@ -20,8 +20,8 @@ var serverStart = time.Now()
 
 // 登录失败限速，防止被暴力猜密码
 var (
-	loginMu     sync.Mutex
-	loginFails  = map[string]*failRecord{}
+	loginMu    sync.Mutex
+	loginFails = map[string]*failRecord{}
 )
 
 type failRecord struct {
@@ -540,6 +540,7 @@ func min(a, b int) int {
 	}
 	return b
 }
+
 // ==================== 管理员身份管理 ====================
 
 // 公开状态：登录页用来判断到底有没有管理员

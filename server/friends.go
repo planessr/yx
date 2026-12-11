@@ -243,10 +243,10 @@ func (s *Server) handleFriendRequest(w http.ResponseWriter, r *http.Request, me 
 	// 推给对方，让他在前台看到红点
 	if u, err := s.store.GetUserByID(me); err == nil {
 		s.hub.SendTo(req.UserID, Event{Type: "friend_request", Data: map[string]interface{}{
-			"from_id":   me,
-			"nickname":  u.Nickname,
-			"username":  u.Username,
-			"message":   req.Message,
+			"from_id":    me,
+			"nickname":   u.Nickname,
+			"username":   u.Username,
+			"message":    req.Message,
 			"created_at": time.Now().UnixMilli(),
 		}})
 	}
@@ -317,6 +317,7 @@ func (s *Server) canMessage(me, peer int64) bool {
 var errNoFriend = errors.New("还不是好友，先加个好友")
 
 func isNoRows(err error) bool { return errors.Is(err, sql.ErrNoRows) }
+
 // 解析请求体
 func decodeJSON(r *http.Request, v interface{}) error {
 	return json.NewDecoder(r.Body).Decode(v)

@@ -10,6 +10,8 @@ import 'package:image_picker/image_picker.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:record/record.dart';
+import 'package:speech_to_text/speech_recognition_result.dart';
+import 'package:speech_to_text/speech_to_text.dart';
 
 import '../core/app_state.dart';
 import '../core/native_bridge.dart';
@@ -70,12 +72,30 @@ class _ChatPageState extends State<ChatPage> {
   AudioRecorder? _recorder;
   bool _recording = false;
   int _recSecs = 0;
+  /// 语音模式（键盘 ↔ 按住说话）
+  bool _voiceMode = false;
+  /// emoji 面板展开
+  bool _emojiOpen = false;
+  /// 按住说话的整个过程（含中途切成转文字）
+  bool _holding = false;
+  /// 上滑选中的动作：'' 发送 / 'cancel' 取消 / 'text' 转文字
+  String _recAction = '';
+  double _recStartY = 0;
+  bool _recognizing = false;
+  String _spokenText = '';
+  final SpeechToText _speech = SpeechToText();
+  final FocusNode _focusNode = FocusNode();
   Timer? _recTimer;
   int? _playingId;
   final Set<int> _downloadingAudio = {};
 
   @override
   void dispose() {
+    _focusNode.dispose();
+    try {
+      _speech.cancel();
+    } catch (_) {}
+
     widget.app.removeListener(_onApp);
     widget.app.closeChat();
     _typingTimer?.cancel();
@@ -219,7 +239,9 @@ class _ChatPageState extends State<ChatPage> {
               ),
             ],
           ),
-          body: Column(
+          body: Stack(
+            children: [
+              Column(
             children: [
               if (!app.realtimeConnected)
                 Container(
@@ -293,6 +315,9 @@ class _ChatPageState extends State<ChatPage> {
                       ),
               ),
               _composer(),
+            ],
+          ),
+              if (_holding) _recOverlay(),
             ],
           ),
         );
@@ -863,146 +888,443 @@ class _ChatPageState extends State<ChatPage> {
         color: Yx.card(context),
         border: Border(top: BorderSide(color: Yx.line(context), width: 0.7)),
       ),
-      padding: const EdgeInsets.fromLTRB(10, 8, 10, 10),
+      padding: const EdgeInsets.fromLTRB(8, 8, 8, 8),
       child: SafeArea(
         top: false,
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.end,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
           children: [
-            GestureDetector(
-              onTap: _showAttachSheet,
-              child: Container(
-                width: 42,
-                height: 42,
-                margin: const EdgeInsets.only(right: 6),
-                decoration: BoxDecoration(
-                  color: Yx.chip(context),
-                  shape: BoxShape.circle,
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                // 左边：键盘 / 语音 切换
+                _roundIcon(
+                  icon: _voiceMode
+                      ? Icons.keyboard_alt_outlined
+                      : Icons.graphic_eq_rounded,
+                  onTap: () {
+                    FocusScope.of(context).unfocus();
+                    setState(() {
+                      _voiceMode = !_voiceMode;
+                      _emojiOpen = false;
+                    });
+                  },
                 ),
-                child: Icon(
-                  Icons.add_rounded,
-                  color: Yx.dim(context),
-                  size: 24,
+                const SizedBox(width: 8),
+                Expanded(child: _voiceMode ? _holdToTalk() : _inputBox()),
+                const SizedBox(width: 8),
+                _roundIcon(
+                  icon: _emojiOpen
+                      ? Icons.keyboard_alt_outlined
+                      : Icons.emoji_emotions_outlined,
+                  active: _emojiOpen,
+                  onTap: () {
+                    if (_voiceMode) return;
+                    setState(() {
+                      _emojiOpen = !_emojiOpen;
+                      if (_emojiOpen) {
+                        FocusScope.of(context).unfocus();
+                      } else {
+                        FocusScope.of(context).requestFocus(_focusNode);
+                      }
+                    });
+                  },
                 ),
-              ),
+                const SizedBox(width: 8),
+                _sendOrPlus(),
+              ],
             ),
-            if (_recording)
-              Expanded(
-                child: Container(
-                  height: 42,
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFFFEFEF),
-                    borderRadius: BorderRadius.circular(22),
-                  ),
-                  padding: const EdgeInsets.symmetric(horizontal: 14),
-                  child: Row(
-                    children: [
-                      Container(
-                        width: 9,
-                        height: 9,
-                        decoration: const BoxDecoration(
-                          color: Color(0xFFF04438),
-                          shape: BoxShape.circle,
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          '录音中 ${_recSecs}s / 60s',
-                          style: const TextStyle(
-                            fontSize: 14,
-                            color: Color(0xFFB42318),
-                          ),
-                        ),
-                      ),
-                      TextButton(
-                        onPressed: () => _stopRecord(send: false),
-                        child: const Text(
-                          '取消',
-                          style: TextStyle(color: Color(0xFF8A939F)),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              )
-            else
-              Expanded(
-                child: Container(
-                  constraints: const BoxConstraints(minHeight: 42),
-                  decoration: BoxDecoration(
-                    color: Yx.chip(context),
-                    borderRadius: BorderRadius.circular(22),
-                  ),
-                  child: TextField(
-                    controller: _input,
-                    minLines: 1,
-                    maxLines: 5,
-                    textAlignVertical: TextAlignVertical.center,
-                    textInputAction: TextInputAction.send,
-                    onChanged: _onInputChanged,
-                    onSubmitted: (_) => _send(),
-                    style: const TextStyle(fontSize: 15),
-                    decoration: const InputDecoration(
-                      hintText: '发消息…',
-                      hintStyle: TextStyle(
-                        color: Color(0xFF9AA3AF),
-                        fontSize: 15,
-                      ),
-                      border: InputBorder.none,
-                      isDense: true,
-                      contentPadding: EdgeInsets.symmetric(
-                        horizontal: 16,
-                        vertical: 12,
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            const SizedBox(width: 8),
-            if (_recording)
-              GestureDetector(
-                onTap: () => _stopRecord(send: true),
-                child: Container(
-                  width: 42,
-                  height: 42,
-                  decoration: const BoxDecoration(
-                    color: kBrand,
-                    shape: BoxShape.circle,
-                  ),
-                  child: const Icon(
-                    Icons.send_rounded,
-                    color: kBrandInk,
-                    size: 20,
-                  ),
-                ),
-              )
-            else
-              ValueListenableBuilder<TextEditingValue>(
-                valueListenable: _input,
-                builder: (context, value, _) {
-                  final has = value.text.trim().isNotEmpty;
-                  return GestureDetector(
-                    onTap: has ? _send : _startRecord,
-                    child: Container(
-                      width: 42,
-                      height: 42,
-                      decoration: BoxDecoration(
-                        color: has ? kBrand : const Color(0xFFDDE3EA),
-                        shape: BoxShape.circle,
-                      ),
-                      child: Icon(
-                        has ? Icons.send_rounded : Icons.mic_rounded,
-                        color: has ? kBrandInk : const Color(0xFF6B7280),
-                        size: 20,
-                      ),
-                    ),
-                  );
-                },
-              ),
+            if (_emojiOpen) _emojiPanel(),
           ],
         ),
       ),
+    );
+  }
+
+  Widget _roundIcon({
+    required IconData icon,
+    required VoidCallback onTap,
+    bool active = false,
+  }) {
+    final dark = Yx.dark(context);
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        width: 40,
+        height: 40,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          border: Border.all(
+            color: active
+                ? Yx.accent(context)
+                : (dark ? const Color(0xFF3A4A5C) : const Color(0xFFD3DAE3)),
+            width: 1.4,
+          ),
+          color: active
+              ? Yx.accent(context).withValues(alpha: 0.12)
+              : Colors.transparent,
+        ),
+        child: Icon(
+          icon,
+          size: 21,
+          color: active ? Yx.accent(context) : Yx.dim(context),
+        ),
+      ),
+    );
+  }
+
+  Widget _inputBox() {
+    return Container(
+      constraints: const BoxConstraints(minHeight: 40),
+      decoration: BoxDecoration(
+        color: Yx.chip(context),
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: TextField(
+        controller: _input,
+        focusNode: _focusNode,
+        minLines: 1,
+        maxLines: 5,
+        textAlignVertical: TextAlignVertical.center,
+        textInputAction: TextInputAction.send,
+        onChanged: _onInputChanged,
+        onTap: () {
+          if (_emojiOpen) setState(() => _emojiOpen = false);
+        },
+        onSubmitted: (_) => _send(),
+        style: const TextStyle(fontSize: 15),
+        decoration: const InputDecoration(
+          hintText: '发消息…',
+          hintStyle: TextStyle(color: Color(0xFF9AA3AF), fontSize: 15),
+          border: InputBorder.none,
+          isDense: true,
+          contentPadding: EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+        ),
+      ),
+    );
+  }
+
+  /// 按住说话：松手发送；上滑到左边取消、右边转文字
+  Widget _holdToTalk() {
+    return GestureDetector(
+      onLongPressStart: (d) {
+        _recStartY = d.globalPosition.dy;
+        setState(() {
+          _holding = true;
+          _recAction = '';
+        });
+        _startRecord();
+      },
+      onLongPressMoveUpdate: (d) => _onSlide(d.globalPosition),
+      onLongPressEnd: (_) => _finishHold(),
+      onLongPressCancel: () {
+        if (_holding) _finishHold();
+      },
+      child: Container(
+        height: 40,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: Yx.chip(context),
+          borderRadius: BorderRadius.circular(20),
+        ),
+        child: Text(
+          _holding
+              ? (_recAction == 'cancel'
+                  ? '松开 取消'
+                  : _recAction == 'text'
+                      ? '松开 转文字'
+                      : '松开发送')
+              : '按住 说话',
+          style: TextStyle(
+            fontSize: 15,
+            fontWeight: FontWeight.w500,
+            color: _recAction == 'cancel'
+                ? const Color(0xFFE5533D)
+                : Yx.fg(context),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// 手指在屏幕上滑动时，决定当前是取消还是转文字
+  void _onSlide(Offset pos) {
+    if (!_holding) return;
+    final up = _recStartY - pos.dy;
+    String next = '';
+    if (up > 60) {
+      next = pos.dx < MediaQuery.sizeOf(context).width / 2 ? 'cancel' : 'text';
+    }
+    if (next == _recAction) return;
+
+    // 从「录音」滑到「转文字」：录音交给识别，不能同时占麦克风
+    if (next == 'text' && _recording) {
+      _stopRecord(send: false);
+      _startRecognize();
+    }
+    // 转文字又滑回来：把识别停掉，重新录音
+    if (next != 'text' && _recognizing) {
+      _stopRecognize();
+      _startRecord();
+    }
+    setState(() => _recAction = next);
+  }
+
+  /// 松手：按当前选中的动作收尾
+  Future<void> _finishHold() async {
+    final action = _recAction;
+    setState(() {
+      _holding = false;
+      _recAction = '';
+    });
+
+    if (action == 'cancel') {
+      if (_recognizing) await _stopRecognize();
+      if (_recording) await _stopRecord(send: false);
+      _toast('已取消');
+      return;
+    }
+
+    if (action == 'text') {
+      final text = await _stopRecognize();
+      if (!mounted) return;
+      if (text.trim().isEmpty) {
+        _toast('没听清，再说一次试试');
+        return;
+      }
+      final old = _input.text;
+      _input.text = old.isEmpty ? text.trim() : '$old${text.trim()}';
+      _input.selection = TextSelection.collapsed(offset: _input.text.length);
+      setState(() {});
+      return;
+    }
+
+    if (_recording) await _stopRecord(send: true);
+  }
+
+  /// 系统语音识别
+  Future<void> _startRecognize() async {
+    _spokenText = '';
+    try {
+      final ok = await _speech.initialize();
+      if (!ok) {
+        _toast('这台手机的语音识别用不了，直接发语音吧');
+        return;
+      }
+      setState(() => _recognizing = true);
+      await _speech.listen(
+        localeId: 'zh_CN',
+        listenOptions: SpeechListenOptions(
+          partialResults: true,
+          cancelOnError: true,
+          listenMode: ListenMode.dictation,
+        ),
+        onResult: (r) {
+          _spokenText = r.recognizedWords;
+        },
+      );
+    } catch (_) {
+      _toast('语音识别用不了，直接发语音吧');
+    }
+  }
+
+  Future<String> _stopRecognize() async {
+    try {
+      await _speech.stop();
+    } catch (_) {}
+    if (mounted) setState(() => _recognizing = false);
+    return _spokenText;
+  }
+
+  /// 录音浮层：中间是麦克风和秒数，上滑后左右两块高亮
+  Widget _recOverlay() {
+    final width = MediaQuery.sizeOf(context).width;
+    return Positioned.fill(
+      child: IgnorePointer(
+        child: Container(
+          color: Colors.black.withValues(alpha: 0.28),
+          child: Column(
+            children: [
+              const Spacer(),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  _recTarget(
+                    label: '取消',
+                    icon: Icons.close_rounded,
+                    on: _recAction == 'cancel',
+                    danger: true,
+                  ),
+                  const SizedBox(width: 26),
+                  _recTarget(
+                    label: '转文字',
+                    icon: Icons.text_fields_rounded,
+                    on: _recAction == 'text',
+                  ),
+                ],
+              ),
+              const SizedBox(height: 22),
+              Container(
+                width: width * 0.62,
+                padding: const EdgeInsets.symmetric(vertical: 18),
+                decoration: BoxDecoration(
+                  color: const Color(0xF2222A33),
+                  borderRadius: BorderRadius.circular(18),
+                ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      _recognizing ? Icons.graphic_eq_rounded : Icons.mic_rounded,
+                      color: kBrand,
+                      size: 34,
+                    ),
+                    const SizedBox(height: 10),
+                    Text(
+                      _recognizing ? '正在听，说完松手' : '${_recSecs}s / 60s',
+                      style: const TextStyle(color: Colors.white, fontSize: 14),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      _recAction == 'cancel'
+                          ? '松手取消这条语音'
+                          : _recAction == 'text'
+                              ? '松手转成文字'
+                              : '上滑可取消或转文字',
+                      style: const TextStyle(color: Colors.white70, fontSize: 12),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 60),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _recTarget({
+    required String label,
+    required IconData icon,
+    required bool on,
+    bool danger = false,
+  }) {
+    final color = danger ? const Color(0xFFE5533D) : kBrand;
+    return Container(
+      width: 84,
+      padding: const EdgeInsets.symmetric(vertical: 12),
+      decoration: BoxDecoration(
+        color: on
+            ? color.withValues(alpha: 0.22)
+            : Colors.white.withValues(alpha: 0.08),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(
+          color: on ? color : Colors.white.withValues(alpha: 0.18),
+          width: 1.4,
+        ),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, color: on ? color : Colors.white70, size: 22),
+          const SizedBox(height: 6),
+          Text(
+            label,
+            style: TextStyle(
+              color: on ? color : Colors.white70,
+              fontSize: 13,
+              fontWeight: on ? FontWeight.w600 : FontWeight.w400,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // ---------------- emoji 面板 ----------------
+
+  static const List<String> _emojis = [
+    '😀','😃','😄','😁','😆','😅','😂','🤣','😊','😇',
+    '🙂','🙃','😉','😌','😍','🥰','😘','😗','😙','😚',
+    '😋','😛','😝','😜','🤪','🤨','🧐','🤓','😎','🥳',
+    '😏','😒','😞','😔','😟','😕','🙁','☹️','😣','😖',
+    '😫','😩','🥺','😢','😭','😤','😠','😡','🤬','🤯',
+    '😳','🥵','🥶','😱','😨','😰','😥','😓','🤗','🤔',
+    '👍','👎','👌','✌️','🤞','🤝','👏','🙏','💪','👋',
+    '❤️','🧡','💛','💚','💙','💜','🖤','💔','💯','🎉',
+    '🔥','✨','⭐','🌙','☀️','🌈','🍀','🌸','🎁','🍺',
+  ];
+
+  Widget _emojiPanel() {
+    return Container(
+      height: 232,
+      margin: const EdgeInsets.only(top: 8),
+      child: GridView.builder(
+        padding: const EdgeInsets.symmetric(vertical: 6),
+        gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+          crossAxisCount: 8,
+          mainAxisSpacing: 4,
+          crossAxisSpacing: 4,
+        ),
+        itemCount: _emojis.length,
+        itemBuilder: (context, i) {
+          final e = _emojis[i];
+          return GestureDetector(
+            onTap: () {
+              final t = _input.text;
+              _input.text = t + e;
+              _input.selection =
+                  TextSelection.collapsed(offset: _input.text.length);
+              setState(() {});
+            },
+            child: Center(
+              child: Text(e, style: const TextStyle(fontSize: 24)),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  /// 有字就发消息，没字就是加号
+  Widget _sendOrPlus() {
+    return ValueListenableBuilder<TextEditingValue>(
+      valueListenable: _input,
+      builder: (context, value, _) {
+        final has = value.text.trim().isNotEmpty;
+        if (!has) {
+          return GestureDetector(
+            onTap: _showAttachSheet,
+            child: Container(
+              width: 40,
+              height: 40,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                border: Border.all(
+                  color: Yx.dark(context)
+                      ? const Color(0xFF3A4A5C)
+                      : const Color(0xFFD3DAE3),
+                  width: 1.4,
+                ),
+              ),
+              child: Icon(Icons.add_rounded, color: Yx.dim(context), size: 23),
+            ),
+          );
+        }
+        return GestureDetector(
+          onTap: _send,
+          child: Container(
+            width: 40,
+            height: 40,
+            alignment: Alignment.center,
+            decoration: const BoxDecoration(color: kBrand, shape: BoxShape.circle),
+            child: const Icon(Icons.arrow_upward_rounded, color: kBrandInk, size: 21),
+          ),
+        );
+      },
     );
   }
 
@@ -1015,6 +1337,7 @@ class _ChatPageState extends State<ChatPage> {
       if (!await rec.hasPermission()) {
         _toast('要发语音得先允许麦克风');
         await rec.dispose();
+        if (mounted) setState(() => _holding = false);
         return;
       }
       final dir = await getTemporaryDirectory();
@@ -1044,6 +1367,7 @@ class _ChatPageState extends State<ChatPage> {
       });
     } catch (e) {
       await rec.dispose();
+      if (mounted) setState(() => _holding = false);
       _toast('录音开不起来，检查一下麦克风权限');
     }
   }

@@ -81,13 +81,13 @@ func (s *Store) DeleteUserCascade(id int64) error {
 	orphan := `SELECT c.id FROM chats c
 		LEFT JOIN chat_members cm ON cm.chat_id=c.id
 		GROUP BY c.id HAVING COUNT(cm.user_id) < 2`
-	if _, err := tx.Exec(`DELETE FROM messages WHERE chat_id IN (`+orphan+`)`); err != nil {
+	if _, err := tx.Exec(`DELETE FROM messages WHERE chat_id IN (` + orphan + `)`); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(`DELETE FROM chat_members WHERE chat_id IN (`+orphan+`)`); err != nil {
+	if _, err := tx.Exec(`DELETE FROM chat_members WHERE chat_id IN (` + orphan + `)`); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(`DELETE FROM chats WHERE id IN (`+orphan+`)`); err != nil {
+	if _, err := tx.Exec(`DELETE FROM chats WHERE id IN (` + orphan + `)`); err != nil {
 		return err
 	}
 	if _, err := tx.Exec(`DELETE FROM users WHERE id=?`, id); err != nil {
@@ -447,6 +447,7 @@ func (s *Store) ChatMemberNames(chatID int64) []string {
 }
 
 var _ = sql.ErrNoRows
+
 // ==================== 首个账号自动成为管理员 ====================
 
 // 当前管理员数量

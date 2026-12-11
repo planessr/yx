@@ -4,7 +4,6 @@ import '../core/app_state.dart';
 import '../core/build_info.dart';
 import '../core/update_service.dart';
 import '../core/theme.dart';
-import '../utils/time_text.dart';
 import '../widgets/link_status.dart';
 import '../widgets/update_dialog.dart';
 import '../widgets/user_avatar.dart';
@@ -276,10 +275,10 @@ class _SettingsPageState extends State<SettingsPage> {
                       MaterialPageRoute(builder: (_) => PasswordPage(app: app)),
                     )),
             _tile(context,
-                icon: Icons.access_time_rounded,
-                title: '上次在线',
-                subtitle: lastSeenText(me?.lastSeen ?? 0, app.realtimeConnected),
-                showChevron: false),
+                icon: Icons.cleaning_services_outlined,
+                title: '清除本地缓存',
+                subtitle: '聊天记录、图片视频、头像等',
+                onTap: () => _clearCache(context)),
           ]),
           const SizedBox(height: 14),
           _group(context, [
@@ -421,23 +420,96 @@ class _SettingsPageState extends State<SettingsPage> {
     );
   }
 
-  void _confirmLogout(BuildContext context) {
-    showDialog(
+  /// 清缓存（不动登录）
+  Future<void> _clearCache(BuildContext context) async {
+    final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('退出登录'),
-        content: const Text('确定要退出当前账号吗？本地消息缓存会一并清除。'),
+        title: const Text('清除本地缓存'),
+        content: const Text('会删掉本机的聊天记录、图片、视频、语音、文件和头像缓存。'
+            '清完重新进聊天时，服务端还在的附件会重新下载。'),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('取消')),
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('取消')),
           FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: const Color(0xFFE53935)),
-            onPressed: () {
-              Navigator.pop(ctx);
-              app.logout();
-            },
-            child: const Text('退出'),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('清除'),
           ),
         ],
+      ),
+    );
+    if (ok != true || !context.mounted) return;
+    final freed = await app.clearLocalCache();
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text('已清理 ${_sizeText(freed)}'),
+        behavior: SnackBarBehavior.floating,
+      ),
+    );
+  }
+
+  String _sizeText(int bytes) {
+    if (bytes <= 0) return '0 B';
+    if (bytes < 1024) return '$bytes B';
+    if (bytes < 1024 * 1024) return '${(bytes / 1024).toStringAsFixed(0)} KB';
+    if (bytes < 1024 * 1024 * 1024) {
+      return '${(bytes / 1024 / 1024).toStringAsFixed(1)} MB';
+    }
+    return '${(bytes / 1024 / 1024 / 1024).toStringAsFixed(2)} GB';
+  }
+
+  /// 退出登录：可以选择连本地缓存一起清
+  void _confirmLogout(BuildContext context) {
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => Container(
+        decoration: BoxDecoration(
+          color: Yx.card(context),
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(18)),
+        ),
+        padding: const EdgeInsets.fromLTRB(16, 18, 16, 16),
+        child: SafeArea(
+          top: false,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text('退出登录',
+                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
+              const SizedBox(height: 4),
+              Text('退出后要重新输入账号密码',
+                  style: TextStyle(fontSize: 12.5, color: Yx.dim(context))),
+              const SizedBox(height: 14),
+              _tile(context,
+                  icon: Icons.logout_rounded,
+                  title: '仅退出账号',
+                  subtitle: '本地聊天记录保留，下次登录还能看到',
+                  showChevron: true,
+                  onTap: () {
+                    Navigator.pop(ctx);
+                    app.logout();
+                  }),
+              _tile(context,
+                  icon: Icons.delete_sweep_outlined,
+                  title: '清除本地缓存并退出',
+                  subtitle: '聊天记录、图片、视频、文件、头像全部删除',
+                  danger: true,
+                  showChevron: true,
+                  onTap: () async {
+                    Navigator.pop(ctx);
+                    final freed = await app.clearLocalCache(includeLogin: true);
+                    if (!context.mounted) return;
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(
+                        content: Text('已清除 ${_sizeText(freed)}，账号已退出'),
+                        behavior: SnackBarBehavior.floating,
+                      ),
+                    );
+                  }),
+            ],
+          ),
+        ),
       ),
     );
   }
