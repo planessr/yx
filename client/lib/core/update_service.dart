@@ -122,7 +122,8 @@ class UpdateService {
           }
         }
         sw.stop();
-        if (got > 0 && sw.elapsedMilliseconds > 0) {
+        // 只回来几十 KB 的多半是错误页，当它不可用
+        if (got >= 64 * 1024 && sw.elapsedMilliseconds > 0) {
           results.add(MirrorSpeed(
             url,
             got * 1000 / sw.elapsedMilliseconds,
@@ -168,6 +169,15 @@ class UpdateService {
     final raf = await dest.open(mode: FileMode.write);
     if (total > 0) await raf.truncate(total);
 
+    // 两个源同时写一个文件，位置必须互斥，否则串数据
+    Future<void> lock = Future.value();
+    Future<T> guard<T>(Future<T> Function() fn) {
+      final prev = lock;
+      final c = Completer<void>();
+      lock = c.future;
+      return prev.then((_) => fn()).whenComplete(c.complete);
+    }
+
     final received = <int, int>{};
     var lastTick = DateTime.now();
     var lastBytes = 0;
@@ -195,25 +205,42 @@ class UpdateService {
           throw Exception('HTTP ${res.statusCode}');
         }
         var pos = start;
+        // 服务器不认 Range（回 200 整段）时，先把 start 之前的字节丢掉
+        var skip = res.statusCode == 206 ? 0 : start;
         final buf = <int>[];
+
+        Future<void> flush() async {
+          if (buf.isEmpty) return;
+          final data = List<int>.from(buf);
+          buf.clear();
+          final at = pos;
+          pos += data.length;
+          await guard(() async {
+            await raf.setPosition(at);
+            await raf.writeFrom(data);
+          });
+          received[index] = (received[index] ?? 0) + data.length;
+        }
+
         await for (final chunk in res.stream) {
           if (isCancelled?.call() ?? false) return;
-          buf.addAll(chunk);
+          var c = chunk;
+          if (skip > 0) {
+            if (c.length <= skip) {
+              skip -= c.length;
+              continue;
+            }
+            c = c.sublist(skip);
+            skip = 0;
+          }
+          buf.addAll(c);
           if (buf.length >= 32 * 1024) {
-            await raf.setPosition(pos);
-            await raf.writeFrom(buf);
-            pos += buf.length;
-            received[index] = (received[index] ?? 0) + buf.length;
-            buf.clear();
+            await flush();
             if (end > 0 && pos > end) break;
             tick();
           }
         }
-        if (buf.isNotEmpty) {
-          await raf.setPosition(pos);
-          await raf.writeFrom(buf);
-          received[index] = (received[index] ?? 0) + buf.length;
-        }
+        await flush();
       } finally {
         client.close();
       }
