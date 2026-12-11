@@ -245,18 +245,52 @@ class AppState extends ChangeNotifier {
     final token = _prefs?.getString(_kToken);
     if (token != null && token.isNotEmpty) {
       api.token = token;
+
+      // 上次登录过的资料本地有，就直接进首页，不等服务器
+      final cachedMe = await LocalCache.loadMe();
+      if (cachedMe != null) {
+        me = cachedMe;
+        booting = false;
+        notifyListeners();
+        _startRealtime();
+        loadChats(silent: true);
+        _refreshMe();
+        return;
+      }
+
+      // 本地还没有资料（升级上来的第一次），给服务器一次机会，超时也不清登录态
       try {
         me = await api.me();
+        await LocalCache.saveMe(me!);
         _startRealtime();
         await loadChats();
+      } on ApiException catch (e) {
+        if (e.unauthorized) {
+          // 只有服务器明确说登录失效，才真的退出去
+          api.token = null;
+          await _prefs?.remove(_kToken);
+        }
       } catch (_) {
-        // token 失效，回到登录页
-        api.token = null;
-        await _prefs?.remove(_kToken);
+        // 网络问题：什么都不做，下次再试
       }
     }
     booting = false;
     notifyListeners();
+  }
+
+  /// 后台校验登录态：网络不好当没发生，只有 401 才退出登录
+  Future<void> _refreshMe() async {
+    try {
+      final u = await api.me();
+      me = u;
+      await LocalCache.saveMe(u);
+      notifyListeners();
+    } on ApiException catch (e) {
+      if (e.unauthorized) {
+        await logout();
+      }
+      // 其它情况保持登录，等实时通道重连
+    } catch (_) {}
   }
 
   // ---------------- 账号 ----------------
@@ -373,6 +407,7 @@ class AppState extends ChangeNotifier {
   /// 服务端已经存好了资料，直接替换本地这份并刷界面
   void applyMe(User u) {
     me = u;
+    LocalCache.saveMe(u);
     notifyListeners();
   }
 
@@ -385,6 +420,7 @@ class AppState extends ChangeNotifier {
     api.token = data['token'] as String;
     me = User.fromJson(data['user'] as Map<String, dynamic>);
     await _prefs?.setString(_kToken, api.token!);
+    await LocalCache.saveMe(me!);
     _startRealtime();
     await loadChats();
     notifyListeners();

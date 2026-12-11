@@ -19,6 +19,28 @@ class LocalCache {
     return d;
   }
 
+  // ---------------- 自己的资料 ----------------
+
+  static Future<void> saveMe(User u) async {
+    try {
+      final d = await _base();
+      await File('${d.path}/me.json').writeAsString(jsonEncode(u.toJson()));
+    } catch (_) {}
+  }
+
+  static Future<User?> loadMe() async {
+    try {
+      final d = await _base();
+      final f = File('${d.path}/me.json');
+      if (!await f.exists()) return null;
+      final raw = await f.readAsString();
+      if (raw.isEmpty) return null;
+      return User.fromJson(jsonDecode(raw) as Map<String, dynamic>);
+    } catch (_) {
+      return null;
+    }
+  }
+
   // ---------------- 会话列表 ----------------
 
   static Future<void> saveChats(List<Chat> chats) async {

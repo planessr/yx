@@ -15,7 +15,13 @@ class PresignTicket {
 
 class ApiException implements Exception {
   final String message;
-  ApiException(this.message);
+
+  /// HTTP 状态码，网络层失败时为 0。用来区分「登录过期」和「网络不通」
+  final int status;
+  ApiException(this.message, [this.status = 0]);
+
+  bool get unauthorized => status == 401;
+
   @override
   String toString() => message;
 }
@@ -39,24 +45,31 @@ class ApiClient {
       if (method == 'GET') {
         res = await http
             .get(_uri(path), headers: _headers)
-            .timeout(const Duration(seconds: 15));
+            .timeout(const Duration(seconds: 10));
       } else {
         res = await http
             .post(_uri(path), headers: _headers, body: jsonEncode(body ?? {}))
-            .timeout(const Duration(seconds: 15));
+            .timeout(const Duration(seconds: 10));
       }
     } catch (e) {
       throw ApiException('连不上服务器，请检查网络后重试');
+    }
+
+    if (res.statusCode == 401) {
+      throw ApiException('登录状态已失效，请重新登录', 401);
     }
 
     Map<String, dynamic> json;
     try {
       json = jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>;
     } catch (_) {
-      throw ApiException('服务器开小差了，请稍后再试');
+      throw ApiException('服务器开小差了，请稍后再试', res.statusCode);
     }
     if (json['ok'] != true) {
-      throw ApiException(json['error']?.toString() ?? '请求失败');
+      throw ApiException(
+        json['error']?.toString() ?? '请求失败',
+        res.statusCode,
+      );
     }
     return json['data'];
   }
