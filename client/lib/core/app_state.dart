@@ -526,6 +526,7 @@ class AppState extends ChangeNotifier {
     File file, {
     required bool isVideo,
     required bool original,
+    File? prepared,
   }) async {
     final clientId = 'c${DateTime.now().microsecondsSinceEpoch}';
     final list = messages[chatId] ??= [];
@@ -550,7 +551,7 @@ class AppState extends ChangeNotifier {
       // 图片且不选原图时才压缩，视频一律原样上传
       var toSend = file;
       if (!isVideo && !original) {
-        compressed = await _compressImage(file);
+        compressed = prepared ?? await _compressImage(file);
         if (compressed != null) toSend = compressed;
       }
 
@@ -605,6 +606,9 @@ class AppState extends ChangeNotifier {
       notifyListeners();
     }
   }
+
+  /// 发送前先把压缩结果算出来，好让用户看到到底能压到多大
+  Future<File?> prepareImage(File input) => _compressImage(input);
 
   /// 压缩图片：限制长边 1600、质量 82，肉眼看不出差别但体积小很多
   Future<File?> _compressImage(File input) async {

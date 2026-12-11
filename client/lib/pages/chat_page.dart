@@ -651,11 +651,6 @@ class _ChatPageState extends State<ChatPage> {
                     Navigator.pop(ctx);
                     _pickImage();
                   }),
-                  const SizedBox(width: 26),
-                  _attachItem(Icons.video_library_rounded, '视频', const Color(0xFFFF8A4C), () {
-                    Navigator.pop(ctx);
-                    _pickVideo();
-                  }),
                 ],
               ),
             ],
@@ -706,23 +701,56 @@ class _ChatPageState extends State<ChatPage> {
       size = await f.length();
     } catch (_) {}
 
-    final original = await _askSendMode(size);
-    if (original == null || !mounted) return;
+    // 先压一遍，拿到真实体积再让用户选
+    final packed = await widget.app.prepareImage(f);
+    int packedSize = 0;
+    if (packed != null) {
+      try {
+        packedSize = await packed.length();
+      } catch (_) {}
+    }
+    if (!mounted) return;
 
-    await widget.app.sendMedia(widget.chat.id, f, isVideo: false, original: original);
+    final original = await _askSendMode(size, packedSize);
+    if (original == null || !mounted) {
+      if (packed != null) {
+        try {
+          await packed.delete();
+        } catch (_) {}
+      }
+      return;
+    }
+    // 选原图就把压出来的临时文件清掉
+    if (original && packed != null) {
+      try {
+        await packed.delete();
+      } catch (_) {}
+    }
+
+    await widget.app.sendMedia(
+      widget.chat.id,
+      f,
+      isVideo: false,
+      original: original,
+      prepared: original ? null : packed,
+    );
     if (mounted) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToBottom());
     }
   }
 
   /// 返回 true 表示原图，false 表示压缩，null 表示取消
-  Future<bool?> _askSendMode(int size) {
-    String sizeText = '';
-    if (size > 0) {
-      sizeText = size >= 1024 * 1024
-          ? '${(size / 1024 / 1024).toStringAsFixed(1)} MB'
-          : '${(size / 1024).toStringAsFixed(0)} KB';
+  String _sizeText(int bytes) {
+    if (bytes <= 0) return '';
+    if (bytes >= 1024 * 1024) {
+      return '${(bytes / 1024 / 1024).toStringAsFixed(1)} MB';
     }
+    return '${(bytes / 1024).toStringAsFixed(0)} KB';
+  }
+
+  Future<bool?> _askSendMode(int size, int packedSize) {
+    final sizeText = _sizeText(size);
+    final packedText = _sizeText(packedSize);
     return showModalBottomSheet<bool>(
       context: context,
       backgroundColor: Colors.transparent,
@@ -748,9 +776,16 @@ class _ChatPageState extends State<ChatPage> {
                   backgroundColor: Color(0xFFEFF3F8),
                   child: Icon(Icons.compress_rounded, color: Color(0xFF4C8DFF)),
                 ),
-                title: const Text('压缩发送', style: TextStyle(fontSize: 15)),
+                title: Text(
+                  packedText.isEmpty ? '压缩发送' : '压缩发送 · $packedText',
+                  style: const TextStyle(fontSize: 15),
+                ),
                 subtitle: Text(
-                  sizeText.isEmpty ? '体积更小，省流量' : '体积更小，当前 $sizeText',
+                  packedText.isEmpty
+                      ? '这张已经压不动了，体积和原图一样'
+                      : sizeText.isEmpty
+                          ? '体积更小，省流量'
+                          : '原图 $sizeText，压到 $packedText',
                   style: const TextStyle(fontSize: 12, color: Color(0xFF8A939F)),
                 ),
                 onTap: () => Navigator.pop(ctx, false),
@@ -761,9 +796,12 @@ class _ChatPageState extends State<ChatPage> {
                   backgroundColor: Color(0xFFEFF3F8),
                   child: Icon(Icons.hd_rounded, color: Color(0xFF4C8DFF)),
                 ),
-                title: const Text('原图', style: TextStyle(fontSize: 15)),
+                title: Text(
+                  sizeText.isEmpty ? '原图' : '原图 · $sizeText',
+                  style: const TextStyle(fontSize: 15),
+                ),
                 subtitle: Text(
-                  sizeText.isEmpty ? '保持原始画质' : '保持原始画质，$sizeText',
+                  sizeText.isEmpty ? '保持原始画质' : '保持原始画质，不压缩',
                   style: const TextStyle(fontSize: 12, color: Color(0xFF8A939F)),
                 ),
                 onTap: () => Navigator.pop(ctx, true),
@@ -773,35 +811,6 @@ class _ChatPageState extends State<ChatPage> {
         ),
       ),
     );
-  }
-
-  Future<void> _pickVideo() async {
-    XFile? x;
-    try {
-      x = await ImagePicker().pickVideo(
-        source: ImageSource.gallery,
-        maxDuration: const Duration(minutes: 10),
-      );
-    } catch (e) {
-      _toast('打开相册失败：$e');
-      return;
-    }
-    if (x == null || !mounted) return;
-
-    final f = File(x.path);
-    int size = 0;
-    try {
-      size = await f.length();
-    } catch (_) {}
-    if (size > 200 * 1024 * 1024) {
-      _toast('视频超过 200MB，请换一个短一点的');
-      return;
-    }
-
-    await widget.app.sendMedia(widget.chat.id, f, isVideo: true, original: true);
-    if (mounted) {
-      WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToBottom());
-    }
   }
 
   void _startVoiceCall(Chat chat) {
@@ -849,7 +858,7 @@ class _ChatPageState extends State<ChatPage> {
             ),
             const SizedBox(height: 20),
             const Text(
-              '支持文字、图片与视频，语音和视频通话在后续版本加入',
+              '支持文字与图片，语音通话已可用',
               textAlign: TextAlign.center,
               style: TextStyle(fontSize: 12, color: Color(0xFFB0B7C3)),
             ),

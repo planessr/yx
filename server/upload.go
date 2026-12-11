@@ -60,7 +60,9 @@ func (s *Server) handleUpload(w http.ResponseWriter, r *http.Request, me int64) 
 
 	limit := int64(maxImageBytes)
 	if kind == "video" {
-		limit = maxVideoBytes
+		// 自托管带宽有限，视频会把服务端压垮，服务端直接拒收
+		fail(w, 415, "暂不支持发送视频")
+		return
 	}
 	if header.Size > limit {
 		if kind == "video" {
