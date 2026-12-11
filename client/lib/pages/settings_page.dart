@@ -5,6 +5,7 @@ import '../core/build_info.dart';
 import '../core/update_service.dart';
 import '../core/theme.dart';
 import '../utils/time_text.dart';
+import '../widgets/link_status.dart';
 import '../widgets/update_dialog.dart';
 import '../widgets/user_avatar.dart';
 import 'permission_page.dart';
@@ -36,10 +37,12 @@ class _SettingsPageState extends State<SettingsPage> {
     _showServerDialog();
   }
 
-  bool _checkingUpdate = false;
+  UpdateInfo? _updInfo;
+  _UpdState _upd = _UpdState.idle;
 
-  Future<void> _checkUpdate({bool manual = false}) async {
-    setState(() => _checkingUpdate = true);
+  Future<void> _checkUpdate() async {
+    if (_upd == _UpdState.checking) return;
+    setState(() => _upd = _UpdState.checking);
     UpdateInfo? info;
     var failed = false;
     try {
@@ -48,25 +51,80 @@ class _SettingsPageState extends State<SettingsPage> {
       failed = true;
     }
     if (!mounted) return;
-    setState(() => _checkingUpdate = false);
-    if (failed) {
-      if (manual) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('检查更新失败，服务器可能没升级')),
-        );
+    setState(() {
+      if (failed) {
+        _upd = _UpdState.failed;
+      } else if (info == null) {
+        _upd = _UpdState.latest;
+        _updInfo = null;
+      } else {
+        _upd = _UpdState.found;
+        _updInfo = info;
       }
+    });
+  }
+
+  /// 发现新版本时点这一行才打开详情，没发现就再查一次
+  void _onTapUpdate() {
+    if (_upd == _UpdState.checking) return;
+    if (_upd == _UpdState.found && _updInfo != null) {
+      showUpdateDialog(context, _updInfo!, manual: true);
       return;
     }
-    if (info == null) {
-      if (manual) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('已是最新版本')),
-        );
-      }
-      return;
+    _checkUpdate();
+  }
+
+  String get _updateSubtitle {
+    switch (_upd) {
+      case _UpdState.checking:
+        return '正在检查…';
+      case _UpdState.latest:
+        return '已是最新版本 · $buildVersionText';
+      case _UpdState.found:
+        return '发现新版本 ${_updInfo?.version ?? ''}，点这里更新';
+      case _UpdState.failed:
+        return '检查失败，点一下重试';
+      default:
+        return buildVersionText;
     }
-    if (!mounted) return;
-    showUpdateDialog(context, info, manual: manual);
+  }
+
+  Color _updateSubtitleColor(BuildContext c) {
+    switch (_upd) {
+      case _UpdState.found:
+        return Yx.accent(c);
+      case _UpdState.failed:
+        return const Color(0xFFFF5A52);
+      default:
+        return Yx.dim(c);
+    }
+  }
+
+  Widget? _updateTrailing(BuildContext c) {
+    switch (_upd) {
+      case _UpdState.checking:
+        return const SizedBox(
+          width: 16,
+          height: 16,
+          child: CircularProgressIndicator(strokeWidth: 2),
+        );
+      case _UpdState.found:
+        // 有更新：绿色下载箭头 + 呼吸点，一眼能看见
+        return Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            PulseDot(color: kBrand, size: 7),
+            const SizedBox(width: 4),
+            const Icon(Icons.arrow_circle_down_rounded, size: 21, color: kBrand),
+          ],
+        );
+      case _UpdState.latest:
+        return Icon(Icons.check_circle_rounded, size: 20, color: Yx.dim(c));
+      case _UpdState.failed:
+        return const Icon(Icons.error_outline_rounded, size: 20, color: Color(0xFFFF5A52));
+      default:
+        return null;
+    }
   }
 
   void _showServerDialog() {
@@ -203,33 +261,7 @@ class _SettingsPageState extends State<SettingsPage> {
             ),
           ),
           const SizedBox(height: 10),
-          Center(
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-              decoration: BoxDecoration(
-                color: Yx.accent(context).withValues(alpha: 0.12),
-                borderRadius: BorderRadius.circular(20),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Container(
-                    width: 6,
-                    height: 6,
-                    decoration: BoxDecoration(
-                      color: app.realtimeConnected ? Yx.accent(context) : const Color(0xFFFFA726),
-                      shape: BoxShape.circle,
-                    ),
-                  ),
-                  const SizedBox(width: 6),
-                  Text(
-                    app.realtimeConnected ? '自托管 · 已连接' : '自托管 · 连接中',
-                    style: TextStyle(fontSize: 11.5, color: Yx.accent(context)),
-                  ),
-                ],
-              ),
-            ),
-          ),
+          Center(child: LinkStatus.badge(context, app.linkState, fontSize: 12.5)),
           const SizedBox(height: 22),
           _group(context, [
             _tile(context,
@@ -268,15 +300,10 @@ class _SettingsPageState extends State<SettingsPage> {
             _tile(context,
                 icon: Icons.system_update_alt_rounded,
                 title: '检查更新',
-                subtitle: buildVersionText,
-                trailing: _checkingUpdate
-                    ? const SizedBox(
-                        width: 16,
-                        height: 16,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : null,
-                onTap: _checkingUpdate ? null : () => _checkUpdate(manual: true)),
+                subtitle: _updateSubtitle,
+                subtitleColor: _updateSubtitleColor(context),
+                trailing: _updateTrailing(context),
+                onTap: _onTapUpdate),
           ]),
           const SizedBox(height: 14),
           _group(context, [
@@ -327,6 +354,7 @@ class _SettingsPageState extends State<SettingsPage> {
     required IconData icon,
     required String title,
     String? subtitle,
+    Color? subtitleColor,
     Widget? trailing,
     VoidCallback? onTap,
     bool danger = false,
@@ -367,7 +395,7 @@ class _SettingsPageState extends State<SettingsPage> {
                       subtitle,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontSize: 12, color: Yx.dim(c)),
+                      style: TextStyle(fontSize: 12, color: subtitleColor ?? Yx.dim(c)),
                     ),
                   ],
                 ],
@@ -405,3 +433,6 @@ class _SettingsPageState extends State<SettingsPage> {
     );
   }
 }
+
+/// 检查更新这一行自己的四种状态
+enum _UpdState { idle, checking, latest, found, failed }

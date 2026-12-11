@@ -341,7 +341,7 @@ class _ChatPageState extends State<ChatPage> {
                   ? const EdgeInsets.fromLTRB(10, 8, 10, 6)
                   : const EdgeInsets.fromLTRB(12, 8, 10, 6),
           decoration: BoxDecoration(
-            color: mine ? kBrand : Yx.bubbleIn(context),
+            color: mine ? Yx.bubbleIn(context) : kBrand,
             borderRadius: BorderRadius.only(
               topLeft: const Radius.circular(18),
               topRight: const Radius.circular(18),
@@ -370,7 +370,7 @@ class _ChatPageState extends State<ChatPage> {
                   style: TextStyle(
                     fontSize: 15.5,
                     height: 1.35,
-                    color: mine ? kBrandInk : Yx.fg(context),
+                    color: mine ? Yx.fg(context) : kBrandInk,
                   ),
                 ),
               Padding(
@@ -385,8 +385,8 @@ class _ChatPageState extends State<ChatPage> {
                       style: TextStyle(
                         fontSize: 10.5,
                         color: mine
-                            ? kBrandInk.withValues(alpha: 0.65)
-                            : const Color(0xFF9AA3AF),
+                            ? const Color(0xFF9AA3AF)
+                            : kBrandInk.withValues(alpha: 0.62),
                       ),
                     ),
                     if (mine) ...[
@@ -413,7 +413,7 @@ class _ChatPageState extends State<ChatPage> {
     final loading = _downloadingAudio.contains(m.media?.id);
     final sending = m.status == MsgStatus.sending;
     final width = 70.0 + secs * 2.4;
-    final fg = mine ? kBrandInk : Yx.fg(context);
+    final fg = mine ? Yx.fg(context) : kBrandInk;
 
     return GestureDetector(
       onTap: sending ? null : () => _playAudio(m),
@@ -429,21 +429,21 @@ class _ChatPageState extends State<ChatPage> {
                 height: 22,
                 child: CircularProgressIndicator(
                   strokeWidth: 2.2,
-                  color: mine ? kBrandInk.withValues(alpha: 0.75) : kBrand,
+                  color: mine ? kBrand : kBrandInk.withValues(alpha: 0.75),
                 ),
               )
             else
               Icon(
                 playing ? Icons.pause_circle_filled_rounded : Icons.play_circle_fill_rounded,
                 size: 26,
-                color: mine ? kBrandInk : kBrand,
+                color: mine ? kBrand : kBrandInk,
               ),
             const SizedBox(width: 6),
             Expanded(
               child: Container(
                 height: 3,
                 decoration: BoxDecoration(
-                  color: mine ? kBrandInk.withValues(alpha: 0.35) : const Color(0xFFD5DBE3),
+                  color: mine ? kBrandInk.withValues(alpha: 0.35) : const Color(0xFF6B7280).withValues(alpha: 0.35),
                   borderRadius: BorderRadius.circular(2),
                 ),
               ),
@@ -451,7 +451,7 @@ class _ChatPageState extends State<ChatPage> {
             const SizedBox(width: 8),
             Text(
               sending ? '发送中' : '$secs"',
-              style: TextStyle(fontSize: 12, color: mine ? kBrandInk.withValues(alpha: 0.7) : const Color(0xFF8A939F)),
+              style: TextStyle(fontSize: 12, color: mine ? const Color(0xFF8A939F) : kBrandInk.withValues(alpha: 0.7)),
             ),
           ],
         ),
@@ -747,7 +747,7 @@ class _ChatPageState extends State<ChatPage> {
         height: 11,
         child: CircularProgressIndicator(
           strokeWidth: 1.4,
-          color: kBrandInk.withValues(alpha: 0.7),
+          color: const Color(0xFF8A939F),
         ),
       );
     }
@@ -757,7 +757,7 @@ class _ChatPageState extends State<ChatPage> {
     return Icon(
       read ? Icons.done_all_rounded : Icons.done_rounded,
       size: 13,
-      color: read ? kBrandInk : kBrandInk.withValues(alpha: 0.45),
+      color: read ? kBrand : const Color(0xFF8A939F).withValues(alpha: 0.8),
     );
   }
 

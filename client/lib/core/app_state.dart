@@ -177,6 +177,16 @@ class AppState extends ChangeNotifier {
   /// 这次连接是什么时候开始的：超过 8 秒还没连上，就不再糊"连接中"
   DateTime? _connectStartedAt;
 
+  /// 三档连接状态：连上 / 正在连 / 连不上
+  LinkState get linkState {
+    if (realtimeConnected) return LinkState.connected;
+    final waited = _connectStartedAt == null
+        ? 99
+        : DateTime.now().difference(_connectStartedAt!).inSeconds;
+    if (hasEverConnected || waited >= 8) return LinkState.failed;
+    return LinkState.connecting;
+  }
+
   /// 顶部状态条文案：连上就返回 null，不占位置
   String? get linkHint {
     if (realtimeConnected) return null;
@@ -972,3 +982,6 @@ class AppState extends ChangeNotifier {
     _rt?.sendTyping(chatId);
   }
 }
+
+/// 连接状态的三种结果
+enum LinkState { connected, connecting, failed }

@@ -6,6 +6,7 @@ import '../core/native_bridge.dart';
 import '../core/theme.dart';
 import '../utils/time_text.dart';
 import '../widgets/update_dialog.dart';
+import '../widgets/link_status.dart';
 import '../widgets/user_avatar.dart';
 import 'chat_page.dart';
 import 'contacts_page.dart';
@@ -56,9 +57,9 @@ class _HomePageState extends State<HomePage> {
     final ok = await NativeBridge.hasNotificationPermission();
     if (ok || !mounted) return;
     _guideShown = true;
-    Navigator.of(context).push(
-      MaterialPageRoute(builder: (_) => PermissionPage(app: widget.app)),
-    );
+    Navigator.of(
+      context,
+    ).push(MaterialPageRoute(builder: (_) => PermissionPage(app: widget.app)));
   }
 
   @override
@@ -79,8 +80,14 @@ class _HomePageState extends State<HomePage> {
             onTap: (i) => setState(() => _index = i),
             items: [
               BottomNavigationBarItem(
-                icon: _badge(app.totalUnread, const Icon(Icons.chat_bubble_outline_rounded)),
-                activeIcon: _badge(app.totalUnread, const Icon(Icons.chat_bubble_rounded)),
+                icon: _badge(
+                  app.totalUnread,
+                  const Icon(Icons.chat_bubble_outline_rounded),
+                ),
+                activeIcon: _badge(
+                  app.totalUnread,
+                  const Icon(Icons.chat_bubble_rounded),
+                ),
                 label: '对话',
               ),
               const BottomNavigationBarItem(
@@ -117,47 +124,32 @@ class _ChatsTab extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final chats = List.of(app.chats)..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
+    final chats = List.of(app.chats)
+      ..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
     return Scaffold(
       appBar: AppBar(
+        titleSpacing: 16,
         title: Row(
           children: [
-            Container(
-              width: 28,
-              height: 28,
-              decoration: BoxDecoration(
-                color: kBrand,
-                borderRadius: BorderRadius.circular(9),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(10),
+              child: Image.asset(
+                'assets/logo.png',
+                width: 34,
+                height: 34,
+                fit: BoxFit.cover,
               ),
-              child: const Icon(Icons.flare_rounded, size: 18, color: kBrandInk),
             ),
-            const SizedBox(width: 9),
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const Text(
-                  '萤讯',
-                  style: TextStyle(fontSize: 19, fontWeight: FontWeight.w700, letterSpacing: 0.2),
-                ),
-                Text(
-                  app.realtimeConnected ? '已连接' : '连接中…',
-                  style: TextStyle(
-                    fontSize: 10.5,
-                    height: 1.2,
-                    color: app.realtimeConnected ? Yx.accent(context) : Yx.dim(context),
-                  ),
-                ),
-              ],
-            ),
+            const SizedBox(width: 12),
+            LinkStatus.badge(context, app.linkState, fontSize: 13),
           ],
         ),
         actions: [
           IconButton(
             icon: const Icon(Icons.search_rounded),
-            onPressed: () => Navigator.of(context).push(
-              MaterialPageRoute(builder: (_) => ContactsPage(app: app)),
-            ),
+            onPressed: () => Navigator.of(
+              context,
+            ).push(MaterialPageRoute(builder: (_) => ContactsPage(app: app))),
           ),
         ],
         // 断线时像电报那样在标题下压一条细提示，连上就自动消失
@@ -172,7 +164,10 @@ class _ChatsTab extends StatelessWidget {
                     child: Center(
                       child: Text(
                         app.linkHint!,
-                        style: const TextStyle(fontSize: 12, color: Color(0xFF8A939F)),
+                        style: const TextStyle(
+                          fontSize: 12,
+                          color: Color(0xFF8A939F),
+                        ),
                       ),
                     ),
                   ),
@@ -186,12 +181,20 @@ class _ChatsTab extends StatelessWidget {
             ? ListView(
                 children: [
                   const SizedBox(height: 120),
-                  Icon(Icons.forum_outlined, size: 64, color: Colors.black.withValues(alpha: 0.12)),
+                  Icon(
+                    Icons.forum_outlined,
+                    size: 64,
+                    color: Colors.black.withValues(alpha: 0.12),
+                  ),
                   const SizedBox(height: 14),
                   Center(
                     child: Text(
                       '还没有对话',
-                      style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: Yx.fg(context)),
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w600,
+                        color: Yx.fg(context),
+                      ),
                     ),
                   ),
                   const SizedBox(height: 6),
@@ -209,17 +212,21 @@ class _ChatsTab extends StatelessWidget {
                           builder: (_) => ContactsPage(app: app),
                         ),
                       ),
-                      icon: const Icon(Icons.person_add_alt_1_rounded, size: 18),
+                      icon: const Icon(
+                        Icons.person_add_alt_1_rounded,
+                        size: 18,
+                      ),
                       label: const Text('找人聊天'),
                     ),
                   ),
                 ],
               )
-            : ListView.separated(
+            : ListView.builder(
                 physics: const AlwaysScrollableScrollPhysics(),
+                padding: const EdgeInsets.only(top: 6, bottom: 10),
                 itemCount: chats.length,
-                separatorBuilder: (_, __) => const Divider(indent: 78, endIndent: 0),
-                itemBuilder: (context, i) => _ChatTile(app: app, chat: chats[i]),
+                itemBuilder: (context, i) =>
+                    _ChatTile(app: app, chat: chats[i]),
               ),
       ),
     );
@@ -246,96 +253,121 @@ class _ChatTile extends StatelessWidget {
     }
     if (typing) preview = '正在输入…';
 
-    return InkWell(
-      onTap: () {
-        Navigator.of(context).push(
-          MaterialPageRoute(builder: (_) => ChatPage(app: app, chat: chat)),
-        );
-      },
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-        child: Row(
-          children: [
-            UserAvatar(
-              name: chat.title as String,
-              id: (chat.peer?.id as int?) ?? (chat.id as int),
-              size: 54,
-              online: (chat.peer?.online as bool?) ?? false,
-              showOnlineDot: true,
-              avatar: (chat.peer?.avatar as String?) ?? '',
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 3),
+      child: Material(
+        color: Yx.card(context),
+        borderRadius: BorderRadius.circular(16),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: () {
+            Navigator.of(context).push(
+              MaterialPageRoute(
+                builder: (_) => ChatPage(app: app, chat: chat),
+              ),
+            );
+          },
+          child: Container(
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: Yx.line(context), width: 0.7),
             ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            child: Row(
+              children: [
+                UserAvatar(
+                  name: chat.title as String,
+                  id: (chat.peer?.id as int?) ?? (chat.id as int),
+                  size: 54,
+                  online: (chat.peer?.online as bool?) ?? false,
+                  showOnlineDot: true,
+                  avatar: (chat.peer?.avatar as String?) ?? '',
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Expanded(
-                        child: Text(
-                          chat.title as String,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 16,
-                            letterSpacing: 0.1,
-                            fontWeight: hasUnread ? FontWeight.w700 : FontWeight.w600,
-                            color: Yx.fg(context),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Text(
-                        chatListTime((chat.updatedAt as int?) ?? 0),
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: hasUnread ? Yx.accent(context) : const Color(0xFF9AA3AF),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 4),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          preview,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 14,
-                            color: typing
-                                ? Yx.accent(context)
-                                : (hasUnread ? const Color(0xFF4B5563) : const Color(0xFF8A939F)),
-                          ),
-                        ),
-                      ),
-                      if (hasUnread) ...[
-                        const SizedBox(width: 8),
-                        Container(
-                          constraints: const BoxConstraints(minWidth: 20, minHeight: 20),
-                          padding: const EdgeInsets.symmetric(horizontal: 6),
-                          decoration: BoxDecoration(
-                            color: kBrand,
-                            borderRadius: BorderRadius.circular(10),
-                          ),
-                          alignment: Alignment.center,
-                          child: Text(
-                            unread > 99 ? '99+' : '$unread',
-                            style: const TextStyle(
-                              color: kBrandInk,
-                              fontSize: 11,
-                              fontWeight: FontWeight.w600,
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              chat.title as String,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 16,
+                                letterSpacing: 0.1,
+                                fontWeight: hasUnread
+                                    ? FontWeight.w700
+                                    : FontWeight.w600,
+                                color: Yx.fg(context),
+                              ),
                             ),
                           ),
-                        ),
-                      ],
+                          const SizedBox(width: 8),
+                          Text(
+                            chatListTime((chat.updatedAt as int?) ?? 0),
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: hasUnread
+                                  ? Yx.accent(context)
+                                  : const Color(0xFF9AA3AF),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 4),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              preview,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 14,
+                                color: typing
+                                    ? Yx.accent(context)
+                                    : (hasUnread
+                                          ? const Color(0xFF4B5563)
+                                          : const Color(0xFF8A939F)),
+                              ),
+                            ),
+                          ),
+                          if (hasUnread) ...[
+                            const SizedBox(width: 8),
+                            Container(
+                              constraints: const BoxConstraints(
+                                minWidth: 20,
+                                minHeight: 20,
+                              ),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 6,
+                              ),
+                              decoration: BoxDecoration(
+                                color: kBrand,
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                              alignment: Alignment.center,
+                              child: Text(
+                                unread > 99 ? '99+' : '$unread',
+                                style: const TextStyle(
+                                  color: kBrandInk,
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
                     ],
                   ),
-                ],
-              ),
+                ),
+              ],
             ),
-          ],
+          ),
         ),
       ),
     );
