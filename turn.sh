@@ -193,6 +193,29 @@ main() {
   echo -e "  ${C_G}中转服已就绪${C_N}"
   line
   echo
+
+  # 本机就装着萤讯的话，直接把配置写进去并重启，不用再手动抄一遍
+  ENV_FILE="/etc/yingxun/yingxun.env"
+  if [ -f "$ENV_FILE" ]; then
+    sed -i '/^TURN_URL=/d;/^TURN_USER=/d;/^TURN_PASS=/d' "$ENV_FILE"
+    {
+      echo ""
+      echo "TURN_URL=turn:$ip:$PORT?transport=udp,turn:$ip:$PORT?transport=tcp"
+      echo "TURN_USER=$user"
+      echo "TURN_PASS=$pass"
+    } >> "$ENV_FILE"
+    ok "已写入 $ENV_FILE"
+    if systemctl restart yingxun 2>/dev/null; then
+      ok "萤讯已重启，通话音量中转生效"
+    else
+      warn "萤讯没重启成功，手动执行：sudo systemctl restart yingxun"
+    fi
+    echo
+    echo "  手机端不用做任何设置，重新打一通电话就会自动用上中转。"
+    echo
+    exit 0
+  fi
+
   echo "  把下面三行加到家里那台服务器的配置文件末尾："
   echo -e "  ${C_D}/etc/yingxun/yingxun.env${C_N}"
   echo

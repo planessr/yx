@@ -81,6 +81,8 @@ object ImCallNotifications {
             .setCategory(NotificationCompat.CATEGORY_CALL)
             .setOngoing(true)
             .setAutoCancel(false)
+            // 同一通电话被重复推送时不重复响铃、不重复震动，不然会像疯了一样一直弹
+            .setOnlyAlertOnce(true)
             .setFullScreenIntent(fullScreen, true)
             .setContentIntent(fullScreen)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)

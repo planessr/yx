@@ -114,6 +114,8 @@ class ImForegroundService : Service() {
     private var retryCount = 0
     /** 连续失败次数：太多就别再无限自旋，免得通知栏一直闪"正在连接" */
     private var failCount = 0
+    private var lastCallUiAt = 0L
+    private var lastCallUiId = ""
     private var paused = false
     private var netCallback: ConnectivityManager.NetworkCallback? = null
     private var myUserId = 0L
@@ -151,18 +153,17 @@ class ImForegroundService : Service() {
         val urlChanged = wsUrl != null && wsUrl != newUrl
         wsUrl = newUrl
 
-        // 已经在连且地址没变：绝不重建，否则每次进 App 都把连接打断一次
+        // 已经在连且地址没变：绝不重建。以前这里会把正在重连的连接再掐一次，
+        // 来电时界面一拉起就断线，断了服务端又补推来电，来回死循环。
         if (socket != null && !urlChanged) {
             if (connected == true) {
                 ImBus.emit(mapOf("type" to "_connected"))
-                return START_STICKY
+            } else {
+                // 断着的话，把排队等退避的那次重连提前做一次就行，不动现有连接
+                reconnectTask?.let { handler.removeCallbacks(it) }
+                retryCount = 0
+                if (reconnectTask == null) scheduleReconnect()
             }
-            // 还断着：把排队等退避的重连立刻提前做一次
-            reconnectTask?.let { handler.removeCallbacks(it) }
-            retryCount = 0
-            socket?.cancel()
-            socket = null
-            connect()
             return START_STICKY
         }
 
@@ -360,8 +361,14 @@ class ImForegroundService : Service() {
         }
     }
 
-    /** 来电时尝试把界面直接顶到最前 */
+    /** 来电时尝试把界面直接顶到最前（同一通电话只拉一次，避免疯狂弹） */
     private fun bringCallUi(callId: String, fromId: Long, fromName: String) {
+        // App 就在前台，界面自己会弹，不用再拉一次
+        if (ImBus.appInForeground) return
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (callId == lastCallUiId && now - lastCallUiAt < 30000) return
+        lastCallUiId = callId
+        lastCallUiAt = now
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M &&
             !android.provider.Settings.canDrawOverlays(this)
         ) {

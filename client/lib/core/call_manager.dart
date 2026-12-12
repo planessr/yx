@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 
+import 'native_bridge.dart';
+
 enum CallState {
   idle,       // 没有通话
   outgoing,   // 我打出去，等对方接
@@ -65,7 +67,9 @@ class CallManager extends ChangeNotifier {
   Future<List<Map<String, dynamic>>> _ice() async {
     if (_iceCache != null) return _iceCache!;
     try {
-      final list = await fetchIceServers();
+      // 拿中转配置不许拖太久，超时就用兜底地址，别把整通电话卡在这里
+      final list = await fetchIceServers()
+          .timeout(const Duration(seconds: 4), onTimeout: () => const []);
       _iceCache = list.isEmpty ? _fallbackIce : list;
     } catch (_) {
       _iceCache = _fallbackIce;
@@ -78,6 +82,14 @@ class CallManager extends ChangeNotifier {
   /// 主动拨打
   Future<void> start(int toUserId, String name) async {
     if (inCall) return;
+    // 主叫也得有麦克风，不然对方接了也是哑的
+    if (!await NativeBridge.hasMicPermission()) {
+      final ok = await NativeBridge.requestMicPermission();
+      if (!ok) {
+        endReason = '没有麦克风权限，请在系统设置里允许「萤讯」使用麦克风';
+        return;
+      }
+    }
     _reset();
     peerId = toUserId;
     peerName = name;
@@ -138,6 +150,16 @@ class CallManager extends ChangeNotifier {
     if (state != CallState.incoming || callId == null) return;
     _localOnly = false;
     _localTimer?.cancel();
+
+    // 没给麦克风权限的话，后面会一直卡在"正在接通"，先问一次
+    if (!await NativeBridge.hasMicPermission()) {
+      final ok = await NativeBridge.requestMicPermission();
+      if (!ok) {
+        _fail('没有麦克风权限，请在系统设置里允许「萤讯」使用麦克风');
+        return;
+      }
+    }
+
     state = CallState.connecting;
     notifyListeners();
     sendSignal('call_accept', {'call_id': callId});

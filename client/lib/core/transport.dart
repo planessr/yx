@@ -208,6 +208,8 @@ class NativeTransport implements RealtimeTransport {
               'data': {
                 'action': ev['action'] ?? '',
                 'call_id': ev['call_id'] ?? '',
+                'from': ev['from'] ?? 0,
+                'from_name': ev['from_name'] ?? '',
               },
             });
             break;

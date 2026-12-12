@@ -28,10 +28,12 @@ class MainActivity : FlutterActivity() {
         private const val CHANNEL_METHOD = "com.yingxun.im/service"
         private const val CHANNEL_EVENT = "com.yingxun.im/events"
         private const val REQ_NOTIFICATION = 2001
+        private const val REQ_MIC = 2002
     }
 
     private var eventSink: EventChannel.EventSink? = null
     private var pendingPermissionResult: MethodChannel.Result? = null
+    private var pendingMicResult: MethodChannel.Result? = null
 
     private val busListener: (Map<String, Any?>) -> Unit = { event ->
         runOnUiThread {
@@ -100,6 +102,19 @@ class MainActivity : FlutterActivity() {
                     "isRunning" -> result.success(ImForegroundService.running)
 
                     "isConnected" -> result.success(ImForegroundService.connected == true)
+
+                    "hasMicPermission" -> result.success(hasMic())
+
+                    "requestMicPermission" -> {
+                        if (hasMic()) {
+                            result.success(true)
+                        } else {
+                            pendingMicResult = result
+                            ActivityCompat.requestPermissions(
+                                this, arrayOf(Manifest.permission.RECORD_AUDIO), REQ_MIC
+                            )
+                        }
+                    }
 
                     "hasNotificationPermission" -> result.success(hasNotificationPermission())
 
@@ -259,6 +274,13 @@ class MainActivity : FlutterActivity() {
         grantResults: IntArray
     ) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == REQ_MIC) {
+            pendingMicResult?.success(
+                grantResults.isNotEmpty() &&
+                    grantResults[0] == PackageManager.PERMISSION_GRANTED
+            )
+            pendingMicResult = null
+        }
         if (requestCode == REQ_NOTIFICATION) {
             val granted = grantResults.isNotEmpty() &&
                 grantResults[0] == PackageManager.PERMISSION_GRANTED
@@ -367,6 +389,10 @@ class MainActivity : FlutterActivity() {
     }
 
     // ---------------- 权限 ----------------
+
+    private fun hasMic(): Boolean = ContextCompat.checkSelfPermission(
+        this, Manifest.permission.RECORD_AUDIO
+    ) == PackageManager.PERMISSION_GRANTED
 
     private fun hasNotificationPermission(): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return true

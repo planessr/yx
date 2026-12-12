@@ -157,6 +157,23 @@ class NativeBridge {
     }
   }
 
+  /// 打电话前必须确认能开麦，否则会一直卡在"正在接通"却没有任何提示
+  static Future<bool> hasMicPermission() async {
+    try {
+      return await _channel.invokeMethod<bool>('hasMicPermission') ?? true;
+    } catch (_) {
+      return true;
+    }
+  }
+
+  static Future<bool> requestMicPermission() async {
+    try {
+      return await _channel.invokeMethod<bool>('requestMicPermission') ?? true;
+    } catch (_) {
+      return true;
+    }
+  }
+
   /// 有没有"显示在其他应用上层"：有了这个，来电界面才能直接顶到桌面和别的 App 前面
   static Future<bool> canDrawOverlays() async {
     try {
