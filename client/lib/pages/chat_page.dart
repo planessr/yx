@@ -385,8 +385,13 @@ class _ChatPageState extends State<ChatPage> {
           ),
           const SizedBox(height: 6),
           const Text(
-            '还没有消息，发一句试试',
-            style: TextStyle(fontSize: 13, color: Color(0xFF8A939F)),
+            '总有属于自己的光在等你',
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontSize: 13,
+              letterSpacing: 0.6,
+              color: Color(0xFF8A939F),
+            ),
           ),
         ],
       ),

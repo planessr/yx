@@ -104,8 +104,12 @@ class _LoginPageState extends State<LoginPage> {
                 const SizedBox(height: 6),
                 Center(
                   child: Text(
-                    _isRegister ? '创建账号，开始聊天' : '欢迎回来',
-                    style: TextStyle(color: Yx.dim(context), fontSize: 14),
+                    _isRegister ? '创建账号，开始聊天' : '总有属于自己的光在等你',
+                    style: TextStyle(
+                      color: Yx.dim(context),
+                      fontSize: 13.5,
+                      letterSpacing: _isRegister ? 0 : 0.6,
+                    ),
                   ),
                 ),
                 const SizedBox(height: 32),
