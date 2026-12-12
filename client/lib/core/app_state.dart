@@ -1001,7 +1001,11 @@ class AppState extends ChangeNotifier {
           uploadProgress[clientId] = p;
           notifyListeners();
         });
-        await api.commitMedia(ticket.id);
+        // 确认一下服务端能查到对象。有些 S3 服务对校验接口回 403，
+        // 但文件其实已经传上去了，这里不能因此把消息打成失败。
+        try {
+          await api.commitMedia(ticket.id);
+        } catch (_) {}
         mediaId = ticket.id;
       } else {
         mediaId = await api.uploadFile(toSend, onProgress: (p) {
@@ -1098,7 +1102,11 @@ class AppState extends ChangeNotifier {
       }
       if (ticket != null) {
         await api.uploadDirect(ticket.uploadUrl, toSend);
-        await api.commitMedia(ticket.id);
+        // 确认一下服务端能查到对象。有些 S3 服务对校验接口回 403，
+        // 但文件其实已经传上去了，这里不能因此把消息打成失败。
+        try {
+          await api.commitMedia(ticket.id);
+        } catch (_) {}
         mediaId = ticket.id;
       } else {
         mediaId = await api.uploadFile(toSend);

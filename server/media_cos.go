@@ -101,22 +101,46 @@ func (s *Server) handleMediaCommit(w http.ResponseWriter, r *http.Request, me in
 		return
 	}
 
-	size, err := cosHeadSize(m.Path)
+	size, err := objObjectSize(m.Path)
 	if err != nil {
-		log.Printf("[对象存储] 校验失败 %s：%v", m.Path, err)
-		fail(w, 422, "文件没有传成功")
+		if err == errNotUploaded {
+			log.Printf("[对象存储] 文件不存在 %s", m.Path)
+			fail(w, 422, "文件没有传成功")
+			return
+		}
+		// 有些 S3 兼容服务（R2、七牛等）对预签名 HEAD 返回 403，
+		// 但文件其实已经 PUT 上去了，这里不要卡住用户发消息。
+		log.Printf("[对象存储] 校验不了大小，按已上传放行 %s：%v", m.Path, err)
+		ok(w, map[string]interface{}{"size": m.Size})
 		return
 	}
 	ok(w, map[string]interface{}{"size": size})
 }
 
-// 问对象存储这个文件多大，顺便确认它真存在
-func cosHeadSize(key string) (int64, error) {
-	req, err := http.NewRequest("HEAD", obj.HeadURL(key, 10*time.Minute), nil)
+// 问对象存储这个文件多大，顺便确认它真存在。
+// 用 GET + Range 取一个字节，比 HEAD 兼容性好：部分 S3 兼容服务不支持预签名 HEAD。
+func objObjectSize(key string) (int64, error) {
+	client := &http.Client{Timeout: 20 * time.Second}
+
+	// 先试 HEAD，省流量
+	if req, err := http.NewRequest("HEAD", obj.HeadURL(key, 10*time.Minute), nil); err == nil {
+		if resp, e := client.Do(req); e == nil {
+			resp.Body.Close()
+			if resp.StatusCode == 404 {
+				return 0, errNotUploaded
+			}
+			if resp.StatusCode == 200 {
+				return resp.ContentLength, nil
+			}
+		}
+	}
+
+	// HEAD 被拒就走 GET
+	req, err := http.NewRequest("GET", obj.DownloadURL(key, 10*time.Minute), nil)
 	if err != nil {
 		return 0, err
 	}
-	client := &http.Client{Timeout: 20 * time.Second}
+	req.Header.Set("Range", "bytes=0-0")
 	resp, err := client.Do(req)
 	if err != nil {
 		return 0, err
@@ -127,6 +151,14 @@ func cosHeadSize(key string) (int64, error) {
 	}
 	if resp.StatusCode >= 300 {
 		return 0, errStatus(resp.StatusCode)
+	}
+	// Content-Range: bytes 0-0/123456
+	if cr := resp.Header.Get("Content-Range"); cr != "" {
+		if i := strings.LastIndex(cr, "/"); i > 0 {
+			if n, e := strconv.ParseInt(strings.TrimSpace(cr[i+1:]), 10, 64); e == nil {
+				return n, nil
+			}
+		}
 	}
 	return resp.ContentLength, nil
 }
