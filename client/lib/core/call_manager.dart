@@ -43,6 +43,9 @@ class CallManager extends ChangeNotifier {
   List<Map<String, dynamic>>? _iceCache;
   Timer? _ticker;
   Timer? _localTimer;
+  Timer? _connectTimer;
+  String? _earlyOffer;          // 响铃时就先到的 offer，接听时直接拿来用
+  bool _answerSent = false;
   bool _localOnly = false;
   bool _offerSent = false;
 
@@ -138,14 +141,37 @@ class CallManager extends ChangeNotifier {
     state = CallState.connecting;
     notifyListeners();
     sendSignal('call_accept', {'call_id': callId});
+    _watchConnect();
 
     try {
       await _preparePeer();
       await _openMic();
-      // 等对方的 offer 过来
+      // 响铃期间就先到的 offer，直接拿来应答，不用干等
+      final early = _earlyOffer;
+      if (early != null && early.isNotEmpty) {
+        _earlyOffer = null;
+        await _applyOffer(early);
+      }
     } catch (e) {
       _fail('接听失败：$e');
     }
+  }
+
+  /// 接听后迟迟连不上：先让对方重发 offer，再不行就明确报错，别一直转圈
+  void _watchConnect() {
+    _connectTimer?.cancel();
+    _connectTimer = Timer(const Duration(seconds: 4), () {
+      if (state != CallState.connecting) return;
+      if (!_answerSent) {
+        // 对方的 offer 没收到，喊它重发一次
+        sendSignal('webrtc_need_offer', {'call_id': callId});
+        _connectTimer = Timer(const Duration(seconds: 14), () {
+          if (state == CallState.connecting) {
+            _fail('网络打不通，一直没连上对方（跨网通话要在服务器上配好通话中转）');
+          }
+        });
+      }
+    });
   }
 
   /// 拒接
@@ -226,7 +252,19 @@ class CallManager extends ChangeNotifier {
         break;
 
       case 'webrtc_offer':
+        // 还响着铃就先收着：这时候直接建连会跟"接听"打架，导致点了接听却一直转圈
+        if (state == CallState.incoming) {
+          _earlyOffer = d['sdp'] as String? ?? '';
+          break;
+        }
         _onOffer(d);
+        break;
+
+      case 'webrtc_need_offer':
+        // 对方没收到我的 offer：重新开一轮
+        if (state == CallState.connecting || state == CallState.active) {
+          _restartOffer();
+        }
         break;
 
       case 'webrtc_answer':
@@ -267,18 +305,34 @@ class CallManager extends ChangeNotifier {
         await _preparePeer();
         await _openMic();
       }
-      final sdp = d['sdp'] as String? ?? '';
-      if (sdp.isEmpty) return;
-      await _pc!.setRemoteDescription(RTCSessionDescription(sdp, 'offer'));
-      final answer = await _pc!.createAnswer({'offerToReceiveAudio': true});
-      await _pc!.setLocalDescription(answer);
-      sendSignal('webrtc_answer', {
-        'call_id': callId,
-        'sdp': answer.sdp,
-        'sdp_type': 'answer',
-      });
+      await _applyOffer(d['sdp'] as String? ?? '');
     } catch (e) {
       _fail('接听协商失败：$e');
+    }
+  }
+
+  Future<void> _applyOffer(String sdp) async {
+    if (sdp.isEmpty || _pc == null) return;
+    await _pc!.setRemoteDescription(RTCSessionDescription(sdp, 'offer'));
+    final answer = await _pc!.createAnswer({'offerToReceiveAudio': true});
+    await _pc!.setLocalDescription(answer);
+    _answerSent = true;
+    sendSignal('webrtc_answer', {
+      'call_id': callId,
+      'sdp': answer.sdp,
+      'sdp_type': 'answer',
+    });
+  }
+
+  /// 重开一轮协商（对方没收到 offer 时用）
+  Future<void> _restartOffer() async {
+    try {
+      await _pc?.close();
+      _pc = null;
+      _answerSent = false;
+      await _dialerFlow();
+    } catch (e) {
+      _fail('重新协商失败：$e');
     }
   }
 
@@ -361,6 +415,8 @@ class CallManager extends ChangeNotifier {
   }
 
   void _markConnected() {
+    _connectTimer?.cancel();
+    _connectTimer = null;
     if (state == CallState.active) return;
     if (state != CallState.connecting && state != CallState.outgoing) return;
     state = CallState.active;
@@ -417,6 +473,10 @@ class CallManager extends ChangeNotifier {
     _pc?.close();
     _pc = null;
     _offerSent = false;
+    _answerSent = false;
+    _earlyOffer = null;
+    _connectTimer?.cancel();
+    _connectTimer = null;
     connectedAt = 0;
     Helper.setSpeakerphoneOn(false);
   }

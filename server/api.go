@@ -327,6 +327,7 @@ func (s *Server) deliverMessage(chatID, senderID int64, clientMsgID, typ, text s
 	// 带上发送者昵称，客户端在后台收到推送时直接用于通知标题
 	if u, err := s.store.GetUserByID(senderID); err == nil {
 		msg.SenderNickname = u.Nickname
+		msg.SenderAvatar = u.Avatar
 	}
 	s.hub.BroadcastChat(chatID, Event{Type: "message.new", Data: msg}, 0)
 	return msg, nil

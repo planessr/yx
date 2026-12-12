@@ -1,3 +1,4 @@
+import 'build_info.dart';
 import 'dart:async';
 import 'dart:io';
 
@@ -63,7 +64,11 @@ class AppState extends ChangeNotifier {
   final Map<int, DateTime> _typingAt = {};
 
   /// 通知栏接听后，等来电事件到达再真正接通
-  bool _pendingAccept = false;
+  // 从通知点"接听"时记下是哪一通、什么时候点的。
+  // 以前只用一个布尔，一旦当时没接上，后面每一通来电都会自动被接起来，
+  // 表现就是"还没接就自己变成正在接通/连接中"，而且再也接不通。
+  String? _pendingAcceptCallId;
+  DateTime? _pendingAcceptAt;
 
   /// 语音通话状态机
   late final CallManager call = CallManager(
@@ -250,6 +255,18 @@ class AppState extends ChangeNotifier {
 
   Future<void> init() async {
     _prefs = await SharedPreferences.getInstance();
+
+    // 应用内覆盖升级后，旧版本留下的缓存可能和新版对不上，会表现成一堆莫名其妙的毛病
+    // （通知不出、界面卡、头像错乱……）。这里发现构建版本变了就先自动清一次本地缓存，
+    // 登录状态和服务器上的聊天记录都不动，只是把本地的附件和临时数据重来一遍。
+    final lastSha = _prefs?.getString('last_build_sha');
+    if (lastSha != null && lastSha.isNotEmpty && lastSha != 'dev' && lastSha != kBuildSha) {
+      await clearLocalCache();
+    }
+    if (kBuildSha != 'dev') {
+      await _prefs?.setString('last_build_sha', kBuildSha);
+    }
+
     // 更新用的加速源先认出来，后面检查更新不用等
     UpdateService.warmUp();
     // 上次存的附件先认回来，省得重复下载（服务端那份可能已经被清了）
@@ -585,7 +602,8 @@ class AppState extends ChangeNotifier {
           if (call.state == CallState.incoming) {
             call.accept();
           } else {
-            _pendingAccept = true;
+            _pendingAcceptCallId = data['call_id'] as String? ?? '';
+            _pendingAcceptAt = DateTime.now();
           }
         } else if (data['action'] == 'reject') {
           if (call.inCall) call.reject();
@@ -595,10 +613,18 @@ class AppState extends ChangeNotifier {
 
       call.handleEvent(type, data);
 
-      // 来电刚建立，又有待处理的接听动作，直接接起来
-      if (type == 'call_incoming' && _pendingAccept) {
-        _pendingAccept = false;
-        call.accept();
+      // 来电刚建立，又有刚点的接听动作：必须是同一通电话、且 12 秒内点的才算
+      if (type == 'call_incoming') {
+        final at = _pendingAcceptAt;
+        final pid = _pendingAcceptCallId;
+        final id = data['call_id'] as String? ?? '';
+        final fresh = at != null &&
+            DateTime.now().difference(at) < const Duration(seconds: 12);
+        if (fresh && pid != null && (pid.isEmpty || pid == id)) {
+          _pendingAcceptCallId = null;
+          _pendingAcceptAt = null;
+          call.accept();
+        }
       }
       return;
     }

@@ -305,7 +305,7 @@ func (h *Hub) handleInbound(c *wsClient, ev InboundEvent) {
 		h.calls.End(ev.Data.CallID)
 
 	// ---- 媒体通道协商，原样转给对方 ----
-	case "webrtc_offer", "webrtc_answer", "webrtc_ice":
+	case "webrtc_offer", "webrtc_answer", "webrtc_ice", "webrtc_need_offer":
 		if _, ok := h.calls.get(ev.Data.CallID, c.userID); !ok {
 			return
 		}

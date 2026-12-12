@@ -33,6 +33,8 @@ type Message struct {
 	Media *Media `json:"media,omitempty"`
 	// 仅实时推送时填充，供客户端通知栏显示"谁发的"
 	SenderNickname string `json:"sender_nickname,omitempty"`
+	// 通知栏大图用：发送者的头像（相对路径或完整地址）
+	SenderAvatar string `json:"sender_avatar,omitempty"`
 }
 
 // 附件（图片或视频）

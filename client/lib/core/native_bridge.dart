@@ -157,6 +157,23 @@ class NativeBridge {
     }
   }
 
+  /// 有没有"显示在其他应用上层"：有了这个，来电界面才能直接顶到桌面和别的 App 前面
+  static Future<bool> canDrawOverlays() async {
+    try {
+      return await _channel.invokeMethod<bool>('canDrawOverlays') ?? true;
+    } catch (_) {
+      return true;
+    }
+  }
+
+  static Future<bool> openOverlaySetting() async {
+    try {
+      return await _channel.invokeMethod<bool>('openOverlaySetting') ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
   static Future<void> cancelAllNotifications() async {
     if (!supported) return;
     try {

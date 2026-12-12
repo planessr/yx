@@ -21,6 +21,7 @@ class _PermissionPageState extends State<PermissionPage> {
   bool _autoStartTapped = false;
   bool _notifyOn = true;
   bool _fullScreenOk = true;
+  bool _overlayOk = true;
 
   @override
   void initState() {
@@ -33,12 +34,14 @@ class _PermissionPageState extends State<PermissionPage> {
     final battery = await NativeBridge.isIgnoringBatteryOptimizations();
     final on = await NativeBridge.getMessageNotify();
     final fs = await NativeBridge.canUseFullScreenIntent();
+    final ov = await NativeBridge.canDrawOverlays();
     if (!mounted) return;
     setState(() {
       _notifyOk = notify;
       _batteryOk = battery;
       _notifyOn = on;
       _fullScreenOk = fs;
+      _overlayOk = ov;
       _loading = false;
     });
   }
@@ -117,7 +120,7 @@ class _PermissionPageState extends State<PermissionPage> {
                   const Padding(
                     padding: EdgeInsets.only(bottom: 12, left: 4),
                     child: Text(
-                      '四步做完，锁屏和切到后台也能收到消息，来电直接弹出来',
+                      '做完这几步，锁屏和后台也能收消息，来电会直接弹到最前面',
                       style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
                     ),
                   ),
@@ -179,6 +182,20 @@ class _PermissionPageState extends State<PermissionPage> {
                       actionText: '去开启',
                       onAction: () async {
                         await NativeBridge.openFullScreenIntentSetting();
+                        await Future.delayed(const Duration(seconds: 1));
+                        await _refresh();
+                      },
+                    ),
+                  if (!_overlayOk)
+                    _stepCard(
+                      index: 5,
+                      title: '允许显示在其他应用上层',
+                      desc: '手机上打进来的时候，要靠这个权限才能把通话界面直接顶到桌面、别的应用和锁屏上面；'
+                          '不开的话会一直只是一条通知。',
+                      done: false,
+                      actionText: '去开启',
+                      onAction: () async {
+                        await NativeBridge.openOverlaySetting();
                         await Future.delayed(const Duration(seconds: 1));
                         await _refresh();
                       },

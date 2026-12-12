@@ -360,6 +360,43 @@ class ImForegroundService : Service() {
         }
     }
 
+    /** 来电时尝试把界面直接顶到最前 */
+    private fun bringCallUi(callId: String, fromId: Long, fromName: String) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M &&
+            !android.provider.Settings.canDrawOverlays(this)
+        ) {
+            return
+        }
+        try {
+            startActivity(Intent(this, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
+                putExtra("call_action", "open")
+                putExtra("from_call", true)
+                putExtra("call_id", callId)
+                putExtra("from_id", fromId)
+                putExtra("from_name", fromName)
+            })
+        } catch (_: Exception) {
+        }
+    }
+
+    /** 通知栏大图用的头像地址：完整地址直接用，否则按用户编号拼一个 */
+    private fun avatarUrlFor(data: org.json.JSONObject): String {
+        val saved = data.optString("sender_avatar")
+        if (saved.startsWith("http")) return saved
+        if (saved.isNotEmpty() && saved.startsWith("/")) {
+            return baseHttp() + saved
+        }
+        val sid = data.optLong("sender_id")
+        if (sid <= 0) return ""
+        return baseHttp() + "/api/v1/avatar/" + sid
+    }
+
+    private fun baseHttp(): String {
+        val p = getSharedPreferences(PREFS, MODE_PRIVATE)
+        return (p.getString(K_BASE_URL, "") ?: "").trimEnd('/')
+    }
+
     private fun scheduleReconnect() {
         if (destroyed || paused) return
         if (!isOnline()) return
@@ -499,6 +536,9 @@ class ImForegroundService : Service() {
             val nick = data.optString("from_name").ifBlank { "有人" }
             if (callId.isNotEmpty() && fromId != myUserId) {
                 ImCallNotifications.showIncoming(this, callId, nick, fromId)
+                // 有"显示在其他应用上层"权限的机型，直接把来电界面拉到最前面，
+                // 锁屏、桌面、别的 App 里都能弹出来，不用等系统那条横幅
+                bringCallUi(callId, fromId, nick)
             }
         }
 
@@ -517,7 +557,9 @@ class ImForegroundService : Service() {
             val body = notificationText(data)
             if (body.isNotBlank()) {
                 val n = ImNotifications.bumpUnread(this, chatId)
-                ImNotifications.showMessage(this, chatId, nick, body, n)
+                ImNotifications.showMessage(
+                    this, chatId, nick, body, n, avatarUrlFor(data)
+                )
             }
         }
     }

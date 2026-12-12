@@ -128,6 +128,33 @@ class MainActivity : FlutterActivity() {
                         result.success(true)
                     }
 
+                    "canDrawOverlays" -> {
+                        val ok = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                            Settings.canDrawOverlays(this)
+                        } else true
+                        result.success(ok)
+                    }
+
+                    "openOverlaySetting" -> {
+                        var ok = false
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                            try {
+                                startActivity(
+                                    Intent(
+                                        Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                        Uri.parse("package:$packageName")
+                                    )
+                                )
+                                ok = true
+                            } catch (_: Exception) {
+                                ok = false
+                            }
+                        } else {
+                            ok = true
+                        }
+                        result.success(ok)
+                    }
+
                     "canUseFullScreenIntent" -> {
                         val ok = if (Build.VERSION.SDK_INT >= 34) {
                             (getSystemService(NOTIFICATION_SERVICE) as NotificationManager)
@@ -317,6 +344,12 @@ class MainActivity : FlutterActivity() {
     /** 用 FileProvider 把下载好的 APK 交给系统安装器 */
     private fun installApk(path: String?): Boolean {
         if (path == null) return false
+        // 覆盖安装不算"装新应用"，权限可能被系统收回，这里再确认一次，
+        // 没有就先跳授权页，而不是直接调安装器然后什么都不发生
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !canInstallPackages()) {
+            openInstallSetting()
+            return false
+        }
         return try {
             val f = File(path)
             if (!f.exists() || f.length() <= 0) return false

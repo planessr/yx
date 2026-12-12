@@ -129,7 +129,14 @@ object ImNotifications {
     }
 
     /** 一条新消息通知，同一个会话复用同一个通知 id，后到的消息覆盖前面的 */
-    fun showMessage(ctx: Context, chatId: Long, title: String, body: String, count: Int = 1) {
+    fun showMessage(
+        ctx: Context,
+        chatId: Long,
+        title: String,
+        body: String,
+        count: Int = 1,
+        avatarUrl: String? = null
+    ) {
         if (!notifyEnabled(ctx)) return
         val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
 
@@ -145,7 +152,7 @@ object ImNotifications {
         )
 
         val text = if (count > 1) "$body（共 $count 条未读）" else body
-        val notification = NotificationCompat.Builder(ctx, CHANNEL_MESSAGES)
+        val builder = NotificationCompat.Builder(ctx, CHANNEL_MESSAGES)
             .setSmallIcon(R.drawable.ic_stat_yingxun)
             .setContentTitle(title)
             .setContentText(text)
@@ -159,12 +166,62 @@ object ImNotifications {
             .setOnlyAlertOnce(false)
             .setGroup("im_chat_" + chatId)
             .setDefaults(NotificationCompat.DEFAULT_ALL)
-            .build()
 
         try {
-            nm.notify(notifId(chatId), notification)
+            nm.notify(notifId(chatId), builder.build())
         } catch (_: SecurityException) {
             // 用户没给通知权限，静默失败即可
+        }
+
+        // 头像下载好了再补一张大图上去：不阻塞收消息，下载失败也不影响通知
+        if (!avatarUrl.isNullOrBlank()) {
+            Thread {
+                val bmp = loadAvatar(avatarUrl) ?: return@Thread
+                if (!notifyEnabled(ctx)) return@Thread
+                try {
+                    val withAvatar = NotificationCompat.Builder(ctx, CHANNEL_MESSAGES)
+                        .setSmallIcon(R.drawable.ic_stat_yingxun)
+                        .setLargeIcon(bmp)
+                        .setContentTitle(title)
+                        .setContentText(text)
+                        .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+                        .setNumber(count)
+                        .setAutoCancel(true)
+                        .setContentIntent(pi)
+                        .setPriority(NotificationCompat.PRIORITY_HIGH)
+                        .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+                        .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+                        .setOnlyAlertOnce(true)
+                        .setGroup("im_chat_" + chatId)
+                        .build()
+                    nm.notify(notifId(chatId), withAvatar)
+                } catch (_: Exception) {
+                }
+            }.start()
+        }
+    }
+
+    /** 拉对方头像，限制大小，失败就当没有 */
+    private fun loadAvatar(url: String): android.graphics.Bitmap? {
+        var conn: java.net.HttpURLConnection? = null
+        return try {
+            conn = (java.net.URL(url).openConnection() as java.net.HttpURLConnection).apply {
+                connectTimeout = 5000
+                readTimeout = 5000
+                instanceFollowRedirects = true
+            }
+            if (conn.responseCode != 200) return null
+            val bytes = conn.inputStream.use { it.readBytes() }
+            if (bytes.isEmpty() || bytes.size > 3 * 1024 * 1024) return null
+            val bmp = android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                ?: return null
+            // 通知栏用不到大图，缩到 256 省内存
+            val side = 256
+            android.graphics.Bitmap.createScaledBitmap(bmp, side, side, true)
+        } catch (_: Exception) {
+            null
+        } finally {
+            conn?.disconnect()
         }
     }
 
