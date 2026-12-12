@@ -347,6 +347,19 @@ class ApiClient {
     return savePath;
   }
 
+  /// 上报通话进度：接不通时能在服务端日志里看到卡在哪一步，不用猜
+  Future<void> callDiag(String callId, String step, [String detail = '']) async {
+    try {
+      await _request('POST', '/api/v1/call/diag', body: {
+        'call_id': callId,
+        'step': step,
+        'detail': detail,
+      });
+    } catch (_) {
+      // 诊断上报失败不影响通话本身
+    }
+  }
+
   /// 拉连麦配置（STUN / TURN），服务端配了自建中转服就会带上
   Future<List<Map<String, dynamic>>> iceServers() async {
     final data = await _request('GET', '/api/v1/ice') as Map<String, dynamic>;

@@ -22,7 +22,10 @@ class CallManager extends ChangeNotifier {
   /// 拉取连麦配置（STUN / TURN）
   final Future<List<Map<String, dynamic>>> Function() fetchIceServers;
 
-  CallManager({required this.sendSignal, required this.fetchIceServers});
+  /// 把通话每一步报给服务端，接不通时能直接从服务器日志看出卡点
+  final void Function(String callId, String step)? onDiag;
+
+  CallManager({required this.sendSignal, required this.fetchIceServers, this.onDiag});
 
   CallState state = CallState.idle;
   String? callId;
@@ -55,11 +58,15 @@ class CallManager extends ChangeNotifier {
   final List<String> diag = [];
   void _log(String m) {
     diag.add(m);
+    try {
+      onDiag?.call(callId ?? '', m);
+    } catch (_) {}
     if (diag.length > 30) diag.removeAt(0);
     notifyListeners();
   }
   String get lastDiag => diag.isEmpty ? '' : diag.last;
   String? _earlyOffer;          // 响铃时就先到的 offer，接听时直接拿来用
+  String? _orphanOffer;         // 连"来电"都还没通知到就先到的 offer，等来电信息到了再认领
   bool _answerSent = false;
   bool _localOnly = false;
   bool _offerSent = false;
@@ -132,6 +139,12 @@ class CallManager extends ChangeNotifier {
     peerId = (d['from'] as num?)?.toInt() ?? 0;
     peerName = d['from_name'] as String? ?? '对方';
     state = CallState.incoming;
+    // 之前留着的那份"早到的连接请求"，现在知道它属于这通了
+    final orphan = _orphanOffer;
+    if (orphan != null && orphan.isNotEmpty && _earlyOffer == null) {
+      _earlyOffer = orphan;
+    }
+    _orphanOffer = null;
     _log('收到来电（${d['from_name'] ?? '对方'}）');
     notifyListeners();
     _startTimeout();
@@ -147,6 +160,11 @@ class CallManager extends ChangeNotifier {
     peerId = from;
     peerName = name.isEmpty ? '对方' : name;
     state = CallState.incoming;
+    final orphan = _orphanOffer;
+    if (orphan != null && orphan.isNotEmpty && _earlyOffer == null) {
+      _earlyOffer = orphan;
+    }
+    _orphanOffer = null;
     _localOnly = true;
     notifyListeners();
     _startTimeout();
@@ -365,7 +383,15 @@ class CallManager extends ChangeNotifier {
   }
 
   Future<void> _onOffer(Map<String, dynamic> d) async {
-    if (callId == null) return;
+    final sdp = d['sdp'] as String? ?? '';
+    // 界面才刚被拉起来时，"连接请求"可能比"来电通知"先到（原生层补发的顺序）。
+    // 这时还没有通话编号，以前会直接丢掉，对方就只能一直等，表现就是卡在"正在接通"。
+    // 先把它留着，等来电信息到了再接上。
+    if (callId == null) {
+      if (sdp.isNotEmpty) _orphanOffer = sdp;
+      _log('连接请求早到了，先留着等来电信息');
+      return;
+    }
     try {
       // 两边都主动发起了（对方没等到我的请求就自己发），以对方那份为准
       if (_offerSent) {
@@ -565,6 +591,8 @@ class CallManager extends ChangeNotifier {
   }
 
   void _stopMedia() {
+    _earlyOffer = null;
+    _orphanOffer = null;
     _ticker?.cancel();
     _ticker = null;
     _timeoutTimer?.cancel();

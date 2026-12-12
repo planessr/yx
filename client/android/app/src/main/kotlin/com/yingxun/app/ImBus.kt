@@ -84,6 +84,9 @@ object ImBus {
         }
     }
 
+    /** 还有没有没送出去的 */
+    fun hasPending(): Boolean = pendingSignals.isNotEmpty()
+
     /** 界面订阅上来后，把之前没送到的通话信令补发一遍 */
     fun flushPendingSignals(send: (Map<String, Any?>) -> Unit) {
         val now = System.currentTimeMillis()

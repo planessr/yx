@@ -106,6 +106,10 @@ func main() {
 
 	// 连麦配置：走不走自建中转服由这里决定
 	mux.HandleFunc("GET /api/v1/ice", srv.authMiddleware(srv.handleICE))
+	// 通话进度上报（只写日志，方便排查接不通）
+	mux.HandleFunc("POST /api/v1/call/diag", srv.authMiddleware(func(w http.ResponseWriter, r *http.Request) {
+		srv.handleCallDiag(w, r, uid(r))
+	}))
 
 	// 好友
 	mux.HandleFunc("GET /api/v1/friends", srv.authMiddleware(func(w http.ResponseWriter, r *http.Request) {

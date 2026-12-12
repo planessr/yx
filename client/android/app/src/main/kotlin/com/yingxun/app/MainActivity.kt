@@ -12,6 +12,8 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.os.PowerManager
 import android.provider.Settings
 import androidx.core.app.ActivityCompat
@@ -45,6 +47,9 @@ class MainActivity : FlutterActivity() {
         }
     }
 
+    private val flushHandler = Handler(Looper.getMainLooper())
+    private var flushTick: Runnable? = null
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         handleNotificationIntent(intent)
@@ -58,9 +63,9 @@ class MainActivity : FlutterActivity() {
                 override fun onListen(arguments: Any?, events: EventChannel.EventSink?) {
                     eventSink = events
                     ImBus.subscribe(busListener)
-                    // 界面刚起来时，把 App 没在前台那段时间收到的通话信令补发一遍
-                    ImBus.flushPendingSignals { ev -> events?.success(ev) }
-                    // 冷启动时通知点击早于 Flutter 就绪，这里补发
+                    // 顺序很重要：先告诉界面"有人打进来了"，再补发连接请求。
+                    // 反过来会让界面先收到一份还不认识是谁发来的连接请求，只能丢掉，
+                    // 然后就一直卡在"正在接通"——这就是被叫接不通的直接原因。
                     val pending = ImBus.consumePendingChatId()
                     if (pending > 0) {
                         events?.success(mapOf("type" to "open_chat", "chat_id" to pending))
@@ -73,10 +78,26 @@ class MainActivity : FlutterActivity() {
                         false -> events?.success(mapOf("type" to "_disconnected"))
                         null -> {}
                     }
+                    // 最后再把 App 不在前台期间收到的通话信令补发一遍
+                    ImBus.flushPendingSignals { ev -> events?.success(ev) }
+                    // 少数机型上"订阅还在但界面收不到"，补一个兜底轮询，别让信令烂在队列里
+                    flushTick?.let { flushHandler.removeCallbacks(it) }
+                    val tick = object : Runnable {
+                        override fun run() {
+                            if (ImBus.hasPending()) {
+                                ImBus.flushPendingSignals { ev -> eventSink?.success(ev) }
+                            }
+                            flushHandler.postDelayed(this, 400)
+                        }
+                    }
+                    flushTick = tick
+                    flushHandler.postDelayed(tick, 400)
                 }
 
                 override fun onCancel(arguments: Any?) {
                     ImBus.unsubscribe(busListener)
+                    flushTick?.let { flushHandler.removeCallbacks(it) }
+                    flushTick = null
                     eventSink = null
                 }
             })

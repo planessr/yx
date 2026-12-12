@@ -74,6 +74,7 @@ class AppState extends ChangeNotifier {
   late final CallManager call = CallManager(
     sendSignal: (type, data) => _rt?.sendEvent({'type': type, 'data': data}),
     fetchIceServers: () => api.iceServers(),
+    onDiag: (callId, step) => api.callDiag(callId, step),
   );
 
   /// 每条待发送媒体的上传进度，key 是 client_msg_id
