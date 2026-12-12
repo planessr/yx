@@ -67,6 +67,15 @@ android {
     packaging {
         jniLibs {
             excludes += setOf("lib/x86_64/**", "lib/armeabi-v7a/**")
+            // 把 .so 也压进包里：装的时候系统会解压，下载体积能小好几兆
+            useLegacyPackaging = true
+        }
+        resources {
+            excludes += setOf(
+                "META-INF/**/LICENSE.txt",
+                "META-INF/*.version",
+                "META-INF/com/android/build/**",
+            )
         }
     }
 
