@@ -49,6 +49,7 @@ type Media struct {
 	Height   int    `json:"height,omitempty"`
 	Size     int64  `json:"size,omitempty"`
 	Duration int    `json:"duration,omitempty"` // 视频或语音时长，秒
+	ThumbID  int64  `json:"thumb_id,omitempty"` // 缩略图文件编号，列表里先显示它
 	Original bool   `json:"original,omitempty"` // 是否按原图发送
 	Name     string `json:"name,omitempty"`     // 原始文件名，文件消息用
 }

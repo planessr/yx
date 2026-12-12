@@ -20,6 +20,7 @@ type presignReq struct {
 	Filename string `json:"filename"`
 	Size     int64  `json:"size"`
 	ChatID   int64  `json:"chat_id"`
+	Role     string `json:"role"` // thumb 表示这是缩略图
 }
 
 func (s *Server) handleMediaPresign(w http.ResponseWriter, r *http.Request, me int64) {
@@ -67,7 +68,7 @@ func (s *Server) handleMediaPresign(w http.ResponseWriter, r *http.Request, me i
 	}
 
 	key := cosKey(storagePrefix(), ext)
-	id, err := s.store.CreateMediaFile(key, storageKind(), kind, req.Size, me)
+	id, err := s.store.CreateMediaFile(key, storageKind(), kind, req.Size, me, req.Role)
 	if err != nil {
 		fail(w, 500, "创建失败")
 		return

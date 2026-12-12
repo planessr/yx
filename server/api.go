@@ -311,6 +311,13 @@ func (s *Server) handleSendMessage(w http.ResponseWriter, r *http.Request) {
 		}
 		req.Media.Size = f.Size
 		req.Media.URL = ""
+		// 缩略图也要是自己传的、还在的，否则直接丢掉
+		if req.Media.ThumbID > 0 {
+			tf, terr := s.store.GetMediaFile(req.Media.ThumbID)
+			if terr != nil || tf.DeletedAt != 0 || tf.UploaderID != me {
+				req.Media.ThumbID = 0
+			}
+		}
 	} else {
 		req.Media = nil
 	}
@@ -327,6 +334,11 @@ func (s *Server) handleSendMessage(w http.ResponseWriter, r *http.Request) {
 	if req.Media != nil && req.Media.ID > 0 {
 		if err := s.store.BindMediaFile(req.Media.ID, chatID, msg.ID, me); err != nil {
 			log.Printf("[附件] 绑定会话失败 #%d：%v", req.Media.ID, err)
+		}
+	}
+	if req.Media != nil && req.Media.ThumbID > 0 {
+		if err := s.store.BindMediaFile(req.Media.ThumbID, chatID, msg.ID, me); err != nil {
+			log.Printf("[附件] 缩略图绑定失败 #%d：%v", req.Media.ThumbID, err)
 		}
 	}
 	ok(w, msg)

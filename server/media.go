@@ -13,14 +13,13 @@ import (
 	"time"
 )
 
-// 中转文件的存活参数。
-// 接收方下载完成后，再等一会儿才真删——留出断线重试的余地。
-// 图片视频这类附件是聊天记录的一部分，不能像临时中转那样几天就清掉，
-// 否则用户换手机、清缓存后就永久看不到了，只能显示"文件已过期"。
+// 中转文件的存活参数。原图、原视频、文件都按"临时"处理：
+// 不管对方下没下载，到点就删，服务器和对象存储都不留。
+// 消息列表里看到的缩略图是另存的小图，体积只有几十 KB，长期保留。
 var (
-	mediaGrace = 365 * 24 * time.Hour // 投递完成后保留一年
-	mediaTTL   = 365 * 24 * time.Hour // 一直没人领也保留一年
-	cleanTicks = 30 * time.Second     // 清理扫描间隔
+	mediaGrace = 7 * 24 * time.Hour // 投递完成后 7 天删
+	mediaTTL   = 7 * 24 * time.Hour // 没人领也是 7 天删
+	cleanTicks = 30 * time.Second   // 清理扫描间隔
 )
 
 // 一条待中转的文件记录
@@ -29,6 +28,7 @@ type MediaFile struct {
 	Path        string // 本地相对路径，或对象存储里的键
 	Storage     string // local / cos
 	Kind        string // image / video
+	Role        string // thumb 表示缩略图，永不按 7 天清
 	Size        int64
 	UploaderID  int64
 	ChatID      int64
@@ -57,17 +57,23 @@ func (s *Store) mediaMigrate() error {
 	}
 	// 老库没有 storage 列，补上
 	_, _ = s.db.Exec(`ALTER TABLE media_files ADD COLUMN storage TEXT NOT NULL DEFAULT 'local'`)
+	// 缩略图表记：thumb 的小图不参与过期清理
+	_, _ = s.db.Exec(`ALTER TABLE media_files ADD COLUMN role TEXT NOT NULL DEFAULT ''`)
 	_, err = s.db.Exec(`CREATE INDEX IF NOT EXISTS idx_media_created ON media_files(created_at)`)
 	return err
 }
 
 // 上传完成后先占个位，此时还不知道属于哪个会话
-func (s *Store) CreateMediaFile(path, storage, kind string, size, uploaderID int64) (int64, error) {
+func (s *Store) CreateMediaFile(path, storage, kind string, size, uploaderID int64, role ...string) (int64, error) {
 	if storage == "" {
 		storage = "local"
 	}
-	res, err := s.db.Exec(`INSERT INTO media_files(path,storage,kind,size,uploader_id,created_at)
-		VALUES(?,?,?,?,?,?)`, path, storage, kind, size, uploaderID, nowMS())
+	r := ""
+	if len(role) > 0 {
+		r = role[0]
+	}
+	res, err := s.db.Exec(`INSERT INTO media_files(path,storage,kind,size,uploader_id,role,created_at)
+		VALUES(?,?,?,?,?,?,?)`, path, storage, kind, size, uploaderID, r, nowMS())
 	if err != nil {
 		return 0, err
 	}
@@ -90,10 +96,10 @@ func (s *Store) BindMediaFile(id, chatID, messageID, uploaderID int64) error {
 
 func (s *Store) GetMediaFile(id int64) (*MediaFile, error) {
 	m := &MediaFile{}
-	err := s.db.QueryRow(`SELECT id,path,storage,kind,size,uploader_id,chat_id,message_id,created_at,delivered_at,deleted_at
+	err := s.db.QueryRow(`SELECT id,path,storage,kind,size,uploader_id,chat_id,message_id,created_at,delivered_at,deleted_at,COALESCE(role,'')
 		FROM media_files WHERE id=?`, id).
 		Scan(&m.ID, &m.Path, &m.Storage, &m.Kind, &m.Size, &m.UploaderID, &m.ChatID, &m.MessageID,
-			&m.CreatedAt, &m.DeliveredAt, &m.DeletedAt)
+			&m.CreatedAt, &m.DeliveredAt, &m.DeletedAt, &m.Role)
 	if err != nil {
 		return nil, err
 	}
@@ -111,9 +117,10 @@ func (s *Store) AckMediaFile(id, userID int64) error {
 // 找出一批该删的记录：已投递过了等待期，或长期没人领
 func (s *Store) ExpiredMediaFiles(graceMS, ttlMS int64) ([]*MediaFile, error) {
 	now := nowMS()
-	rows, err := s.db.Query(`SELECT id,path,storage,kind,size,uploader_id,chat_id,message_id,created_at,delivered_at,deleted_at
+	rows, err := s.db.Query(`SELECT id,path,storage,kind,size,uploader_id,chat_id,message_id,created_at,delivered_at,deleted_at,COALESCE(role,'')
 		FROM media_files
 		WHERE deleted_at=0
+		AND COALESCE(role,'')<>'thumb'
 		AND path NOT IN (SELECT avatar FROM users WHERE avatar <> '')
 		AND (
 			(delivered_at>0 AND delivered_at < ?) OR
@@ -127,7 +134,7 @@ func (s *Store) ExpiredMediaFiles(graceMS, ttlMS int64) ([]*MediaFile, error) {
 	for rows.Next() {
 		m := &MediaFile{}
 		if err := rows.Scan(&m.ID, &m.Path, &m.Storage, &m.Kind, &m.Size, &m.UploaderID, &m.ChatID,
-			&m.MessageID, &m.CreatedAt, &m.DeliveredAt, &m.DeletedAt); err != nil {
+			&m.MessageID, &m.CreatedAt, &m.DeliveredAt, &m.DeletedAt, &m.Role); err != nil {
 			continue
 		}
 		out = append(out, m)

@@ -77,6 +77,7 @@ class Media {
   final int height;
   final int size;
   final int duration; // 视频或语音时长，秒
+  final int thumbId; // 缩略图编号，聊天列表里先显示这张小图
   final bool original; // 是否原图
   final String name; // 原始文件名，文件消息用
 
@@ -87,6 +88,7 @@ class Media {
     this.height = 0,
     this.size = 0,
     this.duration = 0,
+    this.thumbId = 0,
     this.original = false,
     this.name = '',
   });
@@ -98,6 +100,7 @@ class Media {
         height: (j['height'] as num?)?.toInt() ?? 0,
         size: (j['size'] as num?)?.toInt() ?? 0,
         duration: (j['duration'] as num?)?.toInt() ?? 0,
+        thumbId: (j['thumb_id'] as num?)?.toInt() ?? 0,
         original: j['original'] as bool? ?? false,
         name: j['name'] as String? ?? '',
       );
@@ -109,6 +112,7 @@ class Media {
         'height': height,
         'size': size,
         'duration': duration,
+        if (thumbId > 0) 'thumb_id': thumbId,
         'original': original,
         if (name.isNotEmpty) 'name': name,
       };
@@ -116,6 +120,7 @@ class Media {
   Media copyWith({int? id, int? width, int? height, int? size, bool? original}) => Media(
         id: id ?? this.id,
         url: url,
+        thumbId: thumbId,
         width: width ?? this.width,
         height: height ?? this.height,
         size: size ?? this.size,

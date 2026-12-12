@@ -231,7 +231,11 @@ class ApiClient {
   }
 
   /// 上传图片或视频，回调返回 0~1 的上传进度
-  Future<int> uploadFile(File file, {void Function(double)? onProgress}) async {
+  Future<int> uploadFile(
+    File file, {
+    void Function(double)? onProgress,
+    String role = '',
+  }) async {
     final size = await file.length();
     final name = file.path.split(Platform.pathSeparator).last;
     var sent = 0;
@@ -251,6 +255,7 @@ class ApiClient {
     final req = http.MultipartRequest('POST', _uri('/api/v1/upload'));
     if (token != null) req.headers['Authorization'] = 'Bearer $token';
     req.files.add(http.MultipartFile('file', stream, size, filename: name));
+    if (role.isNotEmpty) req.fields['role'] = role;
 
     http.StreamedResponse res;
     try {
@@ -274,14 +279,24 @@ class ApiClient {
 
   /// 问服务端要一个直传地址。服务端没配对象存储会返回 501。
   /// 返回 null 表示走老的本机上传。
-  Future<PresignTicket?> presign(String filename, int size, int chatId) async {
+  Future<PresignTicket?> presign(
+    String filename,
+    int size,
+    int chatId, {
+    String role = '',
+  }) async {
     final resp = await http.post(
       _uri('/api/v1/media/presign'),
       headers: {
         'Content-Type': 'application/json',
         if (token != null) 'Authorization': 'Bearer $token',
       },
-      body: jsonEncode({'filename': filename, 'size': size, 'chat_id': chatId}),
+      body: jsonEncode({
+        'filename': filename,
+        'size': size,
+        'chat_id': chatId,
+        if (role.isNotEmpty) 'role': role,
+      }),
     );
     if (resp.statusCode == 501) return null;
     Map<String, dynamic> json;

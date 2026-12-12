@@ -589,9 +589,11 @@ class _ChatPageState extends State<ChatPage> {
     final local = widget.app.mediaPathOf(m.media);
     final gone = widget.app.mediaGone(m.media);
 
-    // 本地没有就顺手拉一份，服务端那边随时可能清掉
-    if (!sending && local == null && !gone) {
-      widget.app.ensureMedia(m);
+    // 聊天列表里只用缩略图，原图等用户点开再下，省流量也省服务器
+    final thumb = widget.app.thumbPathOf(m.media);
+    final hasThumb = (m.media?.thumbId ?? 0) > 0;
+    if (!sending && local == null && hasThumb && thumb == null) {
+      widget.app.ensureThumb(m);
     }
 
     if (m.type == 'image') {
@@ -613,22 +615,22 @@ class _ChatPageState extends State<ChatPage> {
           fit: BoxFit.cover,
           errorBuilder: (c, e, s) => _mediaPlaceholder(),
         );
-      } else if (gone) {
+      } else if (thumb != null) {
+        img = Image.file(
+          File(thumb),
+          width: 200,
+          height: 200,
+          fit: BoxFit.cover,
+          errorBuilder: (c, e, s) => _mediaPlaceholder(),
+        );
+      } else if (gone && !hasThumb) {
         img = _mediaGoneBox();
       } else {
         img = _mediaLoadingBox();
       }
 
       return GestureDetector(
-        onTap: () {
-          if (local == null) return;
-          Navigator.of(context).push(
-            MaterialPageRoute(
-              builder: (_) =>
-                  ImageViewerPage(filePath: local, heroTag: 'img_${m.id}'),
-            ),
-          );
-        },
+        onTap: () => _openFullImage(m, local),
         onLongPress: () => _showMessageMenu(m),
         child: ClipRRect(
           borderRadius: BorderRadius.circular(12),
@@ -746,12 +748,7 @@ class _ChatPageState extends State<ChatPage> {
     // 视频
     final dur = m.media?.duration ?? 0;
     return GestureDetector(
-      onTap: () {
-        if (local == null) return;
-        Navigator.of(context).push(
-          MaterialPageRoute(builder: (_) => VideoPlayerPage(filePath: local)),
-        );
-      },
+      onTap: () => _openVideo(m, local),
       onLongPress: () => _showMessageMenu(m),
       child: ClipRRect(
         borderRadius: BorderRadius.circular(12),
@@ -761,16 +758,35 @@ class _ChatPageState extends State<ChatPage> {
           child: Stack(
             alignment: Alignment.center,
             children: [
-              Container(
-                decoration: const BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                    colors: [Color(0xFF243447), Color(0xFF101A26)],
+              if (thumb != null)
+                Positioned.fill(
+                  child: Image.file(
+                    File(thumb),
+                    fit: BoxFit.cover,
+                    errorBuilder: (c, e, st) => Container(
+                      decoration: const BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.topLeft,
+                          end: Alignment.bottomRight,
+                          colors: [Color(0xFF243447), Color(0xFF101A26)],
+                        ),
+                      ),
+                    ),
+                  ),
+                )
+              else
+                Container(
+                  decoration: const BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                      colors: [Color(0xFF243447), Color(0xFF101A26)],
+                    ),
                   ),
                 ),
-              ),
-              if (!sending && local != null)
+              if (thumb != null)
+                Container(color: Colors.black.withValues(alpha: 0.18)),
+              if (!sending && (local != null || thumb != null))
                 Container(
                   width: 48,
                   height: 48,
@@ -784,7 +800,7 @@ class _ChatPageState extends State<ChatPage> {
                     color: Color(0xFF14181F),
                   ),
                 ),
-              if (!sending && local == null && !gone)
+              if (!sending && local == null && !gone && thumb == null)
                 const SizedBox(
                   width: 26,
                   height: 26,
@@ -793,7 +809,7 @@ class _ChatPageState extends State<ChatPage> {
                     color: Colors.white70,
                   ),
                 ),
-              if (gone)
+              if (gone && thumb == null)
                 const Text(
                   '文件已过期',
                   style: TextStyle(color: Colors.white70, fontSize: 12),
@@ -832,6 +848,68 @@ class _ChatPageState extends State<ChatPage> {
           ),
         ),
       ),
+    );
+  }
+
+  /// 点开图片：原图还没下就现取一次，过期了只能看缩略图
+  Future<void> _openFullImage(Message m, String? local) async {
+    var path = local;
+    if (path == null) {
+      if (widget.app.mediaGone(m.media)) {
+        _toast('原图已过期，只能看缩略图了');
+        return;
+      }
+      widget.app.ensureMedia(m);
+      _toast('正在取原图…');
+      for (var i = 0; i < 50; i++) {
+        await Future.delayed(const Duration(milliseconds: 400));
+        path = widget.app.mediaPathOf(m.media);
+        if (path != null) break;
+        if (widget.app.mediaGone(m.media)) {
+          _toast('原图已过期，只能看缩略图了');
+          return;
+        }
+      }
+    }
+    if (path == null) {
+      _toast('网络不太好，稍后再点一次');
+      return;
+    }
+    if (!mounted) return;
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => ImageViewerPage(filePath: path!, heroTag: 'img_${m.id}'),
+      ),
+    );
+  }
+
+  /// 点开视频：同样点开才取原视频
+  Future<void> _openVideo(Message m, String? local) async {
+    var path = local;
+    if (path == null) {
+      if (widget.app.mediaGone(m.media)) {
+        _toast('视频已过期，只能看封面了');
+        return;
+      }
+      widget.app.ensureMedia(m);
+      _toast('正在取视频…');
+      for (var i = 0; i < 250; i++) {
+        await Future.delayed(const Duration(milliseconds: 400));
+        path = widget.app.mediaPathOf(m.media);
+        if (path != null) break;
+        if (widget.app.mediaGone(m.media)) {
+          _toast('视频已过期，只能看封面了');
+          return;
+        }
+      }
+    }
+    if (path == null) {
+      _toast('网络不太好，稍后再点一次');
+      return;
+    }
+    if (!mounted) return;
+    Navigator.of(context).push(
+      MaterialPageRoute(builder: (_) => VideoPlayerPage(filePath: path!)),
     );
   }
 

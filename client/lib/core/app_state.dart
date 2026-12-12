@@ -99,6 +99,40 @@ class AppState extends ChangeNotifier {
     return _mediaPaths[m.id];
   }
 
+  /// 缩略图本地路径（key 是缩略图文件编号）
+  final Map<int, String> _thumbPaths = {};
+  final Set<int> _thumbFetching = {};
+
+  String? thumbPathOf(Media? m) {
+    if (m == null || m.thumbId == 0) return null;
+    return _thumbPaths[m.thumbId];
+  }
+
+  /// 把缩略图拉下来。这张小图不会过期，聊天列表靠它显示
+  void ensureThumb(Message m) {
+    final media = m.media;
+    if (media == null || media.thumbId == 0) return;
+    final id = media.thumbId;
+    if (_thumbPaths.containsKey(id) || _thumbFetching.contains(id)) return;
+    _thumbFetching.add(id);
+    Future(() async {
+      try {
+        final dir = await _mediaDir();
+        final path = '${dir.path}/$id.t.jpg';
+        final f = File(path);
+        if (!await f.exists() || await f.length() == 0) {
+          await api.downloadMedia(id, path);
+        }
+        _thumbPaths[id] = path;
+        notifyListeners();
+      } catch (_) {
+        // 缩略图都拿不到就退回原来的占位样式
+      } finally {
+        _thumbFetching.remove(id);
+      }
+    });
+  }
+
   /// 这个附件是不是已经彻底没了
   bool mediaGone(Media? m) {
     if (m == null) return false;
@@ -123,7 +157,12 @@ class AppState extends ChangeNotifier {
         if (e is! File) continue;
         final name = e.path.split(Platform.pathSeparator).last;
         final id = int.tryParse(name.split('.').first);
-        if (id != null && id > 0) _mediaPaths[id] = e.path;
+        if (id == null || id <= 0) continue;
+        if (name.contains('.t.')) {
+          _thumbPaths[id] = e.path;
+        } else {
+          _mediaPaths[id] = e.path;
+        }
       }
       if (_mediaPaths.isNotEmpty) notifyListeners();
     } catch (_) {}
@@ -375,8 +414,10 @@ class AppState extends ChangeNotifier {
 
     // 内存里的也一起清，界面立刻变空
     _mediaPaths.clear();
+    _thumbPaths.clear();
     _mediaGone.clear();
     _mediaFetching.clear();
+    _thumbFetching.clear();
     messages.clear();
     chats = [];
     removedChatIds.clear();
@@ -1017,6 +1058,45 @@ class AppState extends ChangeNotifier {
     }
   }
 
+  /// 生成一张小缩略图：图片压到 360px，视频取首帧
+  Future<File?> _makeThumb(File src, String kind) async {
+    final tmp = await getTemporaryDirectory();
+    final stamp = DateTime.now().microsecondsSinceEpoch;
+    if (kind == 'image') {
+      final out = await FlutterImageCompress.compressAndGetFile(
+        src.absolute.path,
+        '${tmp.path}/yx_thumb_$stamp.jpg',
+        minWidth: 360,
+        quality: 62,
+      );
+      return out == null ? null : File(out.path);
+    }
+    try {
+      return await VideoCompress.getFileThumbnail(src.path, quality: 60);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// 缩略图上传失败不影响消息本身，所以整段都吞掉异常
+  Future<int> _uploadThumb(File f, int chatId) async {
+    final name = f.path.split(Platform.pathSeparator).last;
+    try {
+      final size = await f.length();
+      final t = await api.presign(name, size, chatId, role: 'thumb');
+      if (t != null) {
+        await api.uploadDirect(t.uploadUrl, f);
+        try {
+          await api.commitMedia(t.id);
+        } catch (_) {}
+        return t.id;
+      }
+      return await api.uploadFile(f, role: 'thumb');
+    } catch (_) {
+      return 0;
+    }
+  }
+
   /// 发送附件。[kind] 取 image / video / audio / file。
   /// [original] 只在图片上生效，为 true 表示按原图发送。
   Future<void> sendMedia(
@@ -1094,9 +1174,30 @@ class AppState extends ChangeNotifier {
       }
 
       final size = await toSend.length();
+
+      // 聊天里只放缩略图，原文件 7 天后服务端就删了，不占空间
+      var thumbId = 0;
+      if (kind == 'image' || kind == 'video') {
+        try {
+          final thumb = await _makeThumb(toSend, kind);
+          if (thumb != null) {
+            thumbId = await _uploadThumb(thumb, chatId);
+            if (thumbId > 0) {
+              try {
+                final dir = await _mediaDir();
+                final tp = '${dir.path}/$thumbId.t.jpg';
+                await thumb.copy(tp);
+                _thumbPaths[thumbId] = tp;
+              } catch (_) {}
+            }
+          }
+        } catch (_) {}
+      }
+
       final media = Media(
         id: mediaId,
         size: size,
+        thumbId: thumbId,
         original: original || kind != 'image',
         duration: duration,
         name: displayName ?? '',
