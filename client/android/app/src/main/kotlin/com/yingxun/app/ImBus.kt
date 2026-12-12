@@ -55,12 +55,45 @@ object ImBus {
         return p
     }
 
+    /**
+     * 界面临时没起来的时候（比如来电把 App 拉起来、Flutter 还在重建），
+     * 通话信令不能就这么丢掉，先存着，等界面订阅上来再补发。
+     * 这是"别人一打给我就接不通、我自己打出去却正常"的关键：被叫要靠这条通路收协商请求。
+     */
+    private class PendingSignal(val at: Long, val event: Map<String, Any?>)
+
+    private val pendingSignals = CopyOnWriteArrayList<PendingSignal>()
+
     fun emit(event: Map<String, Any?>) {
+        if (listeners.isEmpty()) {
+            val t = event["type"] as? String ?: ""
+            if (t.startsWith("call") || t.startsWith("webrtc_")) {
+                val now = System.currentTimeMillis()
+                pendingSignals.removeAll { now - it.at > 120000 }
+                pendingSignals.add(PendingSignal(now, event))
+                while (pendingSignals.size > 30) pendingSignals.removeAt(0)
+            }
+            return
+        }
         for (l in listeners) {
             try {
                 l(event)
             } catch (_: Throwable) {
                 // 单个订阅者异常不影响其他人
+            }
+        }
+    }
+
+    /** 界面订阅上来后，把之前没送到的通话信令补发一遍 */
+    fun flushPendingSignals(send: (Map<String, Any?>) -> Unit) {
+        val now = System.currentTimeMillis()
+        val list = pendingSignals.toList()
+        pendingSignals.clear()
+        for (p in list) {
+            if (now - p.at > 120000) continue
+            try {
+                send(p.event)
+            } catch (_: Throwable) {
             }
         }
     }

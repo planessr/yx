@@ -253,8 +253,10 @@ func (h *Hub) handleInbound(c *wsClient, ev InboundEvent) {
 
 	case "call_accept":
 		if sess, ok := h.calls.get(ev.Data.CallID, c.userID); !ok || sess.State != "ringing" {
+			log.Printf("[通话] 收到接听但通话不存在或已不是响铃状态 call=%s user=%d", ev.Data.CallID, c.userID)
 			return
 		}
+		log.Printf("[通话] %d 接听了 %s，通知主叫", c.userID, ev.Data.CallID)
 		h.calls.MarkActive(ev.Data.CallID)
 		if peer, ok := h.calls.Peer(ev.Data.CallID, c.userID); ok {
 			h.SendTo(peer, Event{Type: "call_accepted", Data: map[string]interface{}{
@@ -307,11 +309,16 @@ func (h *Hub) handleInbound(c *wsClient, ev InboundEvent) {
 	// ---- 媒体通道协商，原样转给对方 ----
 	case "webrtc_offer", "webrtc_answer", "webrtc_ice", "webrtc_need_offer":
 		if _, ok := h.calls.get(ev.Data.CallID, c.userID); !ok {
+			log.Printf("[通话] %s 的信令 %s 找不到通话记录，丢弃", ev.Data.CallID, ev.Type)
 			return
 		}
 		peer, ok := h.calls.Peer(ev.Data.CallID, c.userID)
 		if !ok {
+			log.Printf("[通话] %s 的信令 %s 找不到对端，丢弃", ev.Data.CallID, ev.Type)
 			return
+		}
+		if ev.Type != "webrtc_ice" {
+			log.Printf("[通话] %s 转发 %s：%d -> %d", ev.Data.CallID, ev.Type, c.userID, peer)
 		}
 		h.SendTo(peer, Event{Type: ev.Type, Data: map[string]interface{}{
 			"call_id":         ev.Data.CallID,
@@ -350,6 +357,7 @@ func (h *Hub) handleCallInvite(c *wsClient, to int64, media string) {
 		}
 	}
 
+	log.Printf("[通话] %d 呼叫 %d，通话号 %s", c.userID, to, callID)
 	h.SendTo(to, Event{Type: "call_incoming", Data: map[string]interface{}{
 		"call_id":   callID,
 		"from":      c.userID,

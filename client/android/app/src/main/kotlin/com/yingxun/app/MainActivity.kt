@@ -58,6 +58,8 @@ class MainActivity : FlutterActivity() {
                 override fun onListen(arguments: Any?, events: EventChannel.EventSink?) {
                     eventSink = events
                     ImBus.subscribe(busListener)
+                    // 界面刚起来时，把 App 没在前台那段时间收到的通话信令补发一遍
+                    ImBus.flushPendingSignals { ev -> events?.success(ev) }
                     // 冷启动时通知点击早于 Flutter 就绪，这里补发
                     val pending = ImBus.consumePendingChatId()
                     if (pending > 0) {
