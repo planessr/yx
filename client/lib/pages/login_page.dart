@@ -79,10 +79,7 @@ class _LoginPageState extends State<LoginPage> {
               children: [
                 // 品牌
                 Center(
-                  child: GestureDetector(
-                    // 长按 logo 才弹出服务器设置，界面上不露任何地址
-                    onLongPress: _busy ? null : _showServerDialog,
-                    child: ClipRRect(
+                  child: ClipRRect(
                       borderRadius: BorderRadius.circular(24),
                       child: Image.asset(
                         'assets/logo.png',
@@ -90,7 +87,6 @@ class _LoginPageState extends State<LoginPage> {
                         height: 88,
                         fit: BoxFit.cover,
                       ),
-                    ),
                   ),
                 ),
                 const SizedBox(height: 18),
@@ -226,42 +222,7 @@ class _LoginPageState extends State<LoginPage> {
     );
   }
 
-  /// 换服务器：搬到别的机器、换成 IP 直连，都在这里改
-  Future<void> _showServerDialog() async {
-    final c = TextEditingController(text: AppState.currentServer);
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('服务器地址'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text('填服务端地址，带端口。例如 http://1.2.3.4:8080',
-                style: TextStyle(fontSize: 12)),
-            const SizedBox(height: 10),
-            TextField(
-              controller: c,
-              keyboardType: TextInputType.url,
-              autofocus: true,
-              decoration: const InputDecoration(hintText: 'http://IP:8080'),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('取消')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('保存')),
-        ],
-      ),
-    );
-    if (ok != true) return;
-    final url = c.text.trim();
-    if (url.isEmpty) return;
-    await widget.app.setCustomServerEnabled(true);
-    await widget.app.setServer(url);
-    if (!mounted) return;
-    setState(() => _error = null);
-  }
+
 
   Widget _field({
     required TextEditingController controller,

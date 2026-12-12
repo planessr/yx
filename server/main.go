@@ -81,6 +81,7 @@ func main() {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", srv.handleHealth)
 
+	mux.HandleFunc("GET /download/{name}", srv.handleDownloadApk)
 	mux.HandleFunc("GET /api/v1/version", srv.handleVersion)
 
 	mux.HandleFunc("POST /api/v1/auth/register", srv.handleRegister)

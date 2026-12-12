@@ -22,19 +22,8 @@ class SettingsPage extends StatefulWidget {
 class _SettingsPageState extends State<SettingsPage> {
   AppState get app => widget.app;
 
-  int _tapCount = 0;
-  DateTime _lastTap = DateTime(1970);
 
   /// 连点七次版本号才出现，平时用户看不到地址入口
-  void _tapVersion() {
-    final now = DateTime.now();
-    if (now.difference(_lastTap).inSeconds > 2) _tapCount = 0;
-    _lastTap = now;
-    _tapCount++;
-    if (_tapCount < 7) return;
-    _tapCount = 0;
-    _showServerDialog();
-  }
 
   UpdateInfo? _updInfo;
   _UpdState _upd = _UpdState.idle;
@@ -126,34 +115,6 @@ class _SettingsPageState extends State<SettingsPage> {
     }
   }
 
-  void _showServerDialog() {
-    final c = TextEditingController(text: app.serverUrl);
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('服务器地址'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Text('内部设置，改完退出登录重新进入生效', style: TextStyle(fontSize: 12)),
-            const SizedBox(height: 10),
-            TextField(controller: c, keyboardType: TextInputType.url),
-          ],
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('取消')),
-          FilledButton(
-            onPressed: () async {
-              await app.setCustomServerEnabled(true);
-              await app.setServer(c.text);
-              if (ctx.mounted) Navigator.pop(ctx);
-            },
-            child: const Text('保存'),
-          ),
-        ],
-      ),
-    );
-  }
 
   String get _themeLabel {
     switch (app.themeMode) {
@@ -313,7 +274,7 @@ class _SettingsPageState extends State<SettingsPage> {
           ]),
           const SizedBox(height: 20),
           GestureDetector(
-            onTap: _tapVersion,
+            onTap: null,
             child: Center(
               child: Row(
                 mainAxisSize: MainAxisSize.min,

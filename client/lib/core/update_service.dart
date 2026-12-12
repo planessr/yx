@@ -412,13 +412,16 @@ class UpdateService {
 
     // 一条线走到底：多源各下一半再拼，只要有一半内容不对，装包就会报
     // "解析软件包时出现问题"。这里改成整段单源下载，失败再换下一个源。
+    // 第一条永远是自家服务器：国内线路几秒就下完，
+    // 不用再去试 GitHub 那些时通时不通的加速源
     final urls = <String>[
+      '${AppState.currentServer}/download/${info.apk}',
       ...ranked.map((e) => e.url),
       if (ranked.isEmpty) 'https://github.com/planessr/yx/releases/latest/download/${info.apk}',
     ];
 
     var lastErr = '';
-    for (var i = 0; i < urls.length && i < 4; i++) {
+    for (var i = 0; i < urls.length && i < 3; i++) {
       if (isCancelled?.call() ?? false) throw Exception('已取消');
       try {
         await _downloadOne(urls[i], dest, total, onProgress, isCancelled);
