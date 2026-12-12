@@ -225,11 +225,93 @@ class _ChatsTab extends StatelessWidget {
                 physics: const AlwaysScrollableScrollPhysics(),
                 padding: const EdgeInsets.only(top: 6, bottom: 10),
                 itemCount: chats.length,
-                itemBuilder: (context, i) =>
-                    _ChatTile(app: app, chat: chats[i]),
+                itemBuilder: (context, i) {
+                  final chat = chats[i];
+                  return Dismissible(
+                    key: ValueKey('chat_${chat.id}'),
+                    direction: DismissDirection.endToStart,
+                    background: const SizedBox.shrink(),
+                    secondaryBackground: Container(
+                      margin: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 3,
+                      ),
+                      padding: const EdgeInsets.only(right: 22),
+                      alignment: Alignment.centerRight,
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFE5484D),
+                        borderRadius: BorderRadius.circular(16),
+                      ),
+                      child: const Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Icon(Icons.delete_outline,
+                              color: Colors.white, size: 22),
+                          SizedBox(height: 3),
+                          Text(
+                            '删除',
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    // 只借滑动手势触发确认框，真正的移除交给状态刷新，避免列表错位
+                    confirmDismiss: (_) async {
+                      await _askDeleteChat(context, app, chat);
+                      return false;
+                    },
+                    child: _ChatTile(app: app, chat: chat),
+                  );
+                },
               ),
       ),
     );
+  }
+}
+
+/// 首页左滑删除：先问一句，确认后双方一起删
+Future<void> _askDeleteChat(
+  BuildContext context,
+  AppState app,
+  dynamic chat,
+) async {
+  final ok = await showDialog<bool>(
+    context: context,
+    builder: (c) => AlertDialog(
+      title: const Text('删除该对话'),
+      content: Text(
+        '「${chat.title}」这条对话会彻底删掉，对方手机上的聊天记录也会一起清空，两边都找不回来。',
+        style: const TextStyle(height: 1.5),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(c, false),
+          child: const Text('取消'),
+        ),
+        FilledButton(
+          style: FilledButton.styleFrom(
+            backgroundColor: const Color(0xFFE5484D),
+            foregroundColor: Colors.white,
+          ),
+          onPressed: () => Navigator.pop(c, true),
+          child: const Text('删除'),
+        ),
+      ],
+    ),
+  );
+  if (ok != true) return;
+  try {
+    await app.deleteChat(chat.id as int);
+  } catch (e) {
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('删除失败，稍后再试')),
+      );
+    }
   }
 }
 

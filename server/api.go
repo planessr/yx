@@ -317,6 +317,8 @@ func (s *Server) handleSendMessage(w http.ResponseWriter, r *http.Request) {
 	if req.ReplyTo != 0 && !s.store.MessageExists(req.ReplyTo) {
 		req.ReplyTo = 0
 	}
+	// 这条对话之前被删掉了，有人说话就重新回到双方列表里
+	_ = s.store.UnhideChat(chatID)
 	msg, err := s.deliverMessage(chatID, me, req.ClientMsgID, req.Type, req.Text, req.ReplyTo, req.Media)
 	if err != nil {
 		fail(w, 500, "发送失败")

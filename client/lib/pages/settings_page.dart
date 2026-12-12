@@ -237,7 +237,7 @@ class _SettingsPageState extends State<SettingsPage> {
                     )),
             _tile(context,
                 icon: Icons.cleaning_services_outlined,
-                title: '清除本地缓存',
+                title: '清理图片视频缓存',
                 subtitle: '聊天记录、图片视频、头像等',
                 onTap: () => _clearCache(context)),
           ]),
@@ -386,9 +386,10 @@ class _SettingsPageState extends State<SettingsPage> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('清除本地缓存'),
-        content: const Text('会删掉本机的聊天记录、图片、视频、语音、文件和头像缓存。'
-            '清完重新进聊天时，服务端还在的附件会重新下载。'),
+        title: const Text('清理图片视频缓存'),
+        content: const Text('聊天文字只存在云端，本机不留，所以清理不会丢任何记录。'
+            '这里清的是已经下载到手机的图片、视频、语音文件和头像，'
+            '清完再打开会从云端重新取。'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('取消')),
           FilledButton(

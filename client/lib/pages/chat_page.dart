@@ -111,6 +111,13 @@ class _ChatPageState extends State<ChatPage> {
 
   void _onApp() {
     if (!mounted) return;
+    // 这条对话被删了（自己删或对方删），不留在一个空壳页面上
+    if (widget.app.removedChatIds.contains(widget.chat.id)) {
+      if (ModalRoute.of(context)?.isCurrent ?? false) {
+        Navigator.of(context).maybePop();
+      }
+      return;
+    }
     final list = widget.app.messages[widget.chat.id] ?? [];
     if (list.length != _lastCount) {
       final grew = list.length > _lastCount;
@@ -2188,8 +2195,8 @@ class _ChatPageState extends State<ChatPage> {
             ),
             const SizedBox(height: 4),
             _infoAction(
-              icon: Icons.cleaning_services_outlined,
-              text: '删除聊天记录',
+              icon: Icons.delete_outline,
+              text: '删除该对话',
               color: Yx.dim(context),
               onTap: () => _confirmClear(chat),
             ),
@@ -2273,42 +2280,19 @@ class _ChatPageState extends State<ChatPage> {
     return ok == true;
   }
 
+  /// 删除整条对话：自己的和对方的一起清，删完退回主页
   Future<void> _confirmClear(Chat chat) async {
-    // 这里要问清楚范围：只删我这边，还是连对方一起删
-    final both = await showDialog<bool>(
-      context: context,
-      builder: (c) => AlertDialog(
-        title: const Text('删除聊天记录'),
-        content: const Text(
-          '要连对方手机上的这段对话一起删掉吗？两边都删之后谁都找不回来。',
-          style: TextStyle(height: 1.5),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(c),
-            child: const Text('取消'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(c, false),
-            child: const Text('只删我这边'),
-          ),
-          FilledButton(
-            style: FilledButton.styleFrom(
-              backgroundColor: const Color(0xFFE5484D),
-              foregroundColor: Colors.white,
-            ),
-            onPressed: () => Navigator.pop(c, true),
-            child: const Text('双方都删'),
-          ),
-        ],
-      ),
+    final ok = await _confirm(
+      title: '删除该对话',
+      content: '这条对话会彻底删掉，对方手机上的聊天记录也会一起清空，两边都找不回来。',
+      okText: '删除',
+      danger: true,
     );
-    if (both == null) return;
+    if (!ok) return;
     try {
-      await widget.app.clearChatHistory(chat.id, both: both);
+      await widget.app.deleteChat(chat.id);
       if (!mounted) return;
-      setState(() => _showInfo = false);
-      _toast(both ? '双方的聊天记录都已删除' : '你这边已删除，对方那边不变');
+      Navigator.of(context).pop();
     } catch (e) {
       _toast('删除失败，稍后再试');
     }

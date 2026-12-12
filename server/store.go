@@ -55,6 +55,7 @@ CREATE TABLE IF NOT EXISTS chat_members (
   user_id      INTEGER NOT NULL,
   last_read_id INTEGER NOT NULL DEFAULT 0,
   cleared_at   INTEGER NOT NULL DEFAULT 0,
+  hidden_at    INTEGER NOT NULL DEFAULT 0,
   joined_at    INTEGER NOT NULL,
   PRIMARY KEY (chat_id, user_id)
 );
@@ -316,6 +317,7 @@ func (s *Store) ListChats(userID int64) ([]*Chat, error) {
 		SELECT c.id, c.type, c.updated_at, my.last_read_id
 		FROM chats c
 		JOIN chat_members my ON my.chat_id=c.id AND my.user_id=?
+		WHERE COALESCE(my.hidden_at,0)=0
 		ORDER BY c.updated_at DESC`, userID)
 	if err != nil {
 		return nil, err

@@ -41,9 +41,16 @@ func (s *Store) ClearChat(chatID, userID int64) error {
 	return err
 }
 
-// 双方一起清：这条会话所有成员都从当前时刻开始看不到旧消息
+// 删除整条对话：消息清空 + 双方会话列表里都消失
 func (s *Store) ClearChatForAll(chatID int64) error {
-	_, err := s.db.Exec(`UPDATE chat_members SET cleared_at=? WHERE chat_id=?`, nowMS(), chatID)
+	ts := nowMS()
+	_, err := s.db.Exec(`UPDATE chat_members SET cleared_at=?, hidden_at=? WHERE chat_id=?`, ts, ts, chatID)
+	return err
+}
+
+// 有人再发消息时，把会话重新拉回双方的列表
+func (s *Store) UnhideChat(chatID int64) error {
+	_, err := s.db.Exec(`UPDATE chat_members SET hidden_at=0 WHERE chat_id=?`, chatID)
 	return err
 }
 
@@ -64,6 +71,10 @@ func (s *Store) blockMigrate() error {
 		return err
 	}
 	if _, err := s.db.Exec(`ALTER TABLE chat_members ADD COLUMN cleared_at INTEGER NOT NULL DEFAULT 0`); err != nil &&
+		!strings.Contains(err.Error(), "duplicate column") {
+		return err
+	}
+	if _, err := s.db.Exec(`ALTER TABLE chat_members ADD COLUMN hidden_at INTEGER NOT NULL DEFAULT 0`); err != nil &&
 		!strings.Contains(err.Error(), "duplicate column") {
 		return err
 	}

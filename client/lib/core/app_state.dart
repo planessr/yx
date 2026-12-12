@@ -86,6 +86,9 @@ class AppState extends ChangeNotifier {
   /// 正在下载的文件编号，避免重复请求
   final Set<int> _mediaFetching = {};
 
+  /// 已经被删掉的会话（对方删了对话），聊天页据此退出
+  final Set<int> removedChatIds = {};
+
   /// 已经被服务端清理、拿不到的文件
   final Set<int> _mediaGone = {};
 
@@ -374,6 +377,7 @@ class AppState extends ChangeNotifier {
     _mediaFetching.clear();
     messages.clear();
     chats = [];
+    removedChatIds.clear();
     peerLastRead.clear();
     _readReported.clear();
     lastError = null;
@@ -444,7 +448,7 @@ class AppState extends ChangeNotifier {
       final i = list.indexWhere((m) => m.id == id);
       if (i >= 0) {
         list[i] = list[i].copyWith(text: text, editedAt: DateTime.now().millisecondsSinceEpoch);
-        _saveMessagesSoon(chatId);
+
         notifyListeners();
       }
     }
@@ -456,7 +460,7 @@ class AppState extends ChangeNotifier {
     final list = messages[chatId];
     if (list != null) {
       list.removeWhere((m) => m.id == id);
-      _saveMessagesSoon(chatId);
+
       notifyListeners();
     }
     await api.deleteMessage(id);
@@ -513,10 +517,12 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// 删除聊天记录：both 为 true 时把对方那边的也一起清掉
-  Future<void> clearChatHistory(int chatId, {bool both = false}) async {
-    await api.clearChat(chatId, both: both);
-    messages[chatId] = [];
+  /// 删除整条对话：消息清空，双方列表里都消失（服务端 hidden_at）
+  Future<void> deleteChat(int chatId) async {
+    await api.clearChat(chatId, both: true);
+    messages.remove(chatId);
+    chats.removeWhere((c) => c.id == chatId);
+    removedChatIds.add(chatId);
     notifyListeners();
   }
 
@@ -572,6 +578,7 @@ class AppState extends ChangeNotifier {
     me = null;
     chats = [];
     messages.clear();
+    removedChatIds.clear();
     peerLastRead.clear();
     _readReported.clear();
     LocalCache.savePeerReads({});
@@ -727,11 +734,13 @@ class AppState extends ChangeNotifier {
         loadFriends();
         break;
       case 'chat_cleared':
-        // 对方选择了"双方都删"，这里立刻把本地的旧消息清掉
+        // 对方删了这条对话，我这边也一起清掉并从列表移除
         final cd = (ev['data'] as Map<String, dynamic>?) ?? {};
         final cid = (cd['chat_id'] as num?)?.toInt() ?? 0;
         if (cid > 0) {
-          messages[cid] = [];
+          messages.remove(cid);
+          chats.removeWhere((c) => c.id == cid);
+          removedChatIds.add(cid);
           notifyListeners();
         }
         break;
@@ -815,8 +824,6 @@ class AppState extends ChangeNotifier {
       list.sort((a, b) => a.createdAt != b.createdAt ? a.createdAt.compareTo(b.createdAt) : a.id.compareTo(b.id));
     }
 
-    _saveMessagesSoon(m.chatId);
-
     final isMine = m.senderId == me?.id;
     final isOpen = currentChatId == m.chatId;
 
@@ -855,42 +862,17 @@ class AppState extends ChangeNotifier {
   // ---------------- 会话与消息 ----------------
 
   Future<void> loadChats({bool silent = false}) async {
-    // 先把上次的列表摆出来，界面不用等网络
-    if (chats.isEmpty) {
-      final cached = await LocalCache.loadChats();
-      if (cached.isNotEmpty) {
-        chats = cached;
-        notifyListeners();
-      }
-    }
+    // 会话列表只从服务端取，本地不留
     try {
       chats = await api.listChats();
       notifyListeners();
-      _saveChatsSoon();
+
     } catch (e) {
       if (!silent) {
         lastError = e.toString();
         notifyListeners();
       }
     }
-  }
-
-  Timer? _saveChatsTimer;
-  final Map<int, Timer> _saveMsgTimers = {};
-
-  void _saveChatsSoon() {
-    _saveChatsTimer?.cancel();
-    _saveChatsTimer = Timer(const Duration(milliseconds: 800), () {
-      LocalCache.saveChats(chats);
-    });
-  }
-
-  void _saveMessagesSoon(int chatId) {
-    _saveMsgTimers[chatId]?.cancel();
-    _saveMsgTimers[chatId] = Timer(const Duration(milliseconds: 600), () {
-      final list = messages[chatId];
-      if (list != null) LocalCache.saveMessages(chatId, list);
-    });
   }
 
   Future<Chat> startDirectChat(User peer) async {
@@ -910,14 +892,7 @@ class AppState extends ChangeNotifier {
 
   Future<void> openChat(int chatId) async {
     currentChatId = chatId;
-    // 本地有就直接显示，不占服务器带宽
-    if ((messages[chatId] ?? []).isEmpty) {
-      final cached = await LocalCache.loadMessages(chatId);
-      if (cached.isNotEmpty) {
-        messages[chatId] = cached;
-        notifyListeners();
-      }
-    }
+    // 聊天文字只在服务端，进会话一律从线上拉
     NativeBridge.cancelNotification(chatId);
     final ci = chats.indexWhere((c) => c.id == chatId);
     if (ci >= 0 && chats[ci].unreadCount != 0) {
@@ -984,7 +959,7 @@ class AppState extends ChangeNotifier {
       }
 
       hasMore[chatId] = page.hasMore;
-      _saveMessagesSoon(chatId);
+
       notifyListeners();
     } catch (e) {
       if (!silent) {
@@ -1028,8 +1003,7 @@ class AppState extends ChangeNotifier {
       if (ci >= 0) {
         chats[ci] = chats[ci].copyWith(lastMessage: saved, updatedAt: saved.createdAt);
       }
-      _saveMessagesSoon(chatId);
-      _saveChatsSoon();
+
       notifyListeners();
     } catch (e) {
       final i = list.indexWhere((x) => x.clientMsgId == clientId);
@@ -1154,8 +1128,7 @@ class AppState extends ChangeNotifier {
       if (ci >= 0) {
         chats[ci] = chats[ci].copyWith(lastMessage: saved, updatedAt: saved.createdAt);
       }
-      _saveMessagesSoon(chatId);
-      _saveChatsSoon();
+
     } catch (e) {
       final i = list.indexWhere((x) => x.clientMsgId == clientId);
       if (i >= 0) list[i] = list[i].copyWith(status: MsgStatus.failed);
@@ -1241,7 +1214,7 @@ class AppState extends ChangeNotifier {
           editedAt: DateTime.now().millisecondsSinceEpoch,
         );
       }
-      _saveMessagesSoon(chatId);
+
       notifyListeners();
       return true;
     } catch (e) {
