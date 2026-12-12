@@ -132,6 +132,31 @@ class NativeBridge {
   }
 
   /// 清掉所有消息通知
+  /// 通话结束后放开"盖在锁屏上"，恢复正常行为
+  static Future<void> clearLockScreenFlag() async {
+    try {
+      await _channel.invokeMethod('clearLockScreenFlag');
+    } catch (_) {}
+  }
+
+  /// 安卓 14 起，"全屏通知"是单独一项权限，没开的话来电只会是一条横幅
+  static Future<bool> canUseFullScreenIntent() async {
+    try {
+      return await _channel.invokeMethod<bool>('canUseFullScreenIntent') ?? true;
+    } catch (_) {
+      return true;
+    }
+  }
+
+  static Future<bool> openFullScreenIntentSetting() async {
+    try {
+      return await _channel.invokeMethod<bool>('openFullScreenIntentSetting') ??
+          false;
+    } catch (_) {
+      return false;
+    }
+  }
+
   static Future<void> cancelAllNotifications() async {
     if (!supported) return;
     try {

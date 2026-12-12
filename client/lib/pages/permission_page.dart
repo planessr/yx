@@ -20,6 +20,7 @@ class _PermissionPageState extends State<PermissionPage> {
   bool _loading = true;
   bool _autoStartTapped = false;
   bool _notifyOn = true;
+  bool _fullScreenOk = true;
 
   @override
   void initState() {
@@ -31,11 +32,13 @@ class _PermissionPageState extends State<PermissionPage> {
     final notify = await NativeBridge.hasNotificationPermission();
     final battery = await NativeBridge.isIgnoringBatteryOptimizations();
     final on = await NativeBridge.getMessageNotify();
+    final fs = await NativeBridge.canUseFullScreenIntent();
     if (!mounted) return;
     setState(() {
       _notifyOk = notify;
       _batteryOk = battery;
       _notifyOn = on;
+      _fullScreenOk = fs;
       _loading = false;
     });
   }
@@ -114,7 +117,7 @@ class _PermissionPageState extends State<PermissionPage> {
                   const Padding(
                     padding: EdgeInsets.only(bottom: 12, left: 4),
                     child: Text(
-                      '三步做完，锁屏和切到后台也能收到消息',
+                      '四步做完，锁屏和切到后台也能收到消息，来电直接弹出来',
                       style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
                     ),
                   ),
@@ -165,6 +168,21 @@ class _PermissionPageState extends State<PermissionPage> {
                       }
                     },
                   ),
+
+                  if (!_fullScreenOk)
+                    _stepCard(
+                      index: 4,
+                      title: '允许来电全屏显示',
+                      desc: '安卓 14 起，"全屏通知"是独立开关。不开的话，别人打进来只是一条横幅，'
+                          '要自己点开才看得到通话界面。',
+                      done: false,
+                      actionText: '去开启',
+                      onAction: () async {
+                        await NativeBridge.openFullScreenIntentSetting();
+                        await Future.delayed(const Duration(seconds: 1));
+                        await _refresh();
+                      },
+                    ),
                   const SizedBox(height: 8),
                   Container(
                     padding: const EdgeInsets.all(14),

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'core/app_state.dart';
+import 'core/native_bridge.dart';
 import 'core/call_manager.dart';
 import 'core/theme.dart';
 import 'models/models.dart';
@@ -60,6 +61,10 @@ class _YunxinAppState extends State<YunxinApp> {
     } else if (st == CallState.idle && _callPageOpen) {
       _callPageOpen = false;
       nav.pop();
+    }
+    if (st == CallState.idle) {
+      // 通话结束，不再保持"压在锁屏上层"
+      NativeBridge.clearLockScreenFlag();
     }
   }
 

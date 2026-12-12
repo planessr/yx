@@ -1,6 +1,7 @@
 package com.yingxun.app
 
 import android.Manifest
+import android.app.NotificationManager
 import android.content.ComponentName
 import android.content.Intent
 import java.io.File
@@ -119,6 +120,42 @@ class MainActivity : FlutterActivity() {
                         result.success(true)
                     }
 
+                    "clearLockScreenFlag" -> {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+                            setShowWhenLocked(false)
+                            setTurnScreenOn(false)
+                        }
+                        result.success(true)
+                    }
+
+                    "canUseFullScreenIntent" -> {
+                        val ok = if (Build.VERSION.SDK_INT >= 34) {
+                            (getSystemService(NOTIFICATION_SERVICE) as NotificationManager)
+                                .canUseFullScreenIntent()
+                        } else true
+                        result.success(ok)
+                    }
+
+                    "openFullScreenIntentSetting" -> {
+                        var ok = false
+                        if (Build.VERSION.SDK_INT >= 34) {
+                            try {
+                                startActivity(
+                                    Intent(
+                                        Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT,
+                                        Uri.parse("package:$packageName")
+                                    )
+                                )
+                                ok = true
+                            } catch (_: Exception) {
+                                ok = false
+                            }
+                        } else {
+                            ok = true
+                        }
+                        result.success(ok)
+                    }
+
                     "cancelAllNotifications" -> {
                         ImNotifications.cancelAllMessages(this)
                         result.success(true)
@@ -205,6 +242,20 @@ class MainActivity : FlutterActivity() {
 
     // ---------------- 通知点击 ----------------
 
+    /** 来电时要盖在锁屏上并点亮屏幕，否则全屏界面会被锁屏挡住 */
+    private fun showOverLockScreen() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+            setShowWhenLocked(true)
+            setTurnScreenOn(true)
+        } else {
+            @Suppress("DEPRECATION")
+            window.addFlags(
+                android.view.WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or
+                android.view.WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON
+            )
+        }
+    }
+
     private fun handleNotificationIntent(intent: Intent?) {
         val chatId = intent?.getLongExtra("chat_id", 0L) ?: 0L
         if (chatId > 0) {
@@ -214,14 +265,20 @@ class MainActivity : FlutterActivity() {
         }
 
         // 从通话通知点进来的：把接听动作交给 Dart 层处理
+        val fromCall = intent?.getBooleanExtra("from_call", false) ?: false
+        if (fromCall) showOverLockScreen()
         val callAction = intent?.getStringExtra("call_action")
         if (!callAction.isNullOrEmpty()) {
             val callId = intent.getStringExtra("call_id") ?: ""
-            ImBus.emitCallAction(callAction, callId)
-            ImCallNotifications.cancelCall(this)
             intent.removeExtra("call_action")
             intent.removeExtra("call_id")
-            // 挂断等动作要求界面可见，这里确保回到前台
+            if (callAction == "open") {
+                // 只是把来电界面顶到锁屏上，通知继续留着，用户可以按音量键再跑开
+                return
+            }
+            ImBus.emitCallAction(callAction, callId)
+            ImCallNotifications.cancelCall(this)
+            // 接听/拒绝要求界面可见，这里确保回到前台
             startActivity(Intent(this, MainActivity::class.java).apply {
                 flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_BROUGHT_TO_FRONT
             })

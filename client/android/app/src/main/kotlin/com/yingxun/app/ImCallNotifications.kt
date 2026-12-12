@@ -8,6 +8,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import androidx.core.app.NotificationCompat
+import androidx.core.app.Person
 
 /**
  * 来电通知：锁屏也能亮起来，带接听和拒绝。
@@ -39,11 +40,12 @@ object ImCallNotifications {
         if (callId.isEmpty()) return
         val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
 
-        // 点通知本体或接听都拉起 App
+        // 全屏拉起：只打开来电界面，绝不自动接听
         val open = Intent(ctx, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
-            putExtra("call_action", "accept")
+            putExtra("call_action", "open")
             putExtra("call_id", callId)
+            putExtra("from_call", true)
         }
         val fullScreen = PendingIntent.getActivity(
             ctx, 0, open,
@@ -69,7 +71,7 @@ object ImCallNotifications {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        val n = NotificationCompat.Builder(ctx, CHANNEL_CALL)
+        val builder = NotificationCompat.Builder(ctx, CHANNEL_CALL)
             .setSmallIcon(R.drawable.ic_stat_yingxun)
             .setContentTitle("$fromName 来电")
             .setContentText("语音通话")
@@ -80,9 +82,19 @@ object ImCallNotifications {
             .setFullScreenIntent(fullScreen, true)
             .setContentIntent(fullScreen)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-            .addAction(R.drawable.ic_stat_yingxun, "拒绝", rejectPi)
-            .addAction(R.drawable.ic_stat_yingxun, "接听", acceptPi)
-            .build()
+
+        // Android 12 起用系统的通话样式：这样系统才当成"电话"对待，
+        // 锁屏和息屏时才会真的把界面顶上来，而不是缩成一条横幅
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val person = Person.Builder().setName(fromName).setImportant(true).build()
+            builder.setStyle(
+                NotificationCompat.CallStyle.forIncomingCall(person, rejectPi, acceptPi)
+            )
+        } else {
+            builder.addAction(R.drawable.ic_stat_yingxun, "拒绝", rejectPi)
+            builder.addAction(R.drawable.ic_stat_yingxun, "接听", acceptPi)
+        }
+        val n = builder.build()
 
         try {
             nm.notify(CALL_NOTIFICATION_ID, n)
