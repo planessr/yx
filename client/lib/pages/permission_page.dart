@@ -17,7 +17,6 @@ class PermissionPage extends StatefulWidget {
 class _PermissionPageState extends State<PermissionPage> {
   bool _notifyOk = false;
   bool _batteryOk = false;
-  bool _notifyEnabled = true;
   bool _loading = true;
   bool _autoStartTapped = false;
   bool _notifyOn = true;
@@ -96,9 +95,8 @@ class _PermissionPageState extends State<PermissionPage> {
                             ],
                           ),
                         ),
-                        Switch(
-                          value: _notifyOn,
-                          activeThumbColor: kBrand,
+                        _ysSwitch(
+                          on: _notifyOn,
                           onChanged: (v) async {
                             setState(() => _notifyOn = v);
                             await NativeBridge.setMessageNotify(v);
@@ -217,65 +215,50 @@ class _PermissionPageState extends State<PermissionPage> {
     );
   }
 
-  /// 消息通知总开关：关掉之后后台收消息不再弹横幅、不响不震
-  Widget _switchCard() {
+  /// 自己画的开关：白色圆点在绿色轨道上，不受主题色影响
+  Widget _ysSwitch({required bool on, required ValueChanged<bool> onChanged}) {
     final dark = Yx.dark(context);
-    return Container(
-      padding: const EdgeInsets.fromLTRB(16, 12, 10, 12),
-      decoration: BoxDecoration(
-        color: Yx.card(context),
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: Yx.line(context)),
-      ),
-      child: Row(
-        children: [
-          Icon(
-            _notifyEnabled
-                ? Icons.notifications_active_rounded
-                : Icons.notifications_off_rounded,
-            color: _notifyEnabled ? Yx.accent(context) : Yx.dim(context),
-            size: 22,
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: () => onChanged(!on),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 180),
+        curve: Curves.easeOut,
+        width: 52,
+        height: 30,
+        padding: const EdgeInsets.all(3),
+        decoration: BoxDecoration(
+          color: on
+              ? kBrand
+              : (dark ? const Color(0xFF2A3646) : const Color(0xFFE6E9EF)),
+          borderRadius: BorderRadius.circular(15),
+          border: Border.all(
+            color: on
+                ? kBrand
+                : (dark ? const Color(0xFF3A4A5C) : const Color(0xFFD3DAE3)),
+            width: 1,
           ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text(
-                  '新消息通知',
-                  style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
-                ),
-                const SizedBox(height: 3),
-                Text(
-                  _notifyEnabled
-                      ? '后台收到消息会弹横幅、响铃、震动'
-                      : '已关闭，只会在 App 里默默收着',
-                  style: TextStyle(
-                    fontSize: 12.5,
-                    color: dark ? const Color(0xFF8695A6) : const Color(0xFF6E7B8A),
-                  ),
+        ),
+        child: AnimatedAlign(
+          duration: const Duration(milliseconds: 180),
+          curve: Curves.easeOut,
+          alignment: on ? Alignment.centerRight : Alignment.centerLeft,
+          child: Container(
+            width: 24,
+            height: 24,
+            decoration: BoxDecoration(
+              color: Colors.white,
+              shape: BoxShape.circle,
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: 0.18),
+                  blurRadius: 3,
+                  offset: const Offset(0, 1),
                 ),
               ],
             ),
           ),
-          Switch(
-            value: _notifyEnabled,
-            activeThumbColor: kBrandInk,
-            activeTrackColor: kBrand,
-            onChanged: (v) async {
-              setState(() => _notifyEnabled = v);
-              await NativeBridge.setMessageNotify(v);
-              if (v) {
-                // 打开时顺手确认权限，没给就引导去开
-                final ok = await NativeBridge.hasNotificationPermission();
-                if (!ok) {
-                  await NativeBridge.requestNotificationPermission();
-                  await _refresh();
-                }
-              }
-            },
-          ),
-        ],
+        ),
       ),
     );
   }
