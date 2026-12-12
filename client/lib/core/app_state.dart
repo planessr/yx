@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart' show ThemeMode;
 
 import 'local_cache.dart';
+import 'send_feedback.dart';
 import 'update_service.dart';
 import 'package:flutter_image_compress/flutter_image_compress.dart';
 import 'package:video_compress/video_compress.dart';
@@ -259,6 +260,7 @@ class AppState extends ChangeNotifier {
 
   Future<void> init() async {
     _prefs = await SharedPreferences.getInstance();
+    SendFeedback.init();
 
     // 应用内覆盖升级后，旧版本留下的缓存可能和新版对不上，会表现成一堆莫名其妙的毛病
     // （通知不出、界面卡、头像错乱……）。这里发现构建版本变了就先自动清一次本地缓存，
@@ -997,6 +999,8 @@ class AppState extends ChangeNotifier {
 
     try {
       final saved = await api.sendMessage(chatId, t, clientMsgId: clientId);
+      // 真的发到服务器了才响一声、震一下
+      SendFeedback.play();
       final i = list.indexWhere((x) => x.clientMsgId == clientId);
       if (i >= 0) list[i] = saved;
       final ci = chats.indexWhere((c) => c.id == chatId);
@@ -1122,6 +1126,7 @@ class AppState extends ChangeNotifier {
         type: kind,
         media: media,
       );
+      SendFeedback.play();
       final i = list.indexWhere((x) => x.clientMsgId == clientId);
       if (i >= 0) list[i] = saved;
       final ci = chats.indexWhere((c) => c.id == chatId);

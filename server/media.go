@@ -15,10 +15,12 @@ import (
 
 // 中转文件的存活参数。
 // 接收方下载完成后，再等一会儿才真删——留出断线重试的余地。
+// 图片视频这类附件是聊天记录的一部分，不能像临时中转那样几天就清掉，
+// 否则用户换手机、清缓存后就永久看不到了，只能显示"文件已过期"。
 var (
-	mediaGrace = 7 * 24 * time.Hour  // 投递完成后多久删
-	mediaTTL   = 30 * 24 * time.Hour // 一直没人领就多久删
-	cleanTicks = 30 * time.Second    // 清理扫描间隔
+	mediaGrace = 365 * 24 * time.Hour // 投递完成后保留一年
+	mediaTTL   = 365 * 24 * time.Hour // 一直没人领也保留一年
+	cleanTicks = 30 * time.Second     // 清理扫描间隔
 )
 
 // 一条待中转的文件记录

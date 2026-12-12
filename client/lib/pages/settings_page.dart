@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../core/app_state.dart';
+import '../core/send_feedback.dart';
 import '../core/build_info.dart';
 import '../core/update_service.dart';
 import '../core/theme.dart';
@@ -238,7 +239,7 @@ class _SettingsPageState extends State<SettingsPage> {
             _tile(context,
                 icon: Icons.cleaning_services_outlined,
                 title: '清理图片视频缓存',
-                subtitle: '聊天记录、图片视频、头像等',
+                subtitle: '本机只缓存这些，聊天文字都在云端',
                 onTap: () => _clearCache(context)),
           ]),
           const SizedBox(height: 14),
@@ -248,6 +249,26 @@ class _SettingsPageState extends State<SettingsPage> {
                 title: '外观',
                 subtitle: _themeLabel,
                 onTap: _pickTheme),
+            _tile(context,
+                icon: Icons.volume_up_outlined,
+                title: '发送提示音',
+                subtitle: SendFeedback.enabled ? '发送成功时轻响一声并微震' : '已关闭',
+                trailing: Switch(
+                  value: SendFeedback.enabled,
+                  activeThumbColor: kBrandInk,
+                  activeTrackColor: kBrand,
+                  onChanged: (v) async {
+                    await SendFeedback.setEnabled(v);
+                    setState(() {});
+                    if (v) SendFeedback.play();
+                  },
+                ),
+                onTap: () async {
+                  final v = !SendFeedback.enabled;
+                  await SendFeedback.setEnabled(v);
+                  setState(() {});
+                  if (v) SendFeedback.play();
+                }),
             _tile(context,
                 icon: Icons.notifications_active_outlined,
                 title: '后台消息与通知',
