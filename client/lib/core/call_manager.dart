@@ -46,6 +46,10 @@ class CallManager extends ChangeNotifier {
   Timer? _ticker;
   Timer? _localTimer;
   Timer? _connectTimer;
+  Timer? _offerTimer;
+  bool _answerReceived = false;
+  bool _remoteSet = false;
+  String _lastError = '';
   String? _earlyOffer;          // 响铃时就先到的 offer，接听时直接拿来用
   bool _answerSent = false;
   bool _localOnly = false;
@@ -151,7 +155,13 @@ class CallManager extends ChangeNotifier {
     _localOnly = false;
     _localTimer?.cancel();
 
-    // 没给麦克风权限的话，后面会一直卡在"正在接通"，先问一次
+    // 先告诉对方"我接了"，再去要麦克风权限：反过来会让对方一直等，
+    // 等不到就超时挂断，表现就是怎么点都接不上
+    state = CallState.connecting;
+    notifyListeners();
+    sendSignal('call_accept', {'call_id': callId});
+    _watchConnect();
+
     if (!await NativeBridge.hasMicPermission()) {
       final ok = await NativeBridge.requestMicPermission();
       if (!ok) {
@@ -159,11 +169,6 @@ class CallManager extends ChangeNotifier {
         return;
       }
     }
-
-    state = CallState.connecting;
-    notifyListeners();
-    sendSignal('call_accept', {'call_id': callId});
-    _watchConnect();
 
     try {
       await _preparePeer();
@@ -300,6 +305,29 @@ class CallManager extends ChangeNotifier {
   }
 
   // 主叫：建连接 + 开麦 + 发 offer
+  /// 主叫：发出 offer 后隔几秒没等到应答就再发一次，最多四轮
+  void _offerRetry() {
+    _offerTimer?.cancel();
+    var n = 0;
+    _offerTimer = Timer.periodic(const Duration(seconds: 6), (t) {
+      if (state != CallState.connecting && state != CallState.outgoing) {
+        t.cancel();
+        return;
+      }
+      if (_answerReceived) {
+        t.cancel();
+        return;
+      }
+      n++;
+      if (n > 2) {
+        t.cancel();
+        return;
+      }
+      // 重建一遍再发，重复发同一份 offer 有的机型会直接报错
+      _restartOffer();
+    });
+  }
+
   Future<void> _dialerFlow() async {
     try {
       await _preparePeer();
@@ -315,6 +343,7 @@ class CallManager extends ChangeNotifier {
         'sdp': offer.sdp,
         'sdp_type': 'offer',
       });
+      _offerRetry();
     } catch (e) {
       _fail('建立连接失败：$e');
     }
@@ -329,13 +358,30 @@ class CallManager extends ChangeNotifier {
       }
       await _applyOffer(d['sdp'] as String? ?? '');
     } catch (e) {
-      _fail('接听协商失败：$e');
+      // 偶发的状态错误（比如对方刚重发了一次）不该把整通电话判死，
+      // 真正的连不上由连接超时那一关统一处理
+      _lastError = '协商重试中：$e';
     }
   }
 
   Future<void> _applyOffer(String sdp) async {
-    if (sdp.isEmpty || _pc == null) return;
+    if (sdp.isEmpty) return;
+    // 对方重发 offer 时，本地已经设过远端描述，直接再设会报"状态不对"，
+    // 这种情况下把连接重建一遍再接，比直接失败好
+    if (_remoteSet) {
+      if (state == CallState.active) return;
+      try {
+        await _pc?.close();
+      } catch (_) {}
+      _pc = null;
+      _remoteSet = false;
+      _answerSent = false;
+      await _preparePeer();
+      if (_local == null) await _openMic();
+    }
+    if (_pc == null) return;
     await _pc!.setRemoteDescription(RTCSessionDescription(sdp, 'offer'));
+    _remoteSet = true;
     final answer = await _pc!.createAnswer({'offerToReceiveAudio': true});
     await _pc!.setLocalDescription(answer);
     _answerSent = true;
@@ -352,6 +398,7 @@ class CallManager extends ChangeNotifier {
       await _pc?.close();
       _pc = null;
       _answerSent = false;
+      _remoteSet = false;
       await _dialerFlow();
     } catch (e) {
       _fail('重新协商失败：$e');
@@ -361,6 +408,8 @@ class CallManager extends ChangeNotifier {
   Future<void> _onAnswer(Map<String, dynamic> d) async {
     final sdp = d['sdp'] as String? ?? '';
     if (sdp.isEmpty || _pc == null) return;
+    _answerReceived = true;
+    _offerTimer?.cancel();
     try {
       await _pc!.setRemoteDescription(RTCSessionDescription(sdp, 'answer'));
     } catch (_) {}
@@ -495,7 +544,11 @@ class CallManager extends ChangeNotifier {
     _pc?.close();
     _pc = null;
     _offerSent = false;
+    _offerTimer?.cancel();
+    _offerTimer = null;
+    _answerReceived = false;
     _answerSent = false;
+    _remoteSet = false;
     _earlyOffer = null;
     _connectTimer?.cancel();
     _connectTimer = null;
