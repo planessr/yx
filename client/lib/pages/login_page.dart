@@ -79,13 +79,17 @@ class _LoginPageState extends State<LoginPage> {
               children: [
                 // 品牌
                 Center(
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(24),
-                    child: Image.asset(
-                      'assets/logo.png',
-                      width: 88,
-                      height: 88,
-                      fit: BoxFit.cover,
+                  child: GestureDetector(
+                    // 长按 logo 才弹出服务器设置，界面上不露任何地址
+                    onLongPress: _busy ? null : _showServerDialog,
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(24),
+                      child: Image.asset(
+                        'assets/logo.png',
+                        width: 88,
+                        height: 88,
+                        fit: BoxFit.cover,
+                      ),
                     ),
                   ),
                 ),
@@ -214,20 +218,6 @@ class _LoginPageState extends State<LoginPage> {
                   ),
                 ),
                 const SizedBox(height: 6),
-                Center(
-                  child: TextButton.icon(
-                    onPressed: _busy ? null : _showServerDialog,
-                    icon: Icon(Icons.dns_outlined,
-                        size: 15, color: Yx.dim(context).withValues(alpha: 0.9)),
-                    label: Text(
-                      AppState.currentServer.replaceFirst('http://', '').replaceFirst('https://', ''),
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: Yx.dim(context).withValues(alpha: 0.9),
-                      ),
-                    ),
-                  ),
-                ),
               ],
             ),
           ),
