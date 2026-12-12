@@ -1,0 +1,2 @@
+> Task :gradle:checkKotlinGradlePluginConfigurationErrors SKIPPED
+Caused by: org.gradle.api.InvalidUserDataException: NDK not configured. Download it with SDK manager. Preferred NDK version is '28.2.13676358'. 

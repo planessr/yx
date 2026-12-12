@@ -1,0 +1,6 @@
+storeFile=yingxun-release.jks
+storePassword=KYz0cJ1tB1Lw6XWj2Mhc
+keyAlias=yingxun
+keyPassword=KYz0cJ1tB1Lw6XWj2Mhc
+Running Gradle task 'assembleRelease'...                           45.5s
+✓ Built build/app/outputs/flutter-apk/app-release.apk (51.4MB)

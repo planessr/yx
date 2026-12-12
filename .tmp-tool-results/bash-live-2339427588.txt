@@ -1,0 +1,6 @@
+> Get more help at https://help.gradle.org.
+
+BUILD FAILED in 11s
+[===                                    ] 10% Computing updates...              
+Running Gradle task 'assembleRelease'...                           11.6s
+Gradle task assembleRelease failed with exit code 1

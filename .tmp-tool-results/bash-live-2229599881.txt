@@ -1,0 +1,6 @@
+气泡改为本地文件优先
+  error • A value of type 'int' can't be returned from the method 'uploadFile' because it has a return type of 'Future<String>' • lib/core/api_client.dart:156:12 • return_of_invalid_type
+  error • The argument type 'String' can't be assigned to the parameter type 'int'.  • lib/core/app_state.dart:456:13 • argument_type_not_assignable
+  error • The argument type 'String' can't be assigned to the parameter type 'int'.  • lib/core/app_state.dart:466:21 • argument_type_not_assignable
+
+18 issues found. (ran in 78.9s)

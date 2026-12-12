@@ -1,0 +1,19 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+import 'package:file_picker/file_picker.dart';
+import 'package:gal/gal.dart';
+import 'package:image_picker/image_picker.dart';
+
+import '../core/app_state.dart';
+import '../core/theme.dart';
+import '../models/models.dart';
+import '../utils/time_text.dart';
+=== gal API ===
+/home/user/.pub-cache/hosted/pub.dev/gal-3.0.1/lib/src/gal.dart:28:  static Future<void> putVideo(String path, {String? album}) async =>
+/home/user/.pub-cache/hosted/pub.dev/gal-3.0.1/lib/src/gal.dart:45:  static Future<void> putImage(String path, {String? album}) async =>
+/home/user/.pub-cache/hosted/pub.dev/gal-3.0.1/lib/src/gal.dart:63:  static Future<void> putImageBytes(
+/home/user/.pub-cache/hosted/pub.dev/gal-3.0.1/lib/src/gal.dart:74:  static Future<void> open() async => GalPlatform.instance.open();
+/home/user/.pub-cache/hosted/pub.dev/gal-3.0.1/lib/src/gal.dart:83:  static Future<bool> hasPermission({bool toAlbum = false}) async =>
+/home/user/.pub-cache/hosted/pub.dev/gal-3.0.1/lib/src/gal.dart:97:  static Future<bool> requestPermission({bool toAlbum = false}) async =>

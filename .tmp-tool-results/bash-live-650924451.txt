@@ -1,0 +1,8 @@
+Error: Could not create the Java Virtual Machine.
+Error: A fatal exception has occurred. Program will exit.
+Running Gradle task 'assembleRelease'...                            65ms
+Gradle build failed due to Java/Gradle incompatibility.
+The Java version used for the build is 11.0.33, which is incompatible with Gradle 9.5.0.
+To fix this, you can either:
+  1. Upgrade your project's Gradle version (typically in gradle-wrapper.properties to a version matching the range: compatible Gradle versions for Java 11.0.33 are 5.0 to 8.14.100 or newer).
+  2. Use a different Java version for Flutter by running `flutter config --jdk-dir=<path>`.

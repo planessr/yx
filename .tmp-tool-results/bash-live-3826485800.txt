@@ -1,0 +1,11 @@
+健康检查: {"data":{"status":"up","time":1796925468469},"ok":true}
+--- 输出 ---
+[36m·[0m 下载地址：https://github.com/planessr/yx/releases/latest/download/yingxun-server-linux-amd64
+[32m✓[0m 下载完成（11M）
+[32m✓[0m 准备就绪，Ctrl+C 停止
+[2m────────────────────────────────────────[0m
+  服务地址（手机端填写）：
+  [32mhttp://9.137.251.193:28566[0m
+  [2m配置目录 /etc/yingxun[0m
+  [2m数据目录 /opt/yingxun/data（删了聊天记录就没了）[0m
+[2m────────────────────────────────────────[0m

@@ -1,0 +1,36 @@
+--- 1
+安卓打包 6184ee5 queued None
+服务端打包 6184ee5 completed success
+安卓打包 750020e completed success
+--- 2
+安卓打包 6184ee5 in_progress None
+服务端打包 6184ee5 completed success
+安卓打包 750020e completed success
+--- 3
+安卓打包 6184ee5 in_progress None
+服务端打包 6184ee5 completed success
+安卓打包 750020e completed success
+--- 4
+安卓打包 6184ee5 in_progress None
+服务端打包 6184ee5 completed success
+安卓打包 750020e completed success
+--- 5
+安卓打包 6184ee5 in_progress None
+服务端打包 6184ee5 completed success
+安卓打包 750020e completed success
+--- 6
+安卓打包 6184ee5 in_progress None
+服务端打包 6184ee5 completed success
+安卓打包 750020e completed success
+--- 7
+安卓打包 6184ee5 in_progress None
+服务端打包 6184ee5 completed success
+安卓打包 750020e completed success
+--- 8
+安卓打包 6184ee5 in_progress None
+服务端打包 6184ee5 completed success
+安卓打包 750020e completed success
+--- 9
+安卓打包 6184ee5 in_progress None
+服务端打包 6184ee5 completed success
+安卓打包 750020e completed success

@@ -1,0 +1,45 @@
+2026/12/13 01:31:28 [存储] 使用本地磁盘
+2026/12/13 01:31:28 [附件] 投递后保留 168h0m0s，无人接收 720h0m0s 后清理
+2026/12/13 01:31:28 ========================================
+2026/12/13 01:31:28 管理面板已就绪，但还没有管理员
+2026/12/13 01:31:28   请打开萤讯 App 注册第一个账号
+2026/12/13 01:31:28   该账号会自动成为管理员，用它登录 /admin
+2026/12/13 01:31:28   当前已有账号数：0
+2026/12/13 01:31:28 ========================================
+2026/12/13 01:31:28 萤讯服务已启动：http://localhost:18092  (ws: /ws)
+2026/12/13 01:31:28 管理面板：http://localhost:18092/admin
+2026/12/13 01:31:34 POST /api/v1/auth/register
+2026/12/13 01:31:34 [管理员] 首个注册账号 alice01 已自动设为管理员
+2026/12/13 01:31:34 POST /api/v1/auth/register
+2026/12/13 01:31:34 POST /api/v1/friends/request
+2026/12/13 01:31:34 POST /api/v1/friends/respond
+2026/12/13 01:31:34 POST /api/v1/chats/direct
+2026/12/13 01:31:34 POST /api/v1/chats/None/messages
+2026/12/13 01:31:34 POST /api/v1/chats/None/messages
+2026/12/13 01:31:34 GET /api/v1/chats/None/messages
+2026/12/13 01:31:34 POST /api/v1/friends/block
+2026/12/13 01:31:34 POST /api/v1/chats/None/messages
+2026/12/13 01:31:34 POST /api/v1/chats/None/messages
+2026/12/13 01:31:34 GET /api/v1/friends
+2026/12/13 01:31:34 POST /api/v1/chats/None/clear
+2026/12/13 01:31:34 GET /api/v1/chats/None/messages
+2026/12/13 01:31:34 GET /api/v1/chats/None/messages
+2026/12/13 01:31:34 POST /api/v1/friends/unblock
+2026/12/13 01:31:44 POST /api/v1/auth/login
+2026/12/13 01:31:44 POST /api/v1/auth/login
+2026/12/13 01:31:44 POST /api/v1/friends/unblock
+2026/12/13 01:31:44 POST /api/v1/friends/request
+2026/12/13 01:31:44 GET /api/v1/friends/requests
+2026/12/13 01:31:44 POST /api/v1/friends/respond
+2026/12/13 01:31:44 POST /api/v1/chats/direct
+2026/12/13 01:31:44 POST /api/v1/chats/1/messages
+2026/12/13 01:31:44 POST /api/v1/chats/1/messages
+2026/12/13 01:31:44 GET /api/v1/chats/1/messages
+2026/12/13 01:31:44 GET /api/v1/chats/1/messages
+2026/12/13 01:31:44 POST /api/v1/friends/block
+2026/12/13 01:31:44 POST /api/v1/chats/1/messages
+2026/12/13 01:31:44 POST /api/v1/chats/1/messages
+2026/12/13 01:31:44 POST /api/v1/chats/1/clear
+2026/12/13 01:31:44 GET /api/v1/chats/1/messages
+2026/12/13 01:31:58 POST /api/v1/auth/login
+2026/12/13 01:31:58 GET /api/v1/chats/1/messages

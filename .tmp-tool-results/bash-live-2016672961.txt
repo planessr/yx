@@ -1,0 +1,30 @@
+lib/pages/chat_page.dart:1213:8: Error: '_showBusy' is already declared in this scope.
+  void _showBusy(String msg) {
+       ^^^^^^^^^
+lib/pages/chat_page.dart:1164:8: Context: Previous declaration of '_showBusy'.
+  void _showBusy(String msg) {
+       ^^^^^^^^^
+lib/pages/chat_page.dart:1244:8: Error: '_hideBusy' is already declared in this scope.
+  void _hideBusy() {
+       ^^^^^^^^^
+lib/pages/chat_page.dart:1196:8: Context: Previous declaration of '_hideBusy'.
+  void _hideBusy() {
+       ^^^^^^^^^
+Target kernel_snapshot_program failed: Exception
+
+
+FAILURE: Build failed with an exception.
+
+* What went wrong:
+Execution failed for task ':app:compileFlutterBuildRelease' (registered by plugin 'com.android.internal.application').
+> Process 'command '/home/user/sdk/flutter/bin/flutter'' finished with non-zero exit value 1
+
+* Try:
+> Run with --stacktrace option to get the stack trace.
+> Run with --info or --debug option to get more log output.
+> Run with --scan to get full insights from a Build Scan (powered by Develocity).
+> Get more help at https://help.gradle.org.
+
+BUILD FAILED in 5m 14s
+Running Gradle task 'assembleRelease'...                          315.0s
+Gradle task assembleRelease failed with exit code 1

@@ -1,0 +1,3 @@
+登出时清理已读记录
+Running Gradle task 'assembleRelease'...                          142.8s
+✓ Built build/app/outputs/flutter-apk/app-release.apk (33.3MB)

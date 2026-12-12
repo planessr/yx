@@ -1,0 +1,31 @@
+1 in_progress/
+2 in_progress/
+3 in_progress/
+4 in_progress/
+5 in_progress/
+6 in_progress/
+7 in_progress/
+8 in_progress/
+9 in_progress/
+10 in_progress/
+11 in_progress/
+12 in_progress/
+13 in_progress/
+14 in_progress/
+15 in_progress/
+16 in_progress/
+17 completed/success
+{
+  "version": "079b594",
+  "date": "2026-12-11T22:03:31+08:00",
+  "notes": [
+    "修掉退出再进一直显示连接中",
+    "重进 App 不再打断原有连接，已连上就直接汇报状态给界面",
+    "界面重启后主动补一次连接状态，事件错过也不会卡在连接中",
+    "断着的时候重进 App 立刻重连，不再干等三十秒退避",
+    "握手超过 20 秒没成功就掐掉重来，隧道没起来也能自愈",
+    "连不上 8 秒后提示改成「点此重试」，不再无限转圈"
+  ],
+  "size": 32991280,
+  "apk": "yingxun.apk"
+}

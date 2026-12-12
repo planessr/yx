@@ -1,0 +1,8 @@
+> Run with --info or --debug option to get more log output.
+> Run with --scan to get full insights from a Build Scan (powered by Develocity).
+> Get more help at https://help.gradle.org.
+
+BUILD FAILED in 42s
+[===                                    ] 10% Computing updates...              
+Running Gradle task 'assembleRelease'...                           43.8s
+Gradle task assembleRelease failed with exit code 1

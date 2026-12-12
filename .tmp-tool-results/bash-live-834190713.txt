@@ -1,0 +1,33 @@
+ANDROID_HOME= ANDROID_SDK_ROOT=
+/home/user/Android
+/home/user/android-sdk
+--- gradle 缓存 ---
+9.4G	/home/user/.gradle
+8.11.1
+8.9
+build-cache-1
+CACHEDIR.TAG
+jars-9
+journal-1
+modules-2
+--- 已下载的依赖 ---
+androidx.activity
+androidx.annotation
+androidx.appcompat
+androidx.arch.core
+androidx.asynclayoutinflater
+androidx.browser
+androidx.camera
+androidx.camera.featurecombinationquery
+androidx.cardview
+androidx.collection
+androidx.concurrent
+androidx.constraintlayout
+androidx.coordinatorlayout
+androidx.core
+androidx.cursoradapter
+androidx.customview
+androidx.databinding
+androidx.datastore
+androidx.documentfile
+androidx.drawerlayout

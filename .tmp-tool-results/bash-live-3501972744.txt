@@ -1,0 +1,3 @@
+Font asset "CupertinoIcons.ttf" was tree-shaken, reducing it from 257628 to 844 bytes (99.7% reduction). Tree-shaking can be disabled by providing the --no-tree-shake-icons flag when building your app.
+Running Gradle task 'assembleRelease'...                          297.6s
+✓ Built build/app/outputs/flutter-apk/app-release.apk (17.9MB)

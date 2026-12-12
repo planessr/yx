@@ -1,0 +1,12 @@
+1服务=in_progress:None | 3安卓=in_progress:None | 2安卓=completed:success
+1服务=completed:success | 3安卓=in_progress:None | 2安卓=completed:success
+1服务=completed:success | 3安卓=in_progress:None | 2安卓=completed:success
+1服务=completed:success | 3安卓=in_progress:None | 2安卓=completed:success
+1服务=completed:success | 3安卓=in_progress:None | 2安卓=completed:success
+1服务=completed:success | 3安卓=in_progress:None | 2安卓=completed:success
+1服务=completed:success | 3安卓=in_progress:None | 2安卓=completed:success
+1服务=completed:success | 3安卓=completed:success | 2安卓=completed:success
+1服务=completed:success | 3安卓=completed:success | 2安卓=completed:success
+1服务=completed:success | 3安卓=completed:success | 2安卓=completed:success
+1服务=completed:success | 3安卓=completed:success | 2安卓=completed:success
+1服务=completed:success | 3安卓=completed:success | 2安卓=completed:success

@@ -1,0 +1,9 @@
+-rw-r--r-- 1 user user 1.5G Dec 10 22:02 flutter.tar.xz
+cache
+dart
+dart.bat
+flutter
+flutter.bat
+flutter-dev
+flutter-dev.bat
+internal

@@ -1,0 +1,7 @@
+1: 安卓打包=queued/ 
+2: 安卓打包=in_progress/ 
+3: 安卓打包=in_progress/ 
+4: 安卓打包=in_progress/ 
+5: 安卓打包=in_progress/ 
+6: 安卓打包=completed/failure 
+失败了

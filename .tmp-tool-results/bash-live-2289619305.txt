@@ -1,0 +1,45 @@
+=== 6. 封禁 bob（id=3）===
+{"data":{"id":3,"status":"banned"},"ok":true}
+
+被禁后 bob 登录：{"error":"账号已被封禁，请联系管理员","ok":false}
+解封：{"data":{"id":3,"status":"active"},"ok":true}
+解封后登录：HTTP 200
+=== 7. 重置密码 ===
+{"data":{"done":true},"ok":true}
+
+新密码登录：HTTP 200
+=== 8. 聊天记录开关 ===
+默认关闭时读取：{"error":"聊天记录查看未开启，请先在上方打开开关","ok":false}
+开启后读取会话：
+Traceback (most recent call last):
+  File "<string>", line 3, in <module>
+  File "/opt/python3.12/lib/python3.12/json/__init__.py", line 293, in load
+    return loads(fp.read(),
+           ^^^^^^^^^^^^^^^^
+  File "/opt/python3.12/lib/python3.12/json/__init__.py", line 346, in loads
+    return _default_decoder.decode(s)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/python3.12/lib/python3.12/json/decoder.py", line 338, in decode
+    obj, end = self.raw_decode(s, idx=_w(s, 0).end())
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/python3.12/lib/python3.12/json/decoder.py", line 356, in raw_decode
+    raise JSONDecodeError("Expecting value", s, err.value) from None
+json.decoder.JSONDecodeError: Expecting value: line 1 column 1 (char 0)
+会话消息：
+=== 9. 按用户清理（删 alice 的消息）===
+
+Traceback (most recent call last):
+  File "<string>", line 1, in <module>
+  File "/opt/python3.12/lib/python3.12/json/__init__.py", line 293, in load
+    return loads(fp.read(),
+           ^^^^^^^^^^^^^^^^
+  File "/opt/python3.12/lib/python3.12/json/__init__.py", line 346, in loads
+    return _default_decoder.decode(s)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/python3.12/lib/python3.12/json/decoder.py", line 338, in decode
+    obj, end = self.raw_decode(s, idx=_w(s, 0).end())
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/python3.12/lib/python3.12/json/decoder.py", line 356, in raw_decode
+    raise JSONDecodeError("Expecting value", s, err.value) from None
+json.decoder.JSONDecodeError: Expecting value: line 1 column 1 (char 0)
+清理后消息数：

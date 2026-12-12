@@ -1,0 +1,53 @@
+--- 1
+安卓打包 8e8169d in_progress None
+安卓打包 575ffa5 completed success
+安卓打包 5c9b097 completed cancelled
+--- 2
+安卓打包 8e8169d in_progress None
+安卓打包 575ffa5 completed success
+安卓打包 5c9b097 completed cancelled
+--- 3
+安卓打包 8e8169d in_progress None
+安卓打包 575ffa5 completed success
+安卓打包 5c9b097 completed cancelled
+--- 4
+安卓打包 8e8169d in_progress None
+安卓打包 575ffa5 completed success
+安卓打包 5c9b097 completed cancelled
+--- 5
+安卓打包 8e8169d in_progress None
+安卓打包 575ffa5 completed success
+安卓打包 5c9b097 completed cancelled
+--- 6
+安卓打包 8e8169d in_progress None
+安卓打包 575ffa5 completed success
+安卓打包 5c9b097 completed cancelled
+--- 7
+安卓打包 8e8169d in_progress None
+安卓打包 575ffa5 completed success
+安卓打包 5c9b097 completed cancelled
+--- 8
+安卓打包 8e8169d in_progress None
+安卓打包 575ffa5 completed success
+安卓打包 5c9b097 completed cancelled
+--- 9
+安卓打包 8e8169d in_progress None
+安卓打包 575ffa5 completed success
+安卓打包 5c9b097 completed cancelled
+--- 10
+安卓打包 8e8169d in_progress None
+安卓打包 575ffa5 completed success
+安卓打包 5c9b097 completed cancelled
+--- 11
+安卓打包 8e8169d in_progress None
+安卓打包 575ffa5 completed success
+安卓打包 5c9b097 completed cancelled
+--- 12
+安卓打包 8e8169d in_progress None
+安卓打包 575ffa5 completed success
+安卓打包 5c9b097 completed cancelled
+--- 13
+安卓打包 8e8169d completed success
+安卓打包 575ffa5 completed success
+安卓打包 5c9b097 completed cancelled
+DONE
