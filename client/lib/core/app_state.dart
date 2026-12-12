@@ -569,6 +569,18 @@ class AppState extends ChangeNotifier {
 
       // 从通知栏点了"接听"。冷启动时来电事件可能还没到，先记下来
       if (type == 'call_action') {
+        if (data['action'] == 'open') {
+          // 通知/锁屏把 App 拉起来了：先把来电界面顶上，不等服务器补推
+          final cid = data['call_id'] as String? ?? '';
+          if (cid.isNotEmpty) {
+            call.localIncoming(
+              cid,
+              (data['from'] as num?)?.toInt() ?? 0,
+              data['from_name'] as String? ?? '',
+            );
+          }
+          return;
+        }
         if (data['action'] == 'accept') {
           if (call.state == CallState.incoming) {
             call.accept();

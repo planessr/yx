@@ -42,6 +42,8 @@ class CallManager extends ChangeNotifier {
   MediaStream? _remote;
   List<Map<String, dynamic>>? _iceCache;
   Timer? _ticker;
+  Timer? _localTimer;
+  bool _localOnly = false;
   bool _offerSent = false;
 
   bool get hasRemoteAudio => _remote != null;
@@ -85,10 +87,16 @@ class CallManager extends ChangeNotifier {
 
   /// 收到来电
   void onIncoming(Map<String, dynamic> d) {
-    if (inCall) {
-      // 已经有一通了，直接回绝
-      final id = d['call_id'] as String? ?? '';
-      if (id.isNotEmpty) sendSignal('call_reject', {'call_id': id});
+    final id = d['call_id'] as String? ?? '';
+    // 同一通电话被推了两次（App 回到前台时服务端会把正在响的来电补推一次）。
+    // 这里必须直接吞掉：以前会当成"已有通话"自动回绝，对方就会看到你什么都没做却已拒接。
+    if (id.isNotEmpty && id == callId) {
+      _localOnly = false;
+      _localTimer?.cancel();
+      return;
+    }
+    if (state != CallState.idle && state != CallState.ended) {
+      // 真的在忙别的通话就不理会，服务端同一时间只放一通电话进来
       return;
     }
     _reset();
@@ -100,9 +108,33 @@ class CallManager extends ChangeNotifier {
     _startTimeout();
   }
 
+  /// 从通知/锁屏拉起来时，先在本地把来电界面顶上，等真实事件到了再由 confirmIncoming 收编
+  void localIncoming(String id, int from, String name) {
+    if (id.isEmpty) return;
+    if (callId == id && state != CallState.idle) return;
+    if (state != CallState.idle && state != CallState.ended) return;
+    _reset();
+    callId = id;
+    peerId = from;
+    peerName = name.isEmpty ? '对方' : name;
+    state = CallState.incoming;
+    _localOnly = true;
+    notifyListeners();
+    _startTimeout();
+    _localTimer?.cancel();
+    // 六秒内服务端没确认这通电话还在，就当已经结束了，别让它一直挂着响
+    _localTimer = Timer(const Duration(seconds: 6), () {
+      if (_localOnly && state == CallState.incoming) {
+        _finish('这通电话已经结束');
+      }
+    });
+  }
+
   /// 接听
   Future<void> accept() async {
     if (state != CallState.incoming || callId == null) return;
+    _localOnly = false;
+    _localTimer?.cancel();
     state = CallState.connecting;
     notifyListeners();
     sendSignal('call_accept', {'call_id': callId});
@@ -154,6 +186,10 @@ class CallManager extends ChangeNotifier {
   // ---------------- 服务端事件 ----------------
 
   void handleEvent(String type, Map<String, dynamic> d) {
+    if (type != 'call_ringing') {
+      _localOnly = false;
+      _localTimer?.cancel();
+    }
     switch (type) {
       case 'call_ringing':
         // 服务端分配的通话编号，主叫在这时才知道
@@ -387,6 +423,9 @@ class CallManager extends ChangeNotifier {
 
   void _reset() {
     _stopMedia();
+    _localOnly = false;
+    _localTimer?.cancel();
+    _localTimer = null;
     callId = null;
     peerId = 0;
     peerName = '';

@@ -46,6 +46,8 @@ object ImCallNotifications {
             putExtra("call_action", "open")
             putExtra("call_id", callId)
             putExtra("from_call", true)
+            putExtra("from_id", fromId)
+            putExtra("from_name", fromName)
         }
         val fullScreen = PendingIntent.getActivity(
             ctx, 0, open,

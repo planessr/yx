@@ -93,6 +93,9 @@ class UpdateService {
     'https://gh-proxy.net/',
     'https://ghproxy.net/',
     'https://ghproxy.cc/',
+    'https://gh.llkk.cc/',
+    'https://hub.gitmirror.com/',
+    'https://mirror.ghproxy.com/',
   ];
 
   static const _ghBase = 'https://github.com/planessr/yx/releases/latest/download/';

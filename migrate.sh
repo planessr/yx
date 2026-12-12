@@ -96,11 +96,17 @@ ensure_installed() {
     return 0
   fi
   info "本机还没装，先自动安装（国内会走加速源，约一两分钟）"
-  local tmp="/tmp/yingxun-install.sh"
-  if curl -fL --connect-timeout 20 --retry 3 -o "$tmp" "${GH_PROXY}https://github.com/${REPO}/releases/latest/download/install.sh"; then
-    :
-  else
-    err "安装脚本下载失败，检查网络后重试"
+  local tmp="/tmp/yingxun-install.sh" p url ok_dl=1
+  for p in "${GH_PROXY}" "" "https://ghfast.top/" "https://gh-proxy.com/" "https://ghproxy.net/" "https://mirror.ghproxy.com/"; do
+    url="${p}https://github.com/${REPO}/releases/latest/download/install.sh"
+    info "尝试下载：$url"
+    if curl -fL --connect-timeout 10 --max-time 300 -o "$tmp" "$url" 2>/dev/null && [ -s "$tmp" ]; then
+      ok_dl=0; break
+    fi
+    rm -f "$tmp"
+  done
+  if [ "$ok_dl" != "0" ]; then
+    err "安装脚本下载失败（直连和加速源都试过了），检查网络后重试"
     return 1
   fi
   # 端口用默认，安装过程里的提问一律回车

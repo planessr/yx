@@ -273,7 +273,11 @@ class MainActivity : FlutterActivity() {
             intent.removeExtra("call_action")
             intent.removeExtra("call_id")
             if (callAction == "open") {
-                // 只是把来电界面顶到锁屏上，通知继续留着，用户可以按音量键再跑开
+                // 把来电界面顶到锁屏上。冷启动时 Flutter 可能还没收到服务器推的来电事件，
+                // 所以把来电人一起带过去，先在本地把界面立起来
+                val fromName = intent.getStringExtra("from_name") ?: ""
+                val fromId = intent.getLongExtra("from_id", 0L)
+                ImBus.emitCallAction("open", callId, fromId, fromName)
                 return
             }
             ImBus.emitCallAction(callAction, callId)

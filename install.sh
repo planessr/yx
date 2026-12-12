@@ -90,11 +90,38 @@ current_port() {
 local_ip() { hostname -I 2>/dev/null | awk '{print $1}'; }
 
 # ---------- 下载 ----------
+# GitHub 直连 + 多个国内加速源，谁先成功用谁；想固定某个源：export GH_PROXY=xxx
+DL_SOURCES=(
+  ""
+  "https://ghfast.top/"
+  "https://gh-proxy.com/"
+  "https://ghproxy.net/"
+  "https://mirror.ghproxy.com/"
+  "https://gh.llkk.cc/"
+  "https://hub.gitmirror.com/"
+)
+
+dl_release() { # dl_release <文件名> <保存到>
+  local rel="$1" out="$2" p url list=()
+  if [ -n "${GH_PROXY:-}" ]; then list+=("$GH_PROXY"); fi
+  list+=("${DL_SOURCES[@]}")
+  for p in "${list[@]}"; do
+    url="${p}https://github.com/${REPO}/releases/latest/download/${rel}"
+    info "尝试下载：$url"
+    if command -v curl >/dev/null 2>&1; then
+      curl -fL --connect-timeout 10 --max-time 900 --retry 1 -o "$out" "$url" 2>/dev/null
+    else
+      wget -q --timeout=20 --tries=1 -O "$out" "$url" 2>/dev/null
+    fi
+    if [ -s "$out" ]; then return 0; fi
+    rm -f "$out"
+  done
+  return 1
+}
+
 fetch_bin() {
-  local arch url
+  local arch
   arch=$(detect_arch)
-  url="${GH_PROXY}https://github.com/${REPO}/releases/latest/download/${BIN_NAME}-${arch}"
-  info "下载地址：$url"
 
   if ! command -v curl >/dev/null 2>&1 && ! command -v wget >/dev/null 2>&1; then
     warn "缺少下载工具，正在安装 curl"
@@ -105,11 +132,7 @@ fetch_bin() {
   fi
 
   rm -f "$NEW_BIN"
-  if command -v curl >/dev/null 2>&1; then
-    curl -fL --connect-timeout 20 --retry 3 -o "$NEW_BIN" "$url" || return 1
-  else
-    wget -q --timeout=20 --tries=3 -O "$NEW_BIN" "$url" || return 1
-  fi
+  dl_release "${BIN_NAME}-${arch}" "$NEW_BIN" || { err "所有下载源都失败了，可以指定加速源重试：export GH_PROXY=https://ghfast.top/"; return 1; }
 
   [ -s "$NEW_BIN" ] || { err "下载到的文件是空的"; return 1; }
   chmod +x "$NEW_BIN"

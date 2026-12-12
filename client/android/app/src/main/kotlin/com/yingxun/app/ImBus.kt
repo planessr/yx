@@ -29,8 +29,19 @@ object ImBus {
     @Volatile
     var pendingCallAction: Map<String, Any?>? = null
 
-    fun emitCallAction(action: String, callId: String) {
-        val payload = mapOf("type" to "call_action", "action" to action, "call_id" to callId)
+    fun emitCallAction(
+        action: String,
+        callId: String,
+        fromId: Long = 0L,
+        fromName: String = ""
+    ) {
+        val payload = mapOf(
+            "type" to "call_action",
+            "action" to action,
+            "call_id" to callId,
+            "from" to fromId,
+            "from_name" to fromName
+        )
         if (listeners.isEmpty()) {
             pendingCallAction = payload
             return
