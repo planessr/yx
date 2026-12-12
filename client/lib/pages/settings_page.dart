@@ -252,7 +252,9 @@ class _SettingsPageState extends State<SettingsPage> {
             _tile(context,
                 icon: Icons.volume_up_outlined,
                 title: '发送提示音',
-                subtitle: SendFeedback.enabled ? '发送成功时轻响一声并微震' : '已关闭',
+                subtitle: SendFeedback.enabled
+                    ? '${SendFeedback.soundLabel} · 点一下换音色'
+                    : '已关闭，点一下可以打开',
                 trailing: Switch(
                   value: SendFeedback.enabled,
                   activeThumbColor: kBrandInk,
@@ -263,12 +265,12 @@ class _SettingsPageState extends State<SettingsPage> {
                     if (v) SendFeedback.play();
                   },
                 ),
-                onTap: () async {
-                  final v = !SendFeedback.enabled;
-                  await SendFeedback.setEnabled(v);
-                  setState(() {});
-                  if (v) SendFeedback.play();
-                }),
+                onTap: () => _pickSentSound(context)),
+            _tile(context,
+                icon: Icons.notifications_none_rounded,
+                title: '新消息提示音',
+                subtitle: '${SendFeedback.incomingLabel} · 别人发来消息时的铃声',
+                onTap: () => _pickIncomingSound(context)),
             _tile(context,
                 icon: Icons.notifications_active_outlined,
                 title: '后台消息与通知',
@@ -399,6 +401,221 @@ class _SettingsPageState extends State<SettingsPage> {
           ],
         ),
       ),
+    );
+  }
+
+  /// 选发送提示音：点哪个当场响一下，选中即生效
+  Future<void> _pickSentSound(BuildContext context) async {
+    await showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: Colors.transparent,
+      builder: (c) {
+        return SafeArea(
+          child: Container(
+            margin: const EdgeInsets.all(12),
+            padding: const EdgeInsets.symmetric(vertical: 8),
+            decoration: BoxDecoration(
+              color: Yx.card(context),
+              borderRadius: BorderRadius.circular(20),
+            ),
+            child: StatefulBuilder(
+              builder: (c2, setSheet) => Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(18, 10, 18, 6),
+                    child: Row(
+                      children: [
+                        Text(
+                          '发送提示音',
+                          style: TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w600,
+                            color: Yx.fg(context),
+                          ),
+                        ),
+                        const Spacer(),
+                        Text(
+                          '点一下试听',
+                          style: TextStyle(fontSize: 12, color: Yx.dim(context)),
+                        ),
+                      ],
+                    ),
+                  ),
+                  for (final s in SendFeedback.sounds)
+                    InkWell(
+                      onTap: () async {
+                        await SendFeedback.setSound(s.id);
+                        await SendFeedback.preview(s.id);
+                        setSheet(() {});
+                        if (mounted) setState(() {});
+                      },
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 16,
+                          vertical: 13,
+                        ),
+                        child: Row(
+                          children: [
+                            Icon(
+                              SendFeedback.sound == s.id
+                                  ? Icons.radio_button_checked
+                                  : Icons.radio_button_unchecked,
+                              size: 20,
+                              color: SendFeedback.sound == s.id
+                                  ? const Color(0xFF4C8B2B)
+                                  : Yx.dim(context),
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Text(
+                                s.label,
+                                style: TextStyle(
+                                  fontSize: 15,
+                                  color: Yx.fg(context),
+                                ),
+                              ),
+                            ),
+                            if (SendFeedback.sound == s.id)
+                              Text(
+                                '正在用',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: Yx.dim(context),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  const SizedBox(height: 4),
+                  Divider(height: 1, color: Yx.line(context)),
+                  InkWell(
+                    onTap: () async {
+                      await SendFeedback.setEnabled(false);
+                      if (mounted) setState(() {});
+                      if (c.mounted) Navigator.pop(c);
+                    },
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 15,
+                      ),
+                      child: Row(
+                        children: [
+                          Icon(Icons.volume_off_outlined,
+                              size: 20, color: Yx.dim(context)),
+                          const SizedBox(width: 12),
+                          Text(
+                            '不要提示音',
+                            style: TextStyle(
+                              fontSize: 15,
+                              color: Yx.dim(context),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  /// 选新消息提示音：同样点了就试听，选完立刻生效
+  Future<void> _pickIncomingSound(BuildContext context) async {
+    await showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: Colors.transparent,
+      builder: (c) {
+        return SafeArea(
+          child: Container(
+            margin: const EdgeInsets.all(12),
+            padding: const EdgeInsets.symmetric(vertical: 8),
+            decoration: BoxDecoration(
+              color: Yx.card(context),
+              borderRadius: BorderRadius.circular(20),
+            ),
+            child: StatefulBuilder(
+              builder: (c2, setSheet) => Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(18, 10, 18, 6),
+                    child: Row(
+                      children: [
+                        Text(
+                          '新消息提示音',
+                          style: TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w600,
+                            color: Yx.fg(context),
+                          ),
+                        ),
+                        const Spacer(),
+                        Text(
+                          '点一下试听',
+                          style: TextStyle(fontSize: 12, color: Yx.dim(context)),
+                        ),
+                      ],
+                    ),
+                  ),
+                  for (final s in SendFeedback.incomingSounds)
+                    InkWell(
+                      onTap: () async {
+                        await SendFeedback.setIncoming(s.id);
+                        await SendFeedback.previewIncoming(s.id);
+                        setSheet(() {});
+                        if (mounted) setState(() {});
+                      },
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 16,
+                          vertical: 13,
+                        ),
+                        child: Row(
+                          children: [
+                            Icon(
+                              SendFeedback.incoming == s.id
+                                  ? Icons.radio_button_checked
+                                  : Icons.radio_button_unchecked,
+                              size: 20,
+                              color: SendFeedback.incoming == s.id
+                                  ? const Color(0xFF4C8B2B)
+                                  : Yx.dim(context),
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Text(
+                                s.label,
+                                style: TextStyle(
+                                  fontSize: 15,
+                                  color: Yx.fg(context),
+                                ),
+                              ),
+                            ),
+                            if (SendFeedback.incoming == s.id)
+                              Text(
+                                '正在用',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: Yx.dim(context),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
     );
   }
 

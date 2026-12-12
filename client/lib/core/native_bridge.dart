@@ -208,6 +208,13 @@ class NativeBridge {
     }
   }
 
+  /// 设置新消息通知的声音（bell / drop / wood / pop）
+  static Future<void> setMessageSound(String id) async {
+    try {
+      await _channel.invokeMethod('setMessageSound', {'id': id});
+    } catch (_) {}
+  }
+
   static Future<void> cancelAllNotifications() async {
     if (!supported) return;
     try {

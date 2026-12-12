@@ -38,3 +38,10 @@ flutter:
   assets:
     - assets/logo.png
     - assets/sounds/sent.wav
+    - assets/sounds/drop.wav
+    - assets/sounds/wood.wav
+    - assets/sounds/pop.wav
+    - assets/sounds/msg_bell.wav
+    - assets/sounds/msg_drop.wav
+    - assets/sounds/msg_wood.wav
+    - assets/sounds/msg_pop.wav

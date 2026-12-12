@@ -8,6 +8,7 @@ import android.content.Context
 import android.content.Intent
 import android.media.AudioAttributes
 import android.media.RingtoneManager
+import android.net.Uri
 import android.os.Build
 import androidx.core.app.NotificationCompat
 
@@ -15,10 +16,34 @@ import androidx.core.app.NotificationCompat
 object ImNotifications {
 
     const val CHANNEL_SERVICE = "im_service"
-    // v2：旧渠道一旦创建，声音和震动就改不动了，所以换新 id 保证新配置生效
-    const val CHANNEL_MESSAGES = "im_messages_v2"
-    const val CHANNEL_MESSAGES_OLD = "im_messages"
+    // Android 8 之后渠道的铃声改不了，所以每种提示音各用一个渠道，
+    // 切换时只保留选中的那个，系统设置里始终只有一个"新消息"
+    private const val CHANNEL_PREFIX = "im_msg_"
     const val SERVICE_NOTIFICATION_ID = 1001
+
+    /** 可选的新消息提示音：id 与 res/raw 里的文件名一致 */
+    val MESSAGE_SOUNDS = listOf("bell", "drop", "wood", "pop")
+
+    private const val KEY_SOUND = "message_sound"
+
+    fun messageSound(ctx: Context): String {
+        val s = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getString(KEY_SOUND, "bell") ?: "bell"
+        return if (MESSAGE_SOUNDS.contains(s)) s else "bell"
+    }
+
+    fun setMessageSound(ctx: Context, id: String) {
+        if (!MESSAGE_SOUNDS.contains(id)) return
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit().putString(KEY_SOUND, id).apply()
+        createChannels(ctx)
+    }
+
+    fun channelFor(ctx: Context): String {
+        val id = CHANNEL_PREFIX + messageSound(ctx)
+        ensureMessageChannel(ctx, id, messageSound(ctx))
+        return id
+    }
 
     private const val PREFS = "im_prefs"
     private const val KEY_NOTIFY = "notify_enabled"
@@ -75,12 +100,40 @@ object ImNotifications {
             setSound(null, null)
         }
 
-        // 消息通知：横幅弹出、响铃、震动、锁屏可见
-        val messages = NotificationChannel(
-            CHANNEL_MESSAGES,
-            "新消息",
-            NotificationManager.IMPORTANCE_HIGH
-        ).apply {
+        nm.createNotificationChannel(service)
+
+        // 只保留当前选中音色的渠道，其余清掉，避免设置页堆一堆"新消息"
+        val keep = channelFor(ctx)
+        try {
+            for (ch in nm.notificationChannels) {
+                if (ch.id.startsWith(CHANNEL_PREFIX) && ch.id != keep) {
+                    nm.deleteNotificationChannel(ch.id)
+                }
+            }
+            nm.deleteNotificationChannel("im_messages")
+            nm.deleteNotificationChannel("im_messages_v2")
+        } catch (_: Exception) {
+        }
+    }
+
+    /** 按音色建渠道：声音取自 res/raw，响一次就停，不循环 */
+    fun ensureMessageChannel(ctx: Context, id: String, soundId: String) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+        val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        if (nm.getNotificationChannel(id) != null) return
+        // 直接引用资源，别用 getIdentifier：动态查名字会被资源压缩当成没用到删掉
+        val resId = when (soundId) {
+            "drop" -> R.raw.msg_drop
+            "wood" -> R.raw.msg_wood
+            "pop" -> R.raw.msg_pop
+            else -> R.raw.msg_bell
+        }
+        val uri = if (resId != 0) {
+            Uri.parse("android.resource://" + ctx.packageName + "/" + resId)
+        } else {
+            RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+        }
+        val ch = NotificationChannel(id, "新消息", NotificationManager.IMPORTANCE_HIGH).apply {
             description = "收到新聊天消息时弹横幅、响铃并震动"
             enableLights(true)
             lightColor = 0xFFC6F04D.toInt()
@@ -89,22 +142,14 @@ object ImNotifications {
             setShowBadge(true)
             lockscreenVisibility = Notification.VISIBILITY_PUBLIC
             setSound(
-                RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION),
+                uri,
                 AudioAttributes.Builder()
                     .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
                     .setUsage(AudioAttributes.USAGE_NOTIFICATION)
                     .build()
             )
         }
-
-        // 老的渠道留着会把设置页搞出两个"新消息"，直接删掉让 v2 接管
-        try {
-            nm.deleteNotificationChannel(CHANNEL_MESSAGES_OLD)
-        } catch (_: Exception) {
-        }
-
-        nm.createNotificationChannel(service)
-        nm.createNotificationChannel(messages)
+        nm.createNotificationChannel(ch)
     }
 
     /** 前台服务的常驻通知 */
@@ -152,7 +197,8 @@ object ImNotifications {
         )
 
         val text = if (count > 1) "$body（共 $count 条未读）" else body
-        val builder = NotificationCompat.Builder(ctx, CHANNEL_MESSAGES)
+        val channel = channelFor(ctx)
+        val builder = NotificationCompat.Builder(ctx, channel)
             .setSmallIcon(R.drawable.ic_stat_yingxun)
             .setContentTitle(title)
             .setContentText(text)
@@ -179,7 +225,7 @@ object ImNotifications {
                 val bmp = loadAvatar(avatarUrl) ?: return@Thread
                 if (!notifyEnabled(ctx)) return@Thread
                 try {
-                    val withAvatar = NotificationCompat.Builder(ctx, CHANNEL_MESSAGES)
+                    val withAvatar = NotificationCompat.Builder(ctx, channelFor(ctx))
                         .setSmallIcon(R.drawable.ic_stat_yingxun)
                         .setLargeIcon(bmp)
                         .setContentTitle(title)

@@ -221,6 +221,13 @@ class MainActivity : FlutterActivity() {
                         result.success(ok)
                     }
 
+                    "setMessageSound" -> {
+                        ImNotifications.setMessageSound(this, call.argument<String>("id") ?: "bell")
+                        result.success(true)
+                    }
+
+                    "messageSound" -> result.success(ImNotifications.messageSound(this))
+
                     "cancelAllNotifications" -> {
                         ImNotifications.cancelAllMessages(this)
                         result.success(true)
