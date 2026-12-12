@@ -162,6 +162,20 @@ class ApiClient {
     await _request('POST', '/api/v1/friends/respond', body: {'id': id, 'accept': accept});
   }
 
+  /// 拉黑：服务端会顺手把好友关系断掉，之后双方都发不出消息、打不通电话
+  Future<void> blockUser(int userId) async {
+    await _request('POST', '/api/v1/friends/block', body: {'user_id': userId});
+  }
+
+  Future<void> unblockUser(int userId) async {
+    await _request('POST', '/api/v1/friends/unblock', body: {'user_id': userId});
+  }
+
+  /// 删除聊天记录：both 为 true 时连对方那边一起清
+  Future<void> clearChat(int chatId, {bool both = false}) async {
+    await _request('POST', '/api/v1/chats/$chatId/clear', body: {'both': both});
+  }
+
   Future<void> removeFriend(int userId) async {
     await _request('POST', '/api/v1/friends/remove', body: {'user_id': userId});
   }

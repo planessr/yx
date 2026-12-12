@@ -311,6 +311,10 @@ func (s *Server) canMessage(me, peer int64) bool {
 	if me == peer {
 		return false
 	}
+	// 任何一方拉黑，都不再互通
+	if s.store.IsBlocked(me, peer) {
+		return false
+	}
 	return s.store.IsFriend(me, peer)
 }
 

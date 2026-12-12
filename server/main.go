@@ -58,6 +58,9 @@ func main() {
 	if err := store.inviteMigrate(); err != nil {
 		log.Printf("[邀请码] 建表失败：%v", err)
 	}
+	if err := store.blockMigrate(); err != nil {
+		log.Printf("[拉黑] 表结构检查失败：%v", err)
+	}
 	if err := store.profileMigrate(); err != nil {
 		// 列已存在会报错，忽略即可
 		log.Printf("[资料] 字段检查：%v", err)
@@ -126,6 +129,16 @@ func main() {
 	}))
 	mux.HandleFunc("POST /api/v1/friends/remove", srv.authMiddleware(func(w http.ResponseWriter, r *http.Request) {
 		srv.handleFriendRemove(w, r, uid(r))
+	}))
+	mux.HandleFunc("POST /api/v1/friends/block", srv.authMiddleware(func(w http.ResponseWriter, r *http.Request) {
+		srv.handleBlockUser(w, r, uid(r))
+	}))
+	mux.HandleFunc("POST /api/v1/friends/unblock", srv.authMiddleware(func(w http.ResponseWriter, r *http.Request) {
+		srv.handleUnblockUser(w, r, uid(r))
+	}))
+	// 清空我这边的聊天记录
+	mux.HandleFunc("POST /api/v1/chats/{id}/clear", srv.authMiddleware(func(w http.ResponseWriter, r *http.Request) {
+		srv.handleClearChat(w, r, uid(r))
 	}))
 
 	// 资料

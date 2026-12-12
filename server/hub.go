@@ -341,6 +341,12 @@ func (h *Hub) handleCallInvite(c *wsClient, to int64, media string) {
 		}})
 		return
 	}
+	if h.store.IsBlocked(c.userID, to) {
+		h.SendTo(c.userID, Event{Type: "call_failed", Data: map[string]interface{}{
+			"reason": "你们之间有一方把对方拉黑了，打不通",
+		}})
+		return
+	}
 	callID, reason := h.calls.Invite(c.userID, to, media)
 	if callID == "" {
 		h.SendTo(c.userID, Event{Type: "call_failed", Data: map[string]interface{}{

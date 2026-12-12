@@ -210,8 +210,9 @@ func (s *Server) handleListMessages(w http.ResponseWriter, r *http.Request) {
 			limit = n
 		}
 	}
+	since := s.store.ClearedAt(chatID, me)
 	if afterID, _ := strconv.ParseInt(r.URL.Query().Get("after_id"), 10, 64); afterID > 0 {
-		list, err := s.store.ListMessagesAfter(chatID, afterID, 300)
+		list, err := s.store.ListMessagesAfter(chatID, afterID, 300, since)
 		if err != nil {
 			fail(w, 500, "读取消息失败")
 			return
@@ -226,7 +227,7 @@ func (s *Server) handleListMessages(w http.ResponseWriter, r *http.Request) {
 		})
 		return
 	}
-	msgs, err := s.store.ListMessages(chatID, beforeID, limit+1)
+	msgs, err := s.store.ListMessages(chatID, beforeID, limit+1, since)
 	if err != nil {
 		fail(w, 500, "读取消息失败")
 		return
@@ -235,6 +236,9 @@ func (s *Server) handleListMessages(w http.ResponseWriter, r *http.Request) {
 	if len(msgs) > limit {
 		hasMore = true
 		msgs = msgs[len(msgs)-limit:]
+	}
+	if msgs == nil {
+		msgs = []*Message{}
 	}
 	ok(w, map[string]interface{}{
 		"messages":       msgs,
@@ -265,6 +269,17 @@ func (s *Server) handleSendMessage(w http.ResponseWriter, r *http.Request) {
 	req.Type = strings.TrimSpace(req.Type)
 	if req.Type == "" {
 		req.Type = "text"
+	}
+	// 私聊里：被拉黑就别再发；不是好友也不发（删好友、拉黑都会断在这里）
+	if peer, ok := s.store.DirectPeer(chatID, me); ok {
+		if s.store.IsBlocked(me, peer) {
+			fail(w, 403, "你们之间有一方把对方拉黑了，发不出去")
+			return
+		}
+		if !s.store.IsFriend(me, peer) {
+			fail(w, 403, "你们还不是好友，加个好友再聊")
+			return
+		}
 	}
 	if req.Type == "text" && strings.TrimSpace(req.Text) == "" {
 		fail(w, 400, "消息内容不能为空")

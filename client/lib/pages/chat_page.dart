@@ -2179,10 +2179,179 @@ class _ChatPageState extends State<ChatPage> {
               '@${peer?.username ?? ''}',
               style: const TextStyle(fontSize: 12.5, color: Color(0xFF8A939F)),
             ),
+            const SizedBox(height: 12),
+            Divider(
+              height: 1,
+              color: Yx.dark(context)
+                  ? const Color(0xFF28323E)
+                  : const Color(0xFFEDF0F4),
+            ),
+            const SizedBox(height: 4),
+            _infoAction(
+              icon: Icons.cleaning_services_outlined,
+              text: '删除聊天记录',
+              color: Yx.dim(context),
+              onTap: () => _confirmClear(chat),
+            ),
+            _infoAction(
+              icon: Icons.person_remove_outlined,
+              text: '删除好友',
+              color: const Color(0xFFE08A00),
+              onTap: () => _confirmRemoveFriend(chat),
+            ),
+            _infoAction(
+              icon: Icons.block,
+              text: '拉黑对方',
+              color: const Color(0xFFE5484D),
+              onTap: () => _confirmBlock(chat),
+            ),
           ],
         ),
       ),
     );
+  }
+
+  Widget _infoAction({
+    required IconData icon,
+    required String text,
+    required Color color,
+    required VoidCallback onTap,
+  }) {
+    return InkWell(
+      borderRadius: BorderRadius.circular(10),
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 9, horizontal: 4),
+        child: Row(
+          children: [
+            Icon(icon, size: 17, color: color),
+            const SizedBox(width: 8),
+            Text(
+              text,
+              style: TextStyle(
+                fontSize: 13.5,
+                color: color,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// 统一确认框：危险动作都过这一道
+  Future<bool> _confirm({
+    required String title,
+    required String content,
+    required String okText,
+    bool danger = false,
+  }) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: Text(title),
+        content: Text(content, style: const TextStyle(height: 1.5)),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(c, false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor:
+                  danger ? const Color(0xFFE5484D) : kBrand,
+              foregroundColor:
+                  danger ? Colors.white : const Color(0xFF0E1621),
+            ),
+            onPressed: () => Navigator.pop(c, true),
+            child: Text(okText),
+          ),
+        ],
+      ),
+    );
+    return ok == true;
+  }
+
+  Future<void> _confirmClear(Chat chat) async {
+    // 这里要问清楚范围：只删我这边，还是连对方一起删
+    final both = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: const Text('删除聊天记录'),
+        content: const Text(
+          '要连对方手机上的这段对话一起删掉吗？两边都删之后谁都找不回来。',
+          style: TextStyle(height: 1.5),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(c),
+            child: const Text('取消'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(c, false),
+            child: const Text('只删我这边'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: const Color(0xFFE5484D),
+              foregroundColor: Colors.white,
+            ),
+            onPressed: () => Navigator.pop(c, true),
+            child: const Text('双方都删'),
+          ),
+        ],
+      ),
+    );
+    if (both == null) return;
+    try {
+      await widget.app.clearChatHistory(chat.id, both: both);
+      if (!mounted) return;
+      setState(() => _showInfo = false);
+      _toast(both ? '双方的聊天记录都已删除' : '你这边已删除，对方那边不变');
+    } catch (e) {
+      _toast('删除失败，稍后再试');
+    }
+  }
+
+  Future<void> _confirmRemoveFriend(Chat chat) async {
+    final peer = chat.peer;
+    if (peer == null) return;
+    final ok = await _confirm(
+      title: '删除好友',
+      content: '删除后你们互相发不了消息，也打不通电话。可以重新加回来。',
+      okText: '删除',
+      danger: true,
+    );
+    if (!ok) return;
+    try {
+      await widget.app.removeFriend(peer.id);
+      if (!mounted) return;
+      setState(() => _showInfo = false);
+      _toast('好友已删除');
+    } catch (e) {
+      _toast('删除失败，稍后再试');
+    }
+  }
+
+  Future<void> _confirmBlock(Chat chat) async {
+    final peer = chat.peer;
+    if (peer == null) return;
+    final ok = await _confirm(
+      title: '拉黑对方',
+      content: '拉黑后对方再也发不了消息、打不进电话，好友关系也会解除。',
+      okText: '拉黑',
+      danger: true,
+    );
+    if (!ok) return;
+    try {
+      await widget.app.blockUser(peer.id);
+      if (!mounted) return;
+      setState(() => _showInfo = false);
+      _toast('已拉黑，对方发不出消息了');
+    } catch (e) {
+      _toast('操作失败，稍后再试');
+    }
   }
 
   Widget _infoTag(String text) {

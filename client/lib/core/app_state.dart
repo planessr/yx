@@ -501,6 +501,25 @@ class AppState extends ChangeNotifier {
     await loadFriends();
   }
 
+  /// 拉黑：同时解除好友，之后互相都发不出消息
+  Future<void> blockUser(int userId) async {
+    await api.blockUser(userId);
+    await loadFriends();
+    notifyListeners();
+  }
+
+  Future<void> unblockUser(int userId) async {
+    await api.unblockUser(userId);
+    notifyListeners();
+  }
+
+  /// 删除聊天记录：both 为 true 时把对方那边的也一起清掉
+  Future<void> clearChatHistory(int chatId, {bool both = false}) async {
+    await api.clearChat(chatId, both: both);
+    messages[chatId] = [];
+    notifyListeners();
+  }
+
   Future<void> updateProfile({
     String? nickname,
     int? avatarMediaId,
@@ -706,6 +725,15 @@ class AppState extends ChangeNotifier {
         break;
       case 'friend_changed':
         loadFriends();
+        break;
+      case 'chat_cleared':
+        // 对方选择了"双方都删"，这里立刻把本地的旧消息清掉
+        final cd = (ev['data'] as Map<String, dynamic>?) ?? {};
+        final cid = (cd['chat_id'] as num?)?.toInt() ?? 0;
+        if (cid > 0) {
+          messages[cid] = [];
+          notifyListeners();
+        }
         break;
       case 'profile_changed':
         final pd = (ev['data'] as Map<String, dynamic>?) ?? {};

@@ -54,8 +54,15 @@ CREATE TABLE IF NOT EXISTS chat_members (
   chat_id      INTEGER NOT NULL,
   user_id      INTEGER NOT NULL,
   last_read_id INTEGER NOT NULL DEFAULT 0,
+  cleared_at   INTEGER NOT NULL DEFAULT 0,
   joined_at    INTEGER NOT NULL,
   PRIMARY KEY (chat_id, user_id)
+);
+CREATE TABLE IF NOT EXISTS blocks (
+  blocker_id INTEGER NOT NULL,
+  blocked_id INTEGER NOT NULL,
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY (blocker_id, blocked_id)
 );
 CREATE TABLE IF NOT EXISTS messages (
   id            INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -492,10 +499,10 @@ func (s *Store) DeleteMessage(id int64) error {
 }
 
 // 拉比 afterID 更新的消息，用于客户端增量同步
-func (s *Store) ListMessagesAfter(chatID, afterID int64, limit int) ([]*Message, error) {
+func (s *Store) ListMessagesAfter(chatID, afterID int64, limit int, since int64) ([]*Message, error) {
 	rows, err := s.db.Query(`SELECT `+msgCols+` FROM messages
-		WHERE chat_id=? AND id>? AND COALESCE(deleted,0)=0 ORDER BY id ASC LIMIT ?`,
-		chatID, afterID, limit)
+		WHERE chat_id=? AND id>? AND created_at>? AND COALESCE(deleted,0)=0 ORDER BY id ASC LIMIT ?`,
+		chatID, afterID, since, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -509,9 +516,9 @@ func (s *Store) ListMessagesAfter(chatID, afterID int64, limit int) ([]*Message,
 	return out, rows.Err()
 }
 
-func (s *Store) ListMessages(chatID, beforeID int64, limit int) ([]*Message, error) {
-	q := `SELECT ` + msgCols + ` FROM messages WHERE chat_id=? AND COALESCE(deleted,0)=0`
-	args := []interface{}{chatID}
+func (s *Store) ListMessages(chatID, beforeID int64, limit int, since int64) ([]*Message, error) {
+	q := `SELECT ` + msgCols + ` FROM messages WHERE chat_id=? AND created_at>? AND COALESCE(deleted,0)=0`
+	args := []interface{}{chatID, since}
 	if beforeID > 0 {
 		q += ` AND id<?`
 		args = append(args, beforeID)
