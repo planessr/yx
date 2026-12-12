@@ -24,6 +24,8 @@ class AppState extends ChangeNotifier {
 
   /// 内置服务器地址，界面上不再展示也不允许普通用户改
   static const kServer = 'https://yx.xbone.fyi';
+  /// 当前实际在用的地址，换服务器后这里跟着变
+  static String currentServer = kServer;
 
   final ApiClient api = ApiClient();
   RealtimeTransport? _rt;
@@ -215,6 +217,7 @@ class AppState extends ChangeNotifier {
     await _prefs?.setBool(_kCustom, on);
     if (!on) {
       serverUrl = kServer;
+      currentServer = kServer;
       api.baseUrl = kServer;
       await _prefs?.setString(_kServer, kServer);
     }
@@ -249,11 +252,10 @@ class AppState extends ChangeNotifier {
     // 上次存的附件先认回来，省得重复下载（服务端那份可能已经被清了）
     await _loadLocalMedia();
     customServerEnabled = _prefs?.getBool(_kCustom) ?? false;
-    // 地址写死在内置域名上，老版本存的内网 IP 一律不再使用
+    // 地址以用户填的为准，换服务器（比如搬到国内 IP）不用重新打包
     final saved = _prefs?.getString(_kServer);
-    serverUrl = (customServerEnabled && saved != null && saved.isNotEmpty)
-        ? saved
-        : kServer;
+    serverUrl = (saved != null && saved.isNotEmpty) ? saved : kServer;
+    currentServer = serverUrl;
     api.baseUrl = serverUrl;
     // 外观偏好
     final tm = _prefs?.getString('theme_mode');
@@ -383,6 +385,7 @@ class AppState extends ChangeNotifier {
     if (u.endsWith('/')) u = u.substring(0, u.length - 1);
     final changed = serverUrl != u;
     serverUrl = u;
+    currentServer = u;
     api.baseUrl = u;
     await _prefs?.setString(_kServer, u);
     // 换了地址要立刻用新地址重连，否则还在拿旧地址死磕

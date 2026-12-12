@@ -255,7 +255,7 @@ class UpdateService {
   static Future<UpdateInfo?> _manifest() async {
     try {
       final res = await http
-          .get(Uri.parse('${AppState.kServer}/api/v1/version'))
+          .get(Uri.parse('${AppState.currentServer}/api/v1/version'))
           .timeout(const Duration(seconds: 6));
       if (res.statusCode == 200) {
         try {

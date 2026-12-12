@@ -55,7 +55,7 @@ class _UserAvatarState extends State<UserAvatar> {
   String get _url {
     if (widget.avatar.startsWith('http')) return widget.avatar;
     final path = widget.avatar.startsWith('/') ? widget.avatar : '/api/v1/avatar/${widget.id}';
-    return '${AppState.kServer}$path?v=${widget.avatar.hashCode}';
+    return '${AppState.currentServer}$path?v=${widget.avatar.hashCode}';
   }
 
   String get _initial {
