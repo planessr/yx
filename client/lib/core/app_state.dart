@@ -19,11 +19,14 @@ import 'transport.dart';
 
 class AppState extends ChangeNotifier {
   static const _kServer = 'server_url';
+  // 内置地址改一次就把版本号 +1，老手机上存的旧地址会自动作废
+  static const _kServerVer = 'server_ver';
+  static const _serverVer = '2';
   static const _kToken = 'auth_token';
   static const _kCustom = 'custom_server_on';
 
   /// 内置服务器地址，界面上不再展示也不允许普通用户改
-  static const kServer = 'https://yx.xbone.fyi';
+  static const kServer = 'http://47.108.151.153:8080';
   /// 当前实际在用的地址，换服务器后这里跟着变
   static String currentServer = kServer;
 
@@ -253,7 +256,12 @@ class AppState extends ChangeNotifier {
     await _loadLocalMedia();
     customServerEnabled = _prefs?.getBool(_kCustom) ?? false;
     // 地址以用户填的为准，换服务器（比如搬到国内 IP）不用重新打包
-    final saved = _prefs?.getString(_kServer);
+    var saved = _prefs?.getString(_kServer);
+    final savedVer = _prefs?.getString(_kServerVer);
+    if (savedVer != _serverVer) {
+      saved = null;
+      await _prefs?.setString(_kServerVer, _serverVer);
+    }
     serverUrl = (saved != null && saved.isNotEmpty) ? saved : kServer;
     currentServer = serverUrl;
     api.baseUrl = serverUrl;
