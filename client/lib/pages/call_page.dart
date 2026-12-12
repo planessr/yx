@@ -128,6 +128,20 @@ class _CallPageState extends State<CallPage> {
                   fontFeatures: const [FontFeature.tabularFigures()],
                 ),
               ),
+              // 接通不了的时候把最近一步显示出来，卡在哪一眼就知道
+              if ((s == CallState.connecting || s == CallState.outgoing) &&
+                  c.lastDiag.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(top: 8, left: 40, right: 40),
+                  child: Text(
+                    c.lastDiag,
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      color: Colors.white.withValues(alpha: 0.35),
+                      fontSize: 12,
+                    ),
+                  ),
+                ),
               const Spacer(flex: 3),
               _actions(c, s),
               const SizedBox(height: 42),

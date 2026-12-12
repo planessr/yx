@@ -50,6 +50,15 @@ class CallManager extends ChangeNotifier {
   bool _answerReceived = false;
   bool _remoteSet = false;
   String _lastError = '';
+
+  /// 通话过程的诊断记录：接不通时界面直接显示，方便一眼看出卡在哪一步
+  final List<String> diag = [];
+  void _log(String m) {
+    diag.add(m);
+    if (diag.length > 30) diag.removeAt(0);
+    notifyListeners();
+  }
+  String get lastDiag => diag.isEmpty ? '' : diag.last;
   String? _earlyOffer;          // 响铃时就先到的 offer，接听时直接拿来用
   bool _answerSent = false;
   bool _localOnly = false;
@@ -123,6 +132,7 @@ class CallManager extends ChangeNotifier {
     peerId = (d['from'] as num?)?.toInt() ?? 0;
     peerName = d['from_name'] as String? ?? '对方';
     state = CallState.incoming;
+    _log('收到来电（${d['from_name'] ?? '对方'}）');
     notifyListeners();
     _startTimeout();
   }
@@ -160,6 +170,7 @@ class CallManager extends ChangeNotifier {
     state = CallState.connecting;
     notifyListeners();
     sendSignal('call_accept', {'call_id': callId});
+    _log('已应答，等对方发连接请求');
     _watchConnect();
 
     if (!await NativeBridge.hasMicPermission()) {
@@ -189,9 +200,12 @@ class CallManager extends ChangeNotifier {
     _connectTimer?.cancel();
     _connectTimer = Timer(const Duration(seconds: 4), () {
       if (state != CallState.connecting) return;
-      if (!_answerSent) {
-        // 对方的 offer 没收到，喊它重发一次
+      if (!_answerSent && !_remoteSet) {
+        // 对方的 offer 没收到：先喊它重发，同时自己也主动发一次，
+        // 谁先到用谁的，反正别让两边都干等
         sendSignal('webrtc_need_offer', {'call_id': callId});
+        _log('没等到对方请求，改成我主动发起');
+        _dialerFlow();
         _connectTimer = Timer(const Duration(seconds: 14), () {
           if (state == CallState.connecting) {
             _fail('网络打不通，一直没连上对方（跨网通话要在服务器上配好通话中转）');
@@ -343,6 +357,7 @@ class CallManager extends ChangeNotifier {
         'sdp': offer.sdp,
         'sdp_type': 'offer',
       });
+      _log('已发出连接请求');
       _offerRetry();
     } catch (e) {
       _fail('建立连接失败：$e');
@@ -352,11 +367,24 @@ class CallManager extends ChangeNotifier {
   Future<void> _onOffer(Map<String, dynamic> d) async {
     if (callId == null) return;
     try {
+      // 两边都主动发起了（对方没等到我的请求就自己发），以对方那份为准
+      if (_offerSent) {
+        try {
+          await _pc?.close();
+        } catch (_) {}
+        _pc = null;
+        _offerSent = false;
+        _remoteSet = false;
+        _answerSent = false;
+        _offerTimer?.cancel();
+      }
       if (_pc == null) {
         await _preparePeer();
         await _openMic();
       }
+      _log('收到对方连接请求，正在应答');
       await _applyOffer(d['sdp'] as String? ?? '');
+      _log('已回复对方，等待通道建立');
     } catch (e) {
       // 偶发的状态错误（比如对方刚重发了一次）不该把整通电话判死，
       // 真正的连不上由连接超时那一关统一处理
@@ -410,6 +438,7 @@ class CallManager extends ChangeNotifier {
     if (sdp.isEmpty || _pc == null) return;
     _answerReceived = true;
     _offerTimer?.cancel();
+    _log('对方已应答，等待通道建立');
     try {
       await _pc!.setRemoteDescription(RTCSessionDescription(sdp, 'answer'));
     } catch (_) {}
@@ -491,6 +520,7 @@ class CallManager extends ChangeNotifier {
     if (state == CallState.active) return;
     if (state != CallState.connecting && state != CallState.outgoing) return;
     state = CallState.active;
+    _log('通道已连通');
     connectedAt = DateTime.now().millisecondsSinceEpoch;
     _ticker?.cancel();
     _ticker = Timer.periodic(const Duration(seconds: 1), (_) => notifyListeners());
@@ -512,6 +542,7 @@ class CallManager extends ChangeNotifier {
   }
 
   void _fail(String reason) {
+    _log('失败：$reason');
     if (callId != null) {
       sendSignal('call_end', {'call_id': callId, 'reason': 'error'});
     }
