@@ -5,6 +5,10 @@ class User {
   final String avatar;
   final bool online;
   final int lastSeen;
+  // 资料卡上的补充信息，0 或空字符串表示没填，界面上就不显示
+  final int age;
+  final String region;
+  final String gender;
 
   const User({
     required this.id,
@@ -13,6 +17,9 @@ class User {
     required this.avatar,
     required this.online,
     required this.lastSeen,
+    this.age = 0,
+    this.region = '',
+    this.gender = '',
   });
 
   factory User.fromJson(Map<String, dynamic> j) => User(
@@ -22,6 +29,9 @@ class User {
         avatar: j['avatar'] as String? ?? '',
         online: j['online'] as bool? ?? false,
         lastSeen: (j['last_seen'] as num?)?.toInt() ?? 0,
+        age: (j['age'] as num?)?.toInt() ?? 0,
+        region: j['region'] as String? ?? '',
+        gender: j['gender'] as String? ?? '',
       );
 
   Map<String, dynamic> toJson() => {
@@ -31,15 +41,31 @@ class User {
         'avatar': avatar,
         'online': online,
         'last_seen': lastSeen,
+        if (age > 0) 'age': age,
+        if (region.isNotEmpty) 'region': region,
+        if (gender.isNotEmpty) 'gender': gender,
       };
 
-  User copyWith({bool? online, int? lastSeen, String? nickname, String? avatar, String? username}) => User(
+  User copyWith({
+    bool? online,
+    int? lastSeen,
+    String? nickname,
+    String? avatar,
+    String? username,
+    int? age,
+    String? region,
+    String? gender,
+  }) =>
+      User(
         id: id,
         username: username ?? this.username,
         nickname: nickname ?? this.nickname,
         avatar: avatar ?? this.avatar,
         online: online ?? this.online,
         lastSeen: lastSeen ?? this.lastSeen,
+        age: age ?? this.age,
+        region: region ?? this.region,
+        gender: gender ?? this.gender,
       );
 }
 

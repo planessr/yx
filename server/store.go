@@ -38,6 +38,9 @@ CREATE TABLE IF NOT EXISTS users (
   password_hash TEXT NOT NULL,
   nickname      TEXT NOT NULL,
   avatar        TEXT NOT NULL DEFAULT '',
+  age           INTEGER NOT NULL DEFAULT 0,
+  region        TEXT NOT NULL DEFAULT '',
+  gender        TEXT NOT NULL DEFAULT '',
   created_at    INTEGER NOT NULL,
   last_seen     INTEGER NOT NULL DEFAULT 0
 );
@@ -171,8 +174,10 @@ func (s *Store) CreateUser(username, hash, nickname string) (*User, error) {
 func (s *Store) GetUserByUsername(username string) (*User, string, error) {
 	var u User
 	var hash string
-	err := s.db.QueryRow(`SELECT id,username,nickname,avatar,created_at,last_seen,password_hash FROM users WHERE username=?`, username).
-		Scan(&u.ID, &u.Username, &u.Nickname, &u.Avatar, &u.CreatedAt, &u.LastSeen, &hash)
+	err := s.db.QueryRow(`SELECT id,username,nickname,avatar,created_at,last_seen,
+		COALESCE(age,0),COALESCE(region,''),COALESCE(gender,''),password_hash FROM users WHERE username=?`, username).
+		Scan(&u.ID, &u.Username, &u.Nickname, &u.Avatar, &u.CreatedAt, &u.LastSeen,
+			&u.Age, &u.Region, &u.Gender, &hash)
 	if err != nil {
 		return nil, "", err
 	}
@@ -183,8 +188,10 @@ func (s *Store) GetUserByID(id int64) (*User, error) {
 	var u User
 	var isAdmin int
 	err := s.db.QueryRow(`SELECT id,username,nickname,avatar,created_at,last_seen,
-		COALESCE(status,'active'),COALESCE(is_admin,0) FROM users WHERE id=?`, id).
-		Scan(&u.ID, &u.Username, &u.Nickname, &u.Avatar, &u.CreatedAt, &u.LastSeen, &u.Status, &isAdmin)
+		COALESCE(status,'active'),COALESCE(is_admin,0),
+		COALESCE(age,0),COALESCE(region,''),COALESCE(gender,'') FROM users WHERE id=?`, id).
+		Scan(&u.ID, &u.Username, &u.Nickname, &u.Avatar, &u.CreatedAt, &u.LastSeen, &u.Status, &isAdmin,
+			&u.Age, &u.Region, &u.Gender)
 	if err != nil {
 		return nil, err
 	}
@@ -193,7 +200,8 @@ func (s *Store) GetUserByID(id int64) (*User, error) {
 }
 
 func (s *Store) SearchUsers(q string, exclude int64, limit int) ([]*User, error) {
-	rows, err := s.db.Query(`SELECT id,username,nickname,avatar,created_at,last_seen FROM users
+	rows, err := s.db.Query(`SELECT id,username,nickname,avatar,created_at,last_seen,
+		COALESCE(age,0),COALESCE(region,''),COALESCE(gender,'') FROM users
 		WHERE id<>? AND (username LIKE ? OR nickname LIKE ?) ORDER BY id LIMIT ?`,
 		exclude, "%"+q+"%", "%"+q+"%", limit)
 	if err != nil {
@@ -203,7 +211,8 @@ func (s *Store) SearchUsers(q string, exclude int64, limit int) ([]*User, error)
 	out := []*User{}
 	for rows.Next() {
 		var u User
-		if err := rows.Scan(&u.ID, &u.Username, &u.Nickname, &u.Avatar, &u.CreatedAt, &u.LastSeen); err != nil {
+		if err := rows.Scan(&u.ID, &u.Username, &u.Nickname, &u.Avatar, &u.CreatedAt, &u.LastSeen,
+			&u.Age, &u.Region, &u.Gender); err != nil {
 			return nil, err
 		}
 		out = append(out, &u)

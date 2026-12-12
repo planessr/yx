@@ -19,23 +19,49 @@ class ProfileEditPage extends StatefulWidget {
 class _ProfileEditPageState extends State<ProfileEditPage> {
   late final TextEditingController _nick;
   late final TextEditingController _user;
+  late final TextEditingController _age;
+  late final TextEditingController _region;
   bool _savingNick = false;
   bool _savingUser = false;
+  bool _savingExtra = false;
   bool _uploading = false;
   String? _avatarLocal;
+  String _gender = '';
 
   @override
   void initState() {
     super.initState();
     _nick = TextEditingController(text: widget.app.me?.nickname ?? '');
     _user = TextEditingController(text: widget.app.me?.username ?? '');
+    final me = widget.app.me;
+    _age = TextEditingController(text: (me?.age ?? 0) > 0 ? '${me!.age}' : '');
+    _region = TextEditingController(text: me?.region ?? '');
+    _gender = me?.gender ?? '';
   }
 
   @override
   void dispose() {
     _nick.dispose();
     _user.dispose();
+    _age.dispose();
+    _region.dispose();
     super.dispose();
+  }
+
+  Widget _genderChip(String value, String label) {
+    final on = _gender == value;
+    return ChoiceChip(
+      label: Text(label),
+      selected: on,
+      onSelected: (_) => setState(() => _gender = value),
+      selectedColor: kBrand,
+      labelStyle: TextStyle(
+        fontSize: 13,
+        color: on ? const Color(0xFF0E1621) : Yx.dim(context),
+        fontWeight: on ? FontWeight.w600 : FontWeight.w400,
+      ),
+      showCheckmark: false,
+    );
   }
 
   void _toast(String s) {
@@ -93,6 +119,37 @@ class _ProfileEditPageState extends State<ProfileEditPage> {
       _toast('保存失败，稍后再试');
     } finally {
       if (mounted) setState(() => _savingNick = false);
+    }
+  }
+
+  /// 年龄、地区、性别一起存：资料卡上就显示这几项，留空就是不展示
+  Future<void> _saveExtra() async {
+    final ageText = _age.text.trim();
+    var age = 0;
+    if (ageText.isNotEmpty) {
+      age = int.tryParse(ageText) ?? -1;
+      if (age < 1 || age > 120) {
+        _toast('年龄填 1 到 120 之间的数字，不填就留空');
+        return;
+      }
+    }
+    final region = _region.text.trim();
+    if (region.length > 40) {
+      _toast('地区写短一点（40 字以内）');
+      return;
+    }
+    setState(() => _savingExtra = true);
+    try {
+      await widget.app.updateProfile(
+        age: age,
+        region: region,
+        gender: _gender,
+      );
+      _toast('资料卡已更新');
+    } catch (e) {
+      _toast('保存失败，稍后再试');
+    } finally {
+      if (mounted) setState(() => _savingExtra = false);
     }
   }
 
@@ -258,6 +315,97 @@ class _ProfileEditPageState extends State<ProfileEditPage> {
           const Text(
             '用户名是别人加你时要搜的那个，一年只能改一次。',
             style: TextStyle(fontSize: 12.5, color: Color(0xFF9AA3AF), height: 1.5),
+          ),
+          const SizedBox(height: 26),
+          const _Label('资料卡'),
+          Container(
+            padding: const EdgeInsets.fromLTRB(14, 14, 14, 6),
+            decoration: BoxDecoration(
+              color: Yx.card(context),
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: const Color(0xFFE6E9EF)),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('性别',
+                    style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                        color: Color(0xFF8A939F))),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 8,
+                  children: [
+                    _genderChip('', '不填'),
+                    _genderChip('male', '男'),
+                    _genderChip('female', '女'),
+                    _genderChip('secret', '保密'),
+                  ],
+                ),
+                const SizedBox(height: 14),
+                const Text('年龄',
+                    style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                        color: Color(0xFF8A939F))),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: _age,
+                  keyboardType: TextInputType.number,
+                  maxLength: 3,
+                  decoration: const InputDecoration(
+                    hintText: '不填就不显示',
+                    counterText: '',
+                    border: OutlineInputBorder(),
+                    isDense: true,
+                  ),
+                ),
+                const SizedBox(height: 14),
+                const Text('地区',
+                    style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                        color: Color(0xFF8A939F))),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: _region,
+                  maxLength: 40,
+                  decoration: const InputDecoration(
+                    hintText: '例如：四川 成都',
+                    counterText: '',
+                    border: OutlineInputBorder(),
+                    isDense: true,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton(
+                    onPressed: _savingExtra ? null : _saveExtra,
+                    style: FilledButton.styleFrom(
+                      backgroundColor: kBrand,
+                      foregroundColor: const Color(0xFF0E1621),
+                      minimumSize: const Size(0, 46),
+                    ),
+                    child: _savingExtra
+                        ? const SizedBox(
+                            width: 16,
+                            height: 16,
+                            child: CircularProgressIndicator(strokeWidth: 2))
+                        : const Text('保存资料卡'),
+                  ),
+                ),
+                const SizedBox(height: 4),
+                const Padding(
+                  padding: EdgeInsets.only(bottom: 8),
+                  child: Text(
+                    '这几项会显示在别人点开你资料时的卡片上，留空就不显示',
+                    style: TextStyle(fontSize: 12.5, color: Color(0xFF9AA3AF), height: 1.5),
+                  ),
+                ),
+              ],
+            ),
           ),
         ],
       ),

@@ -14,7 +14,20 @@ import (
 
 func (s *Store) profileMigrate() error {
 	_, err := s.db.Exec(`ALTER TABLE users ADD COLUMN username_changed_at INTEGER NOT NULL DEFAULT 0`)
-	return err
+	// 资料卡的年龄段、地区、性别：老库逐列补，已经有的跳过
+	for _, q := range []string{
+		`ALTER TABLE users ADD COLUMN age INTEGER NOT NULL DEFAULT 0`,
+		`ALTER TABLE users ADD COLUMN region TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE users ADD COLUMN gender TEXT NOT NULL DEFAULT ''`,
+	} {
+		if _, e := s.db.Exec(q); e != nil && !strings.Contains(e.Error(), "duplicate column") {
+			return e
+		}
+	}
+	if err != nil && !strings.Contains(err.Error(), "duplicate column") {
+		return err
+	}
+	return nil
 }
 
 // 改昵称、换头像
@@ -23,6 +36,10 @@ func (s *Server) handleUpdateProfile(w http.ResponseWriter, r *http.Request, me 
 		Nickname      string `json:"nickname"`
 		AvatarMediaID int64  `json:"avatar_media_id"`
 		ClearAvatar   bool   `json:"clear_avatar"`
+		// 资料补充信息：不传就保持原样，传空表示清空
+		Age       *int    `json:"age"`
+		Region    *string `json:"region"`
+		Gender    *string `json:"gender"`
 	}
 	if err := decodeJSON(r, &req); err != nil {
 		fail(w, 400, "参数不对")
@@ -50,6 +67,40 @@ func (s *Server) handleUpdateProfile(w http.ResponseWriter, r *http.Request, me 
 			return
 		}
 		if _, err := s.store.db.Exec(`UPDATE users SET avatar=? WHERE id=?`, f.Path, me); err != nil {
+			fail(w, 500, "保存失败")
+			return
+		}
+	}
+
+	if req.Age != nil {
+		age := *req.Age
+		if age < 0 || age > 120 {
+			fail(w, 400, "年龄填 1 到 120 之间")
+			return
+		}
+		if _, err := s.store.db.Exec(`UPDATE users SET age=? WHERE id=?`, age, me); err != nil {
+			fail(w, 500, "保存失败")
+			return
+		}
+	}
+	if req.Gender != nil {
+		g := strings.TrimSpace(*req.Gender)
+		if g != "" && g != "male" && g != "female" && g != "secret" {
+			fail(w, 400, "性别只能是 male / female / secret")
+			return
+		}
+		if _, err := s.store.db.Exec(`UPDATE users SET gender=? WHERE id=?`, g, me); err != nil {
+			fail(w, 500, "保存失败")
+			return
+		}
+	}
+	if req.Region != nil {
+		r := strings.TrimSpace(*req.Region)
+		if len([]rune(r)) > 40 {
+			fail(w, 400, "地区写短一点（40 字以内）")
+			return
+		}
+		if _, err := s.store.db.Exec(`UPDATE users SET region=? WHERE id=?`, r, me); err != nil {
 			fail(w, 500, "保存失败")
 			return
 		}

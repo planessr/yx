@@ -398,11 +398,18 @@ func (h *Hub) KickUser(userID int64, reason string) {
 
 // 昵称或头像变了，通知所有跟他有会话的人刷新
 func (h *Hub) BroadcastProfile(userID int64, nickname, avatar string) {
-	ev := Event{Type: "profile_changed", Data: map[string]interface{}{
+	data := map[string]interface{}{
 		"user_id":  userID,
 		"nickname": nickname,
 		"avatar":   avatar,
-	}}
+	}
+	// 资料卡的年龄段、地区、性别也跟着刷新
+	if u, err := h.store.GetUserByID(userID); err == nil && u != nil {
+		data["age"] = u.Age
+		data["region"] = u.Region
+		data["gender"] = u.Gender
+	}
+	ev := Event{Type: "profile_changed", Data: data}
 	for _, peer := range h.store.ChatPeerIDs(userID) {
 		h.SendTo(peer, ev)
 	}

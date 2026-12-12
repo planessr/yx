@@ -501,8 +501,20 @@ class AppState extends ChangeNotifier {
     await loadFriends();
   }
 
-  Future<void> updateProfile({String? nickname, int? avatarMediaId}) async {
-    me = await api.updateProfile(nickname: nickname, avatarMediaId: avatarMediaId);
+  Future<void> updateProfile({
+    String? nickname,
+    int? avatarMediaId,
+    int? age,
+    String? region,
+    String? gender,
+  }) async {
+    me = await api.updateProfile(
+      nickname: nickname,
+      avatarMediaId: avatarMediaId,
+      age: age,
+      region: region,
+      gender: gender,
+    );
     notifyListeners();
   }
 
@@ -700,14 +712,25 @@ class AppState extends ChangeNotifier {
         final uid = (pd['user_id'] as num?)?.toInt() ?? 0;
         final nick = pd['nickname'] as String? ?? '';
         final av = pd['avatar'] as String? ?? '';
+        // 资料卡上的补充信息，对方改了这边也立刻跟着变
+        final age = (pd['age'] as num?)?.toInt();
+        final region = pd['region'] as String?;
+        final gender = pd['gender'] as String?;
+        User withExtra(User u) => u.copyWith(
+              nickname: nick,
+              avatar: av,
+              age: age,
+              region: region,
+              gender: gender,
+            );
         if (uid > 0) {
           for (var i = 0; i < friends.length; i++) {
             if (friends[i].id == uid) {
-              friends[i] = friends[i].copyWith(nickname: nick, avatar: av);
+              friends[i] = withExtra(friends[i]);
             }
           }
           if (me != null && me!.id == uid) {
-            me = me!.copyWith(nickname: nick, avatar: av);
+            me = withExtra(me!);
           }
           // 会话列表里的对方资料也跟着换
           for (var i = 0; i < chats.length; i++) {
@@ -715,7 +738,7 @@ class AppState extends ChangeNotifier {
             if (p != null && p.id == uid) {
               chats[i] = chats[i].copyWith(
                 title: nick.isEmpty ? chats[i].title : nick,
-                peer: p.copyWith(nickname: nick, avatar: av),
+                peer: withExtra(p),
               );
             }
           }

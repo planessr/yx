@@ -168,10 +168,20 @@ class ApiClient {
 
   // ---------- 资料 ----------
 
-  Future<User> updateProfile({String? nickname, int? avatarMediaId}) async {
+  Future<User> updateProfile({
+    String? nickname,
+    int? avatarMediaId,
+    int? age,
+    String? region,
+    String? gender,
+  }) async {
     final d = await _request('POST', '/api/v1/me/profile', body: {
       'nickname': nickname ?? '',
       'avatar_media_id': avatarMediaId ?? 0,
+      // 不传就不动，传空就是清空
+      if (age != null) 'age': age,
+      if (region != null) 'region': region,
+      if (gender != null) 'gender': gender,
     }) as Map<String, dynamic>;
     return User.fromJson(d['user'] as Map<String, dynamic>);
   }

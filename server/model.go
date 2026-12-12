@@ -6,6 +6,10 @@ type User struct {
 	Username  string `json:"username"`
 	Nickname  string `json:"nickname"`
 	Avatar    string `json:"avatar"`
+	// 资料卡上的补充信息，没填就不下发
+	Age    int    `json:"age,omitempty"`
+	Region string `json:"region,omitempty"`
+	Gender string `json:"gender,omitempty"`
 	CreatedAt int64  `json:"created_at"`
 	LastSeen  int64  `json:"last_seen"`
 	Online    bool   `json:"online"`

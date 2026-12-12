@@ -78,6 +78,8 @@ class _ChatPageState extends State<ChatPage> {
   bool _emojiOpen = false;
   /// 按住说话的整个过程（含中途切成转文字）
   bool _holding = false;
+  // 右上角那张资料卡是否展开
+  bool _showInfo = false;
   /// 上滑选中的动作：'' 发送 / 'cancel' 取消 / 'text' 转文字
   String _recAction = '';
   double _recStartY = 0;
@@ -234,8 +236,10 @@ class _ChatPageState extends State<ChatPage> {
                 onPressed: () => _startVoiceCall(chat),
               ),
               IconButton(
-                icon: const Icon(Icons.more_vert_rounded),
-                onPressed: () => _showChatInfo(chat),
+                icon: Icon(_showInfo
+                    ? Icons.close_rounded
+                    : Icons.more_vert_rounded),
+                onPressed: () => setState(() => _showInfo = !_showInfo),
               ),
             ],
           ),
@@ -318,6 +322,36 @@ class _ChatPageState extends State<ChatPage> {
             ],
           ),
               if (_holding) _recOverlay(),
+              // 点外面收回资料卡
+              if (_showInfo)
+                Positioned.fill(
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: () => setState(() => _showInfo = false),
+                    child: Container(
+                      color: Colors.black.withValues(alpha: 0.06),
+                    ),
+                  ),
+                ),
+              // 资料卡就从右上角三个点的位置展开、收起
+              Positioned(
+                top: 6,
+                right: 8,
+                child: IgnorePointer(
+                  ignoring: !_showInfo,
+                  child: AnimatedScale(
+                    scale: _showInfo ? 1 : 0.15,
+                    alignment: Alignment.topRight,
+                    duration: const Duration(milliseconds: 190),
+                    curve: Curves.easeOutCubic,
+                    child: AnimatedOpacity(
+                      opacity: _showInfo ? 1 : 0,
+                      duration: const Duration(milliseconds: 150),
+                      child: _infoCard(chat),
+                    ),
+                  ),
+                ),
+              ),
             ],
           ),
         );
@@ -2074,50 +2108,98 @@ class _ChatPageState extends State<ChatPage> {
     widget.app.call.start(peer.id, chat.title);
   }
 
-  void _showChatInfo(Chat chat) {
-    showModalBottomSheet(
-      context: context,
-      backgroundColor: Colors.transparent,
-      builder: (_) => Container(
+  String _genderText(String g) {
+    switch (g) {
+      case 'male':
+        return '男';
+      case 'female':
+        return '女';
+      case 'secret':
+        return '保密';
+      default:
+        return '';
+    }
+  }
+
+  /// 右上角那张资料卡：左上角头像，往下是性别年龄地区、昵称，最下面是 ID
+  Widget _infoCard(Chat chat) {
+    final peer = chat.peer;
+    final gender = _genderText(peer?.gender ?? '');
+    final tags = <Widget>[
+      if ((peer?.age ?? 0) > 0) _infoTag('${peer!.age} 岁'),
+      if ((peer?.region ?? '').isNotEmpty) _infoTag(peer!.region),
+      if (gender.isNotEmpty) _infoTag(gender),
+    ];
+    return Material(
+      color: Colors.transparent,
+      child: Container(
+        width: 248,
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 14),
         decoration: BoxDecoration(
           color: Yx.card(context),
-          borderRadius: const BorderRadius.vertical(top: Radius.circular(18)),
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(
+            color: Yx.dark(context)
+                ? const Color(0xFF28323E)
+                : const Color(0xFFE6E9EF),
+          ),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: 0.16),
+              blurRadius: 18,
+              offset: const Offset(0, 6),
+            ),
+          ],
         ),
-        padding: const EdgeInsets.all(20),
         child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
           children: [
             UserAvatar(
               name: chat.title,
-              id: chat.peer?.id ?? 0,
-              size: 72,
-              avatar: chat.peer?.avatar ?? '',
+              id: peer?.id ?? 0,
+              size: 56,
+              online: peer?.online ?? false,
+              showOnlineDot: true,
+              avatar: peer?.avatar ?? '',
             ),
+            if (tags.isNotEmpty) ...[
+              const SizedBox(height: 12),
+              Wrap(spacing: 6, runSpacing: 6, children: tags),
+            ],
             const SizedBox(height: 12),
             Text(
               chat.title,
-              style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
             ),
             const SizedBox(height: 4),
             Text(
-              '@${chat.peer?.username ?? ''}',
-              style: const TextStyle(fontSize: 13, color: Color(0xFF8A939F)),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              lastSeenText(
-                chat.peer?.lastSeen ?? 0,
-                chat.peer?.online ?? false,
-              ),
-              style: const TextStyle(fontSize: 13, color: Color(0xFF8A939F)),
-            ),
-            const SizedBox(height: 20),
-            const Text(
-              '支持文字与图片，语音通话已可用',
-              textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 12, color: Color(0xFFB0B7C3)),
+              '@${peer?.username ?? ''}',
+              style: const TextStyle(fontSize: 12.5, color: Color(0xFF8A939F)),
             ),
           ],
+        ),
+      ),
+    );
+  }
+
+  Widget _infoTag(String text) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(
+        color: Yx.dark(context)
+            ? kBrand.withValues(alpha: 0.14)
+            : const Color(0xFFEFF7D9),
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Text(
+        text,
+        style: TextStyle(
+          fontSize: 11.5,
+          color: Yx.accent(context),
+          fontWeight: FontWeight.w600,
         ),
       ),
     );
