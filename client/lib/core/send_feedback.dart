@@ -36,10 +36,9 @@ class SendFeedback {
 
   /// 来电铃声：8 秒左右，循环感强一点，漏接概率低
   static const callSounds = <SentSound>[
-    SentSound('wave', '潮汐'),
-    SentSound('marimba', '木琴'),
-    SentSound('chime', '双铃'),
-    SentSound('pulse', '脉冲'),
+    SentSound('wood', '电子木琴'),
+    SentSound('uke', '尤克里里'),
+    SentSound('edm', '电子流行'),
   ];
 
   static const _kRing = 'call_ring';
@@ -47,7 +46,7 @@ class SendFeedback {
   static bool enabled = true;
   static String sound = 'sent';
   static String incoming = 'bell';
-  static String callRing = 'wave';
+  static String callRing = 'wood';
 
   static AudioPlayer? _player;
   static String? _loaded;

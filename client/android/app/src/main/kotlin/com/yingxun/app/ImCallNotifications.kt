@@ -24,13 +24,13 @@ object ImCallNotifications {
     private const val KEY_RING = "call_ring"
     private const val CHANNEL_PREFIX = "im_call_"
 
-    /** 可选来电铃声，id 对应 res/raw/call_<id>.wav */
-    val RING_SOUNDS = listOf("wave", "marimba", "chime", "pulse")
+    /** 可选来电铃声，id 对应 res/raw/ring_<id> */
+    val RING_SOUNDS = listOf("wood", "uke", "edm")
 
     fun ringtone(ctx: Context): String {
         val s = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .getString(KEY_RING, "wave") ?: "wave"
-        return if (RING_SOUNDS.contains(s)) s else "wave"
+            .getString(KEY_RING, "wood") ?: "wood"
+        return if (RING_SOUNDS.contains(s)) s else "wood"
     }
 
     fun setRingtone(ctx: Context, id: String) {
@@ -41,10 +41,9 @@ object ImCallNotifications {
     }
 
     private fun resOf(id: String): Int = when (id) {
-        "marimba" -> R.raw.call_marimba
-        "chime" -> R.raw.call_chime
-        "pulse" -> R.raw.call_pulse
-        else -> R.raw.call_wave
+        "uke" -> R.raw.ring_uke
+        "edm" -> R.raw.ring_edm
+        else -> R.raw.ring_wood
     }
 
     /** 每个铃声一个渠道，切换时只留当前那个 */
