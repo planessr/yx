@@ -272,6 +272,11 @@ class _SettingsPageState extends State<SettingsPage> {
                 subtitle: '${SendFeedback.incomingLabel} · 别人发来消息时的铃声',
                 onTap: () => _pickIncomingSound(context)),
             _tile(context,
+                icon: Icons.phone_in_talk_outlined,
+                title: '来电铃声',
+                subtitle: '${SendFeedback.callLabel} · 有人打语音电话时的铃声',
+                onTap: () => _pickCallSound(context)),
+            _tile(context,
                 icon: Icons.notifications_active_outlined,
                 title: '后台消息与通知',
                 subtitle: '锁屏、切后台后仍能收到',
@@ -599,6 +604,99 @@ class _SettingsPageState extends State<SettingsPage> {
                               ),
                             ),
                             if (SendFeedback.incoming == s.id)
+                              Text(
+                                '正在用',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: Yx.dim(context),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  /// 选来电铃声：点了试听，选中即生效
+  Future<void> _pickCallSound(BuildContext context) async {
+    await showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: Colors.transparent,
+      builder: (c) {
+        return SafeArea(
+          child: Container(
+            margin: const EdgeInsets.all(12),
+            padding: const EdgeInsets.symmetric(vertical: 8),
+            decoration: BoxDecoration(
+              color: Yx.card(context),
+              borderRadius: BorderRadius.circular(20),
+            ),
+            child: StatefulBuilder(
+              builder: (c2, setSheet) => Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(18, 10, 18, 6),
+                    child: Row(
+                      children: [
+                        Text(
+                          '来电铃声',
+                          style: TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w600,
+                            color: Yx.fg(context),
+                          ),
+                        ),
+                        const Spacer(),
+                        Text(
+                          '点一下试听',
+                          style: TextStyle(fontSize: 12, color: Yx.dim(context)),
+                        ),
+                      ],
+                    ),
+                  ),
+                  for (final s in SendFeedback.callSounds)
+                    InkWell(
+                      onTap: () async {
+                        await SendFeedback.setCallRing(s.id);
+                        await SendFeedback.previewCall(s.id);
+                        setSheet(() {});
+                        if (mounted) setState(() {});
+                      },
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 16,
+                          vertical: 13,
+                        ),
+                        child: Row(
+                          children: [
+                            Icon(
+                              SendFeedback.callRing == s.id
+                                  ? Icons.radio_button_checked
+                                  : Icons.radio_button_unchecked,
+                              size: 20,
+                              color: SendFeedback.callRing == s.id
+                                  ? const Color(0xFF4C8B2B)
+                                  : Yx.dim(context),
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Text(
+                                s.label,
+                                style: TextStyle(
+                                  fontSize: 15,
+                                  color: Yx.fg(context),
+                                ),
+                              ),
+                            ),
+                            if (SendFeedback.callRing == s.id)
                               Text(
                                 '正在用',
                                 style: TextStyle(

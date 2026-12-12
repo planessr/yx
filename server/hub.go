@@ -275,7 +275,9 @@ func (h *Hub) handleInbound(c *wsClient, ev InboundEvent) {
 				"from":    c.userID,
 			}})
 		}
-		h.calls.End(ev.Data.CallID)
+		if sess, ok := h.calls.End(ev.Data.CallID); ok {
+			h.recordCall(sess, "rejected", c.userID)
+		}
 
 	case "call_cancel":
 		if _, ok := h.calls.get(ev.Data.CallID, c.userID); !ok {
@@ -287,7 +289,9 @@ func (h *Hub) handleInbound(c *wsClient, ev InboundEvent) {
 				"from":    c.userID,
 			}})
 		}
-		h.calls.End(ev.Data.CallID)
+		if sess, ok := h.calls.End(ev.Data.CallID); ok {
+			h.recordCall(sess, "canceled", c.userID)
+		}
 
 	case "call_end":
 		if _, ok := h.calls.get(ev.Data.CallID, c.userID); !ok {
@@ -304,7 +308,9 @@ func (h *Hub) handleInbound(c *wsClient, ev InboundEvent) {
 				"from":    c.userID,
 			}})
 		}
-		h.calls.End(ev.Data.CallID)
+		if sess, ok := h.calls.End(ev.Data.CallID); ok {
+			h.recordCall(sess, "ended", c.userID)
+		}
 
 	// ---- 媒体通道协商，原样转给对方 ----
 	case "webrtc_offer", "webrtc_answer", "webrtc_ice", "webrtc_need_offer":

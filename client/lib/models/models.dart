@@ -1,3 +1,4 @@
+import '../core/call_record.dart';
 class User {
   final int id;
   final String username;
@@ -209,6 +210,7 @@ class Message {
     if (type == 'video') return '[视频]';
     if (type == 'audio') return '[语音]';
     if (type == 'file') return '[文件] ${media?.name ?? ''}'.trim();
+    if (type == 'call') return CallRecord.previewOf(text);
     return text;
   }
 }

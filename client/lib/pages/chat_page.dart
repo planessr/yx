@@ -13,6 +13,7 @@ import 'package:record/record.dart';
 import 'package:speech_to_text/speech_recognition_result.dart';
 import 'package:speech_to_text/speech_to_text.dart';
 
+import '../core/call_record.dart';
 import '../core/app_state.dart';
 import '../core/native_bridge.dart';
 import '../core/theme.dart';
@@ -411,7 +412,46 @@ class _ChatPageState extends State<ChatPage> {
     );
   }
 
+  Widget _callTile(Message m) {
+    final meId = widget.app.me?.id ?? 0;
+    final rec = CallRecord.parse(m.text);
+    final label =
+        rec?.line(meId: meId, callerId: m.senderId) ?? '语音通话';
+    final dim = Yx.dim(context);
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+            decoration: BoxDecoration(
+              color: Colors.black.withValues(
+                alpha: Theme.of(context).brightness == Brightness.dark
+                    ? 0.28
+                    : 0.055,
+              ),
+              borderRadius: BorderRadius.circular(20),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.phone_in_talk_outlined, size: 13, color: dim),
+                const SizedBox(width: 5),
+                Text(
+                  label,
+                  style: TextStyle(fontSize: 11.5, color: dim),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _bubble(Message m, Chat chat) {
+    if (m.type == 'call') return _callTile(m);
     final mine = m.senderId == widget.app.me?.id;
     final peerRead = widget.app.peerLastRead[chat.id] ?? 0;
     final read = mine && m.id != 0 && m.id <= peerRead;

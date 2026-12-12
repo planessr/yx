@@ -221,6 +221,18 @@ class MainActivity : FlutterActivity() {
                         result.success(ok)
                     }
 
+                    "setCallRing" -> {
+                        ImCallNotifications.setRingtone(this, call.argument<String>("id") ?: "wave")
+                        result.success(true)
+                    }
+
+                    "callRing" -> result.success(ImCallNotifications.ringtone(this))
+
+                    "previewCallRing" -> {
+                        ImCallNotifications.preview(this, call.argument<String>("id") ?: "wave")
+                        result.success(true)
+                    }
+
                     "setMessageSound" -> {
                         ImNotifications.setMessageSound(this, call.argument<String>("id") ?: "bell")
                         result.success(true)

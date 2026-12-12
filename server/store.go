@@ -270,6 +270,19 @@ func (s *Store) GetOrCreateDirectChat(a, b int64) (int64, error) {
 	return chatID, tx.Commit()
 }
 
+// 已存在的私聊，查不到就返回 false（不新建会话）
+func (s *Store) FindDirectChat(a, b int64) (int64, bool) {
+	var chatID int64
+	err := s.db.QueryRow(`SELECT cm1.chat_id FROM chat_members cm1
+		JOIN chat_members cm2 ON cm2.chat_id=cm1.chat_id
+		JOIN chats c ON c.id=cm1.chat_id
+		WHERE cm1.user_id=? AND cm2.user_id=? AND c.type='direct' LIMIT 1`, a, b).Scan(&chatID)
+	if err != nil {
+		return 0, false
+	}
+	return chatID, true
+}
+
 func (s *Store) IsMember(chatID, userID int64) bool {
 	var n int
 	_ = s.db.QueryRow(`SELECT COUNT(1) FROM chat_members WHERE chat_id=? AND user_id=?`, chatID, userID).Scan(&n)
@@ -360,7 +373,7 @@ func (s *Store) ListChats(userID int64) ([]*Chat, error) {
 			ch.LastMessage = lm
 		}
 		// 未读数
-		_ = s.db.QueryRow(`SELECT COUNT(1) FROM messages WHERE chat_id=? AND id>? AND sender_id<>?`,
+		_ = s.db.QueryRow(`SELECT COUNT(1) FROM messages WHERE chat_id=? AND id>? AND sender_id<>? AND type<>'call'`,
 			r.id, r.lastRead, userID).Scan(&ch.UnreadCount)
 		out = append(out, ch)
 	}

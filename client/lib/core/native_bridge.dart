@@ -208,6 +208,20 @@ class NativeBridge {
     }
   }
 
+  /// 设置来电铃声（wave / marimba / chime / pulse）
+  static Future<void> setCallRing(String id) async {
+    try {
+      await _channel.invokeMethod('setCallRing', {'id': id});
+    } catch (_) {}
+  }
+
+  /// 试听来电铃声（播的是通知里真正会响的那个文件）
+  static Future<void> previewCallRing(String id) async {
+    try {
+      await _channel.invokeMethod('previewCallRing', {'id': id});
+    } catch (_) {}
+  }
+
   /// 设置新消息通知的声音（bell / drop / wood / pop）
   static Future<void> setMessageSound(String id) async {
     try {

@@ -6,6 +6,8 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.media.AudioAttributes
+import android.net.Uri
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.Person
@@ -16,24 +18,100 @@ import androidx.core.app.Person
  */
 object ImCallNotifications {
 
-    const val CHANNEL_CALL = "im_calls"
     const val CALL_NOTIFICATION_ID = 2001
+
+    private const val PREFS = "im_prefs"
+    private const val KEY_RING = "call_ring"
+    private const val CHANNEL_PREFIX = "im_call_"
+
+    /** 可选来电铃声，id 对应 res/raw/call_<id>.wav */
+    val RING_SOUNDS = listOf("wave", "marimba", "chime", "pulse")
+
+    fun ringtone(ctx: Context): String {
+        val s = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getString(KEY_RING, "wave") ?: "wave"
+        return if (RING_SOUNDS.contains(s)) s else "wave"
+    }
+
+    fun setRingtone(ctx: Context, id: String) {
+        if (!RING_SOUNDS.contains(id)) return
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit().putString(KEY_RING, id).apply()
+        createChannel(ctx)
+    }
+
+    private fun resOf(id: String): Int = when (id) {
+        "marimba" -> R.raw.call_marimba
+        "chime" -> R.raw.call_chime
+        "pulse" -> R.raw.call_pulse
+        else -> R.raw.call_wave
+    }
+
+    /** 每个铃声一个渠道，切换时只留当前那个 */
+    fun channelFor(ctx: Context): String {
+        val id = CHANNEL_PREFIX + ringtone(ctx)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            if (nm.getNotificationChannel(id) == null) {
+                val uri = Uri.parse("android.resource://" + ctx.packageName + "/" + resOf(ringtone(ctx)))
+                val ch = NotificationChannel(id, "语音通话", NotificationManager.IMPORTANCE_HIGH).apply {
+                    description = "有人打语音电话给你时提醒"
+                    enableLights(true)
+                    lightColor = 0xFFC6F04D.toInt()
+                    enableVibration(true)
+                    vibrationPattern = longArrayOf(0, 260, 200, 260)
+                    setShowBadge(true)
+                    lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+                    setSound(
+                        uri,
+                        AudioAttributes.Builder()
+                            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                            .setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
+                            .build()
+                    )
+                }
+                nm.createNotificationChannel(ch)
+            }
+        }
+        return id
+    }
+
+    private var previewer: android.media.MediaPlayer? = null
+
+    /** 设置页试听：直接播 res/raw，跟真正响铃是同一个文件 */
+    fun preview(ctx: Context, id: String) {
+        try {
+            previewer?.release()
+            previewer = android.media.MediaPlayer.create(ctx, resOf(id))?.apply {
+                setVolume(1f, 1f)
+                setOnCompletionListener { it.release() }
+                start()
+            }
+        } catch (_: Exception) {
+        }
+    }
+
+    fun stopPreview() {
+        try {
+            previewer?.release()
+        } catch (_: Exception) {
+        }
+        previewer = null
+    }
 
     fun createChannel(ctx: Context) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
         val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        val ch = NotificationChannel(
-            CHANNEL_CALL,
-            "语音通话",
-            NotificationManager.IMPORTANCE_HIGH
-        ).apply {
-            description = "有人打语音电话给你时提醒"
-            enableLights(true)
-            enableVibration(true)
-            setShowBadge(true)
-            lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+        val keep = channelFor(ctx)
+        try {
+            for (ch in nm.notificationChannels) {
+                if (ch.id.startsWith(CHANNEL_PREFIX) && ch.id != keep) {
+                    nm.deleteNotificationChannel(ch.id)
+                }
+            }
+            nm.deleteNotificationChannel("im_calls")
+        } catch (_: Exception) {
         }
-        nm.createNotificationChannel(ch)
     }
 
     fun showIncoming(ctx: Context, callId: String, fromName: String, fromId: Long) {
@@ -73,7 +151,7 @@ object ImCallNotifications {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        val builder = NotificationCompat.Builder(ctx, CHANNEL_CALL)
+        val builder = NotificationCompat.Builder(ctx, channelFor(ctx))
             .setSmallIcon(R.drawable.ic_stat_yingxun)
             .setContentTitle("$fromName 来电")
             .setContentText("语音通话")

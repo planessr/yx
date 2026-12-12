@@ -34,9 +34,20 @@ class SendFeedback {
     SentSound('pop', '气泡'),
   ];
 
+  /// 来电铃声：8 秒左右，循环感强一点，漏接概率低
+  static const callSounds = <SentSound>[
+    SentSound('wave', '潮汐'),
+    SentSound('marimba', '木琴'),
+    SentSound('chime', '双铃'),
+    SentSound('pulse', '脉冲'),
+  ];
+
+  static const _kRing = 'call_ring';
+
   static bool enabled = true;
   static String sound = 'sent';
   static String incoming = 'bell';
+  static String callRing = 'wave';
 
   static AudioPlayer? _player;
   static String? _loaded;
@@ -44,6 +55,9 @@ class SendFeedback {
 
   static String get soundLabel =>
       sounds.firstWhere((s) => s.id == sound, orElse: () => sounds.first).label;
+
+  static String get callLabel =>
+      callSounds.firstWhere((s) => s.id == callRing, orElse: () => callSounds.first).label;
 
   static String get incomingLabel => incomingSounds
       .firstWhere((s) => s.id == incoming, orElse: () => incomingSounds.first)
@@ -57,6 +71,8 @@ class SendFeedback {
       if (s != null && sounds.any((e) => e.id == s)) sound = s;
       final i = p.getString(_kIncoming);
       if (i != null && incomingSounds.any((e) => e.id == i)) incoming = i;
+      final r = p.getString(_kRing);
+      if (r != null && callSounds.any((e) => e.id == r)) callRing = r;
     } catch (_) {}
   }
 
@@ -86,6 +102,17 @@ class SendFeedback {
       await p.setString(_kIncoming, id);
     } catch (_) {}
     await NativeBridge.setMessageSound(id);
+  }
+
+  /// 换来电铃声：通知渠道跟着重建
+  static Future<void> setCallRing(String id) async {
+    if (!callSounds.any((e) => e.id == id)) return;
+    callRing = id;
+    try {
+      final p = await SharedPreferences.getInstance();
+      await p.setString(_kRing, id);
+    } catch (_) {}
+    await NativeBridge.setCallRing(id);
   }
 
   static Future<bool> _playAsset(String asset, double vol) async {
@@ -130,6 +157,12 @@ class SendFeedback {
   static Future<void> previewIncoming(String id) async {
     HapticFeedback.lightImpact();
     await _playAsset('assets/sounds/msg_$id.wav', 0.8);
+  }
+
+  /// 试听来电铃声：交给原生播 res/raw，跟真正响铃完全一致
+  static Future<void> previewCall(String id) async {
+    HapticFeedback.lightImpact();
+    await NativeBridge.previewCallRing(id);
   }
 
   static Future<void> play() async {
