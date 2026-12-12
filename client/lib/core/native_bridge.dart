@@ -174,6 +174,23 @@ class NativeBridge {
     }
   }
 
+  /// 有没有"安装未知应用"权限：没有的话 App 内更新点了装不上，还什么都不提示
+  static Future<bool> canInstallPackages() async {
+    try {
+      return await _channel.invokeMethod<bool>('canInstallPackages') ?? true;
+    } catch (_) {
+      return true;
+    }
+  }
+
+  static Future<bool> openInstallSetting() async {
+    try {
+      return await _channel.invokeMethod<bool>('openInstallSetting') ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
   /// 有没有"显示在其他应用上层"：有了这个，来电界面才能直接顶到桌面和别的 App 前面
   static Future<bool> canDrawOverlays() async {
     try {

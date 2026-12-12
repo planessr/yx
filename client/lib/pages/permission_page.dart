@@ -4,8 +4,9 @@ import '../core/app_state.dart';
 import '../core/native_bridge.dart';
 import '../core/theme.dart';
 
-/// 后台收消息的权限引导页。
-/// 安卓的后台保活不是一个开关就能搞定，这里把三步集中到一页，用户按顺序点完即可。
+/// 后台收消息、来电弹出的权限引导页。
+/// 安卓这些开关分散在系统各处，这里一次性全列出来，并标明每项到底有没有开启，
+/// 已经开好的也继续显示（只标成已完成），省得用户以为"是不是漏了一项"。
 class PermissionPage extends StatefulWidget {
   final AppState app;
   const PermissionPage({super.key, required this.app});
@@ -20,8 +21,22 @@ class _PermissionPageState extends State<PermissionPage> {
   bool _loading = true;
   bool _autoStartTapped = false;
   bool _notifyOn = true;
-  bool _fullScreenOk = true;
-  bool _overlayOk = true;
+  bool _fullScreenOk = false;
+  bool _overlayOk = false;
+  bool _micOk = false;
+  bool _installOk = false;
+
+  /// 除了"自启动"（系统不提供查询接口，只能记录是否跳转过），其余都能真实读回状态
+  int get _doneCount => [
+        _notifyOk,
+        _fullScreenOk,
+        _overlayOk,
+        _batteryOk,
+        _autoStartTapped,
+        _micOk,
+        _installOk,
+      ].where((e) => e).length;
+  static const int _totalCount = 7;
 
   @override
   void initState() {
@@ -35,6 +50,8 @@ class _PermissionPageState extends State<PermissionPage> {
     final on = await NativeBridge.getMessageNotify();
     final fs = await NativeBridge.canUseFullScreenIntent();
     final ov = await NativeBridge.canDrawOverlays();
+    final mic = await NativeBridge.hasMicPermission();
+    final install = await NativeBridge.canInstallPackages();
     if (!mounted) return;
     setState(() {
       _notifyOk = notify;
@@ -42,8 +59,17 @@ class _PermissionPageState extends State<PermissionPage> {
       _notifyOn = on;
       _fullScreenOk = fs;
       _overlayOk = ov;
+      _micOk = mic;
+      _installOk = install;
       _loading = false;
     });
+  }
+
+  /// 从系统设置回来之后自动刷新一次
+  Future<void> _openThenRefresh(Future<dynamic> Function() open) async {
+    await open();
+    await Future.delayed(const Duration(milliseconds: 800));
+    await _refresh();
   }
 
   @override
@@ -69,6 +95,8 @@ class _PermissionPageState extends State<PermissionPage> {
                   _notice('当前平台不需要额外设置。长连接会随 App 一起运行，'
                       '只有安卓才需要做后台保活。'),
                 if (supported) ...[
+                  _summaryCard(),
+                  const SizedBox(height: 14),
                   Container(
                     margin: const EdgeInsets.only(bottom: 14),
                     padding: const EdgeInsets.fromLTRB(14, 10, 8, 10),
@@ -120,8 +148,9 @@ class _PermissionPageState extends State<PermissionPage> {
                   const Padding(
                     padding: EdgeInsets.only(bottom: 12, left: 4),
                     child: Text(
-                      '做完这几步，锁屏和后台也能收消息，来电会直接弹到最前面',
-                      style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+                      '下面每一项都标了当前状态，全部开启后锁屏和后台也能收消息、来电会直接弹到最前面',
+                      style:
+                          TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
                     ),
                   ),
                   _stepCard(
@@ -129,40 +158,57 @@ class _PermissionPageState extends State<PermissionPage> {
                     title: '允许发送通知',
                     desc: '没有这个权限，消息到了也不会弹出来，只会在后台默默收着。',
                     done: _notifyOk,
-                    actionText: _notifyOk ? '已开启' : '去开启',
-                    onAction: _notifyOk
-                        ? null
-                        : () async {
-                            final ok = await NativeBridge.requestNotificationPermission();
-                            await _refresh();
-                            if (!ok && mounted) {
-                              _toast('未获得通知权限，正在打开系统设置');
-                              await NativeBridge.openNotificationSettings();
-                            }
-                          },
+                    actionText: _notifyOk ? '再看一下' : '去开启',
+                    onAction: () async {
+                      if (!_notifyOk) {
+                        await NativeBridge.requestNotificationPermission();
+                        await _refresh();
+                        if (!_notifyOk) {
+                          await _openThenRefresh(
+                              NativeBridge.openNotificationSettings);
+                        }
+                      } else {
+                        await _openThenRefresh(
+                            NativeBridge.openNotificationSettings);
+                      }
+                    },
                   ),
                   _stepCard(
                     index: 2,
-                    title: '忽略电池优化',
-                    desc: '系统省电策略会在熄屏后冻结后台程序，加入白名单后连接才不会被掐断。',
-                    done: _batteryOk,
-                    actionText: _batteryOk ? '已加入白名单' : '去设置',
-                    onAction: _batteryOk
-                        ? null
-                        : () async {
-                            await NativeBridge.requestIgnoreBatteryOptimizations();
-                            // 用户从系统页面回来后刷新状态
-                            await Future.delayed(const Duration(seconds: 1));
-                            await _refresh();
-                          },
+                    title: '允许来电全屏显示',
+                    desc: '安卓 14 起"全屏通知"是独立开关。不开的话，别人打进来只是一条横幅，'
+                        '要自己点开才看得到通话界面。',
+                    done: _fullScreenOk,
+                    actionText: _fullScreenOk ? '再看一下' : '去开启',
+                    onAction: () => _openThenRefresh(
+                        NativeBridge.openFullScreenIntentSetting),
                   ),
                   _stepCard(
                     index: 3,
+                    title: '允许显示在其他应用上层',
+                    desc: '别人打进来时，要靠这个权限才能把通话界面直接顶到桌面、别的应用和锁屏上面；'
+                        '不开的话会一直只是一条通知。',
+                    done: _overlayOk,
+                    actionText: _overlayOk ? '再看一下' : '去开启',
+                    onAction: () =>
+                        _openThenRefresh(NativeBridge.openOverlaySetting),
+                  ),
+                  _stepCard(
+                    index: 4,
+                    title: '忽略电池优化',
+                    desc: '系统省电策略会在熄屏后冻结后台程序，加入白名单后连接才不会被掐断。',
+                    done: _batteryOk,
+                    actionText: _batteryOk ? '再看一下' : '去设置',
+                    onAction: () => _openThenRefresh(
+                        NativeBridge.requestIgnoreBatteryOptimizations),
+                  ),
+                  _stepCard(
+                    index: 5,
                     title: '允许自启动',
                     desc: '大部分国产手机会拦截 App 自启动。点下面的按钮会跳到对应机型的设置页，'
-                        '把"自启动"和"后台活动"打开。',
+                        '把"自启动"和"后台活动"打开。系统不给查询接口，这里只能记录你跳转过。',
                     done: _autoStartTapped,
-                    actionText: _autoStartTapped ? '已跳转过' : '去设置',
+                    actionText: _autoStartTapped ? '再去一次' : '去设置',
                     onAction: () async {
                       final ok = await NativeBridge.openAutoStartSettings();
                       setState(() => _autoStartTapped = true);
@@ -171,35 +217,30 @@ class _PermissionPageState extends State<PermissionPage> {
                       }
                     },
                   ),
-
-                  if (!_fullScreenOk)
-                    _stepCard(
-                      index: 4,
-                      title: '允许来电全屏显示',
-                      desc: '安卓 14 起，"全屏通知"是独立开关。不开的话，别人打进来只是一条横幅，'
-                          '要自己点开才看得到通话界面。',
-                      done: false,
-                      actionText: '去开启',
-                      onAction: () async {
-                        await NativeBridge.openFullScreenIntentSetting();
-                        await Future.delayed(const Duration(seconds: 1));
+                  _stepCard(
+                    index: 6,
+                    title: '允许使用麦克风',
+                    desc: '语音通话必须开麦，否则接起来也是哑的，或者直接卡在"正在接通"。',
+                    done: _micOk,
+                    actionText: _micOk ? '再看一下' : '去开启',
+                    onAction: () async {
+                      if (!_micOk) {
+                        await NativeBridge.requestMicPermission();
                         await _refresh();
-                      },
-                    ),
-                  if (!_overlayOk)
-                    _stepCard(
-                      index: 5,
-                      title: '允许显示在其他应用上层',
-                      desc: '手机上打进来的时候，要靠这个权限才能把通话界面直接顶到桌面、别的应用和锁屏上面；'
-                          '不开的话会一直只是一条通知。',
-                      done: false,
-                      actionText: '去开启',
-                      onAction: () async {
-                        await NativeBridge.openOverlaySetting();
-                        await Future.delayed(const Duration(seconds: 1));
-                        await _refresh();
-                      },
-                    ),
+                      } else {
+                        _toast('麦克风已开启，如需关闭请到系统设置里改');
+                      }
+                    },
+                  ),
+                  _stepCard(
+                    index: 7,
+                    title: '允许安装未知应用',
+                    desc: 'App 内下载更新后要装上去，需要这个权限。不开的话点了更新会没反应。',
+                    done: _installOk,
+                    actionText: _installOk ? '再看一下' : '去开启',
+                    onAction: () =>
+                        _openThenRefresh(NativeBridge.openInstallSetting),
+                  ),
                   const SizedBox(height: 8),
                   Container(
                     padding: const EdgeInsets.all(14),
@@ -212,7 +253,8 @@ class _PermissionPageState extends State<PermissionPage> {
                       children: const [
                         Row(
                           children: [
-                            Icon(Icons.lightbulb_outline, size: 18, color: Color(0xFFB8860B)),
+                            Icon(Icons.lightbulb_outline,
+                                size: 18, color: Color(0xFFB8860B)),
                             SizedBox(width: 6),
                             Text(
                               '还有两件事能显著提升存活率',
@@ -227,7 +269,10 @@ class _PermissionPageState extends State<PermissionPage> {
                         Text(
                           '1. 在最近任务界面把萤讯往下拉一下，锁定卡片，清理后台时就不会被一起清掉。\n'
                           '2. 华为/荣耀在"应用启动管理"里把萤讯改成手动管理，三个开关全打开。',
-                          style: TextStyle(fontSize: 13, height: 1.6, color: Color(0xFF6B5300)),
+                          style: TextStyle(
+                              fontSize: 13,
+                              height: 1.6,
+                              color: Color(0xFF6B5300)),
                         ),
                       ],
                     ),
@@ -247,6 +292,51 @@ class _PermissionPageState extends State<PermissionPage> {
                 ],
               ],
             ),
+    );
+  }
+
+  /// 顶部总览：一眼看出还差几项
+  Widget _summaryCard() {
+    final done = _doneCount;
+    final allDone = done >= _totalCount;
+    return Container(
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+      decoration: BoxDecoration(
+        color: allDone ? const Color(0xFFEAF9F0) : const Color(0xFFFFF4E5),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(
+          color: allDone ? const Color(0xFFB7E4C7) : const Color(0xFFFFD9A3),
+        ),
+      ),
+      child: Row(
+        children: [
+          Icon(
+            allDone ? Icons.verified_rounded : Icons.report_problem_outlined,
+            size: 22,
+            color: allDone ? const Color(0xFF2ECC71) : const Color(0xFFE08A00),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  allDone ? '全部 $done 项都已开启' : '共 $_totalCount 项，已开启 $done 项',
+                  style:
+                      const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+                ),
+                const SizedBox(height: 3),
+                Text(
+                  allDone
+                      ? '锁屏和后台收消息、来电弹出都没问题了'
+                      : '下面没打勾的，点右边的按钮按提示打开就行',
+                  style: TextStyle(fontSize: 12.5, color: Colors.grey.shade700),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
     );
   }
 
@@ -355,22 +445,28 @@ class _PermissionPageState extends State<PermissionPage> {
               Expanded(
                 child: Text(
                   title,
-                  style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+                  style: const TextStyle(
+                      fontSize: 15, fontWeight: FontWeight.w600),
                 ),
               ),
-              if (done)
-                const Text(
-                  '已完成',
-                  style: TextStyle(fontSize: 12, color: Color(0xFF2ECC71)),
+              Text(
+                done ? '已开启' : '未开启',
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color:
+                      done ? const Color(0xFF2ECC71) : const Color(0xFFE08A00),
                 ),
+              ),
             ],
           ),
           const SizedBox(height: 8),
           Text(
             desc,
-            style: TextStyle(fontSize: 13, height: 1.55, color: Colors.grey.shade600),
+            style: TextStyle(
+                fontSize: 13, height: 1.55, color: Colors.grey.shade600),
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 6),
           Align(
             alignment: Alignment.centerRight,
             child: TextButton(
