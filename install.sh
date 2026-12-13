@@ -170,10 +170,34 @@ dl_race() {
   return 1
 }
 
+# 第一次用（还没在菜单里选过）就自动跑一遍短测速，挑当前能通且最快的那条，
+# 免得碰上某个加速站当天挂了还干等超时
+auto_pick_mirror() {
+  [ -f "$MIRROR_FILE" ] && return 0
+  [ -n "${GH_PROXY:-}" ] && return 0
+  [ "${YX_NO_AUTOPICK:-0}" = "1" ] && return 0
+  local p t best="" bestt=""
+  for p in "${DL_SOURCES[@]}"; do
+    [ -z "$p" ] && continue
+    t=$(curl -fsSL -o /dev/null --connect-timeout 3 --max-time 6 -w "%{time_total}" \
+      "${p}https://github.com/${REPO}/releases/latest/download/version.txt" 2>/dev/null) || t=""
+    [ -z "$t" ] && continue
+    if [ -z "$bestt" ] || awk "BEGIN{exit !($t < $bestt)}"; then bestt="$t"; best="$p"; fi
+  done
+  if [ -n "$best" ]; then
+    mkdir -p "$CONF_DIR" 2>/dev/null
+    printf '%s\n' "$best" > "$MIRROR_FILE" 2>/dev/null || true
+    GH_PROXY="$best"
+    info "自动挑了当前最快的一条下载线路：$best（${bestt} 秒）"
+  fi
+  return 0
+}
+
 dl_release() { # dl_release <文件名> <保存到>
   local rel="$1" out="$2" p url i=0 total
   local -a list=()
   load_mirror
+  auto_pick_mirror
   if [ "$DL_DIRECT_ONLY" = "1" ]; then
     list=("")
   else
