@@ -1060,33 +1060,40 @@ class _ChatPageState extends State<ChatPage> {
 
   /// 浅色底上的进度环（灰底、深色数字）
   Widget _ringPill(double p) {
-    final v = p.clamp(0.0, 1.0);
+    final target = p >= 1 ? 0.99 : p.clamp(0.0, 1.0);
     return SizedBox(
       width: 46,
       height: 46,
-      child: Stack(
-        alignment: Alignment.center,
-        children: [
-          SizedBox(
-            width: 46,
-            height: 46,
-            child: CircularProgressIndicator(
-              strokeWidth: 3,
-              color: kBrandDeep,
-              backgroundColor: const Color(0xFFB9C3CF),
-              value: v > 0 ? v : null,
-            ),
-          ),
-          Text(
-            '${(v * 100).round()}%',
-            style: const TextStyle(
-              fontSize: 11.5,
-              fontWeight: FontWeight.w700,
-              color: Color(0xFF4A5563),
-              height: 1,
-            ),
-          ),
-        ],
+      child: TweenAnimationBuilder<double>(
+        tween: Tween<double>(end: target),
+        duration: const Duration(milliseconds: 280),
+        curve: Curves.easeOut,
+        builder: (context, v, _) {
+          return Stack(
+            alignment: Alignment.center,
+            children: [
+              SizedBox(
+                width: 46,
+                height: 46,
+                child: CircularProgressIndicator(
+                  strokeWidth: 3,
+                  color: kBrandDeep,
+                  backgroundColor: const Color(0xFFB9C3CF),
+                  value: v > 0.001 ? v : null,
+                ),
+              ),
+              Text(
+                '${(v * 100).round()}%',
+                style: const TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w700,
+                  color: Color(0xFF4A5563),
+                  height: 1,
+                ),
+              ),
+            ],
+          );
+        },
       ),
     );
   }
@@ -1111,36 +1118,51 @@ class _ChatPageState extends State<ChatPage> {
   }
 
   /// 一圈进度 + 中间百分比
+  ///
+  /// 两个细节都是为了让百分比「看得出在动」：
+  /// 一是底层回调可能很稀（几十毫秒才来一次，甚至一下冲到满），这里用
+  /// TweenAnimationBuilder 把显示值平滑追上去，不会一格一格跳；
+  /// 二是真正传完之前最多只显示 99%，100% 留给「传完了」那一瞬间，
+  /// 免得出现一直挂着 100% 干等的错觉。
   Widget _ring(double? progress, double size, {bool onLight = false}) {
-    final v = (progress ?? 0).clamp(0.0, 1.0);
+    final raw = (progress ?? 0).clamp(0.0, 1.0);
+    final target = raw >= 1 ? 0.99 : raw;
     final fg = onLight ? kBrandInk : Colors.white;
     final track = fg.withValues(alpha: 0.18);
+    final stroke = size < 46 ? 2.6 : 3.4;
     return SizedBox(
       width: size,
       height: size,
-      child: Stack(
-        alignment: Alignment.center,
-        children: [
-          SizedBox(
-            width: size,
-            height: size,
-            child: CircularProgressIndicator(
-              strokeWidth: size < 46 ? 2.6 : 3.4,
-              color: fg,
-              backgroundColor: track,
-              value: v > 0 ? v : null,
-            ),
-          ),
-          Text(
-            '${(v * 100).round()}%',
-            style: TextStyle(
-              color: fg,
-              fontSize: size < 46 ? 9.5 : 13,
-              fontWeight: FontWeight.w700,
-              height: 1,
-            ),
-          ),
-        ],
+      child: TweenAnimationBuilder<double>(
+        tween: Tween<double>(end: target),
+        duration: const Duration(milliseconds: 280),
+        curve: Curves.easeOut,
+        builder: (context, v, _) {
+          return Stack(
+            alignment: Alignment.center,
+            children: [
+              SizedBox(
+                width: size,
+                height: size,
+                child: CircularProgressIndicator(
+                  strokeWidth: stroke,
+                  color: fg,
+                  backgroundColor: track,
+                  value: v > 0.001 ? v : null,
+                ),
+              ),
+              Text(
+                '${(v * 100).round()}%',
+                style: TextStyle(
+                  color: fg,
+                  fontSize: size < 46 ? 9.5 : 13,
+                  fontWeight: FontWeight.w700,
+                  height: 1,
+                ),
+              ),
+            ],
+          );
+        },
       ),
     );
   }

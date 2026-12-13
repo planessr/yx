@@ -235,10 +235,16 @@ class AppState extends ChangeNotifier {
         final f = File(path);
         final ok = await f.exists() && (media.size <= 0 || await f.length() == media.size);
         if (!ok) {
+          var lastTick = 0;
           await api.downloadMedia(media.id, path,
               onProgress: (p) {
-            downloadProgress[media.id] = p;
-            notifyListeners();
+            // 和上传一样压一下频率，画面上才看得出百分比在走
+            final now = DateTime.now().millisecondsSinceEpoch;
+            if (p >= 1 || now - lastTick >= 80) {
+              lastTick = now;
+              downloadProgress[media.id] = p.clamp(0.0, 1.0);
+              notifyListeners();
+            }
           });
         }
         _mediaPaths[media.id] = path;
@@ -1259,6 +1265,18 @@ class AppState extends ChangeNotifier {
       uploadProgress[clientId] = 0;
       notifyListeners();
 
+      // 进度回调一秒可能来几百次，每次都重绘整页会掉帧、看着像直接跳到 100%。
+      // 这里压到最多 80ms 一次，关键节点（0 和传完）一定放出去。
+      var lastTick = 0;
+      void tick(double p) {
+        final now = DateTime.now().millisecondsSinceEpoch;
+        if (p >= 1 || now - lastTick >= 80) {
+          lastTick = now;
+          uploadProgress[clientId] = p.clamp(0.0, 1.0);
+          notifyListeners();
+        }
+      }
+
       // 服务端配了对象存储就直接传过去，不占自己服务器的上行
       int mediaId;
       final filename = toSend.path.split(Platform.pathSeparator).last;
@@ -1271,10 +1289,7 @@ class AppState extends ChangeNotifier {
         ticket = null;
       }
       if (ticket != null) {
-        await api.uploadDirect(ticket.uploadUrl, toSend, onProgress: (p) {
-          uploadProgress[clientId] = p;
-          notifyListeners();
-        });
+        await api.uploadDirect(ticket.uploadUrl, toSend, onProgress: tick);
         // 确认一下服务端能查到对象。有些 S3 服务对校验接口回 403，
         // 但文件其实已经传上去了，这里不能因此把消息打成失败。
         try {
@@ -1282,10 +1297,7 @@ class AppState extends ChangeNotifier {
         } catch (_) {}
         mediaId = ticket.id;
       } else {
-        mediaId = await api.uploadFile(toSend, onProgress: (p) {
-          uploadProgress[clientId] = p;
-          notifyListeners();
-        });
+        mediaId = await api.uploadFile(toSend, onProgress: tick);
       }
 
       final size = await toSend.length();
