@@ -625,8 +625,14 @@
         <h2>外网连通</h2>
         <div class="hint">拉新版本、拉安装包都靠外网，通了才能正常更新。</div>
         <div class="kv" id="sysNet"></div>
+        <div class="kv" style="margin-top:10px">
+          <div class="r"><b>通话中转</b><span id="turnState">读取中…</span></div>
+          <div class="r"><b>中转地址</b><span id="turnHost" style="font-size:12px">—</span></div>
+        </div>
+        <div class="hint" style="margin-top:8px">开着走服务器中转，打不通直连的电话也能通；关掉只走点对点直连，省带宽。新打的电话生效。</div>
         <div class="row" style="margin-top:12px">
           <button class="ghost" onclick="testSysNet(this)">重新检测</button>
+          <button class="ghost" id="turnBtn" onclick="toggleTurn(this)" style="margin-left:10px">切换中转</button>
         </div>
       </div>
 
@@ -1024,6 +1030,42 @@ async function saveSysAuto(){
   }catch(e){ toast(e.message,'err'); }
 }
 
+async function loadTurn(){
+  const st = document.getElementById('turnState');
+  const host = document.getElementById('turnHost');
+  const btn = document.getElementById('turnBtn');
+  if(!st) return;
+  try{
+    const d = await api('/sys/turn');
+    host.textContent = d.urls ? d.urls : '未配置';
+    if(!d.configured){
+      st.textContent = '未配置';
+      st.style.color = 'var(--dim)';
+      btn.classList.add('hidden');
+      return;
+    }
+    btn.classList.remove('hidden');
+    st.textContent = d.enabled ? '已开启' : '已关闭';
+    st.style.color = d.enabled ? 'var(--brand)' : 'var(--dim)';
+    btn.textContent = d.enabled ? '关闭中转' : '开启中转';
+    btn.dataset.on = d.enabled ? '1' : '0';
+  }catch(e){
+    st.textContent = '读取失败';
+    st.style.color = 'var(--dim)';
+  }
+}
+
+async function toggleTurn(btn){
+  const on = btn.dataset.on === '1';
+  btn.disabled = true;
+  try{
+    await api('/sys/turn', {method:'POST', body:{enabled: !on}});
+    toast(!on ? '通话中转已开启' : '通话中转已关闭');
+    loadTurn();
+  }catch(e){ toast(e.message, 'err'); }
+  finally{ btn.disabled = false; }
+}
+
 async function testSysNet(btn){
   if(btn) btn.disabled = true;
   document.getElementById('sysNet').innerHTML = '<div class="r"><b>检测中</b><span>—</span></div>';
@@ -1049,7 +1091,7 @@ function switchTab(name){
   if(name === 'chats'){ loadCleanup(); loadStorage(); loadMirrors(); initPmDate(); }
   if(name === 'invites') loadInvites();
   if(name === 'release'){ loadRelease(); loadReleaseStorage(); }
-  if(name === 'sys'){ loadSys(); loadSecurity(); startSysPoll(); testSysNet(null); } else stopSysPoll();
+  if(name === 'sys'){ loadSys(); loadSecurity(); loadTurn(); startSysPoll(); testSysNet(null); } else stopSysPoll();
 }
 
 /* ---------- 分发存储 ---------- */

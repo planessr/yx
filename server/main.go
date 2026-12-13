@@ -226,6 +226,8 @@ func main() {
 	mux.HandleFunc("GET /admin/api/sys/net", srv.adminAuth(srv.handleAdminSysNet))
 	mux.HandleFunc("POST /admin/api/sys/path", srv.adminAuth(srv.handleAdminSetPath))
 	mux.HandleFunc("POST /admin/api/sys/account", srv.adminAuth(srv.handleAdminAccount))
+	mux.HandleFunc("GET /admin/api/sys/turn", srv.adminAuth(srv.handleAdminGetTurn))
+	mux.HandleFunc("POST /admin/api/sys/turn", srv.adminAuth(srv.handleAdminSetTurn))
 	mux.HandleFunc("GET /admin/api/sys/guard", srv.adminAuth(srv.handleAdminGetGuard))
 	mux.HandleFunc("POST /admin/api/sys/guard", srv.adminAuth(srv.handleAdminSetGuard))
 	mux.HandleFunc("GET /admin/api/users", srv.adminAuth(srv.handleAdminUsers))
