@@ -1,4 +1,8 @@
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import 'core/app_state.dart';
 import 'core/native_bridge.dart';
@@ -10,9 +14,34 @@ import 'pages/chat_page.dart';
 import 'pages/home_page.dart';
 import 'pages/login_page.dart';
 
-void main() {
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  await _trustOwnCa();
   runApp(const YunxinApp());
+}
+
+/// 服务端用的是自签证书，Dart 自带的根证书库里没有它。
+/// 这里把自己那张根证书塞进 SecurityContext：之后所有走 dart:io 的请求
+/// （http、Image.network、WebSocket）都信任它，别人的伪造证书一律拒绝。
+Future<void> _trustOwnCa() async {
+  try {
+    final data = await rootBundle.load('assets/certs/yx_ca.pem');
+    final ctx = SecurityContext(withTrustedRoots: true)
+      ..setTrustedCertificatesBytes(data.buffer.asUint8List());
+    HttpOverrides.global = _CaOverrides(ctx);
+  } catch (e) {
+    debugPrint('[TLS] 内置根证书加载失败：$e');
+  }
+}
+
+class _CaOverrides extends HttpOverrides {
+  _CaOverrides(this.ctx);
+
+  final SecurityContext ctx;
+
+  @override
+  HttpClient createHttpClient(SecurityContext? context) =>
+      super.createHttpClient(ctx);
 }
 
 class YunxinApp extends StatefulWidget {

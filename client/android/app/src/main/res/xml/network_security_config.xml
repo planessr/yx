@@ -1,10 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 自托管场景：服务端常用 http://内网IP:8080，必须放行明文，
-     否则原生长连接（OkHttp）会被系统直接拒绝，表现为“能注册、能登录、但一直连不上服务器” -->
+<!-- 自托管场景：
+     1) 服务端用自签证书，根证书随包内置在 res/raw/yx_ca.pem，
+        这里显式信任它，原生播放器（ExoPlayer / 音频）才能走 HTTPS。
+     2) 保留明文放行只是兜底，App 默认地址已经是 https，不会自动降级。 -->
 <network-security-config>
     <base-config cleartextTrafficPermitted="true">
         <trust-anchors>
             <certificates src="system" />
+            <certificates src="@raw/yx_ca" />
         </trust-anchors>
     </base-config>
 </network-security-config>

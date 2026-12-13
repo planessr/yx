@@ -37,6 +37,8 @@ flutter:
   uses-material-design: true
   assets:
     - assets/logo.png
+    # 自签根证书：只信任自己服务器签发的那张，别人装的根证书骗不过去
+    - assets/certs/yx_ca.pem
     - assets/sounds/sent.wav
     - assets/sounds/drop.wav
     - assets/sounds/wood.wav

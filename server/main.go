@@ -1,9 +1,13 @@
 package main
 
 import (
+	"bufio"
 	"crypto/rand"
+	"crypto/tls"
 	"encoding/hex"
+	"io"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -250,16 +254,110 @@ func main() {
 	// 简易 CORS，方便用浏览器/调试工具直接调
 	handler := cors(logging(mux))
 
-	h := &http.Server{
-		Addr:              addr,
-		Handler:           handler,
-		ReadHeaderTimeout: 10 * time.Second,
+	// TLS：证书放在 data/tls/ 下就自动开加密，没有证书则全班走明文。
+	// 自签证书只发给自己这台服务器的 App，不需要域名，也不涉及备案。
+	// 同一个端口既收 http 也收 https（靠首字节区分），这样老 App 和新 App
+	// 谁先更新都不会断，升级顺序不用讲究。
+	tlsDir := env("TLS_DIR", filepath.Join(filepath.Dir(dbPath), "tls"))
+	certFile := env("TLS_CERT", filepath.Join(tlsDir, "server.crt"))
+	keyFile := env("TLS_KEY", filepath.Join(tlsDir, "server.key"))
+
+	var tlsConf *tls.Config
+	if fileExists(certFile) && fileExists(keyFile) {
+		cert, err := tls.LoadX509KeyPair(certFile, keyFile)
+		if err != nil {
+			log.Fatalf("[TLS] 证书加载失败（%s）：%v", certFile, err)
+		}
+		tlsConf = &tls.Config{
+			Certificates: []tls.Certificate{cert},
+			MinVersion:   tls.VersionTLS12,
+		}
+		log.Printf("[TLS] 已启用加密传输，证书：%s", certFile)
+	} else {
+		log.Printf("[TLS] 未找到证书（%s），当前只支持明文传输", certFile)
 	}
-	log.Printf("萤讯服务已启动：http://localhost%s  (ws: /ws)", addr)
-	log.Printf("管理面板：http://localhost%s/admin", addr)
-	if err := h.ListenAndServe(); err != nil {
+
+	ln, err := net.Listen("tcp", addr)
+	if err != nil {
+		log.Fatalf("监听 %s 失败: %v", addr, err)
+	}
+	if tlsConf != nil {
+		log.Printf("萤讯服务已启动：https://localhost%s  (wss: /ws，同端口兼容 http/ws)", addr)
+		log.Printf("管理面板：https://localhost%s/admin", addr)
+	} else {
+		log.Printf("萤讯服务已启动：http://localhost%s  (ws: /ws)", addr)
+		log.Printf("管理面板：http://localhost%s/admin", addr)
+	}
+	if err := serveMixed(ln, handler, tlsConf); err != nil {
 		log.Fatal(err)
 	}
+}
+
+// serveMixed 在同一端口上分流明文和 TLS 连接
+func serveMixed(ln net.Listener, handler http.Handler, tlsConf *tls.Config) error {
+	for {
+		c, err := ln.Accept()
+		if err != nil {
+			return err
+		}
+		go handleMixed(c, handler, tlsConf)
+	}
+}
+
+// handleMixed 看第一个字节：0x16 是 TLS 握手，否则按明文 HTTP 处理
+func handleMixed(c net.Conn, handler http.Handler, tlsConf *tls.Config) {
+	defer func() {
+		if r := recover(); r != nil {
+			_ = c.Close()
+		}
+	}()
+
+	br := bufio.NewReader(c)
+	_ = c.SetReadDeadline(time.Now().Add(10 * time.Second))
+	first, err := br.Peek(1)
+	if err != nil {
+		_ = c.Close()
+		return
+	}
+	_ = c.SetReadDeadline(time.Time{})
+
+	var conn net.Conn = &peekedConn{Conn: c, r: br}
+	if tlsConf != nil && first[0] == 0x16 {
+		conn = tls.Server(conn, tlsConf)
+	}
+	srv := &http.Server{Handler: handler, ReadHeaderTimeout: 10 * time.Second}
+	_ = srv.Serve(&singleConnListener{conn: conn})
+}
+
+// peekedConn 让 bufio 已经读走的那一个字节还能被正常读到
+type peekedConn struct {
+	net.Conn
+	r *bufio.Reader
+}
+
+func (p *peekedConn) Read(b []byte) (int, error) { return p.r.Read(b) }
+
+// singleConnListener 把一个已有连接伪装成 listener，交给 http.Server 处理
+type singleConnListener struct {
+	conn net.Conn
+	done bool
+}
+
+func (l *singleConnListener) Accept() (net.Conn, error) {
+	if l.done {
+		return nil, io.EOF
+	}
+	l.done = true
+	return l.conn, nil
+}
+
+func (l *singleConnListener) Close() error   { return nil }
+func (l *singleConnListener) Addr() net.Addr { return l.conn.LocalAddr() }
+
+// fileExists 判断是不是一个普通文件
+func fileExists(p string) bool {
+	st, err := os.Stat(p)
+	return err == nil && st.Mode().IsRegular()
 }
 
 func envInt(k string, def int) int {

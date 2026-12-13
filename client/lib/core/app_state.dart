@@ -23,12 +23,12 @@ class AppState extends ChangeNotifier {
   static const _kServer = 'server_url';
   // 内置地址改一次就把版本号 +1，老手机上存的旧地址会自动作废
   static const _kServerVer = 'server_ver';
-  static const _serverVer = '2';
+  static const _serverVer = '3';
   static const _kToken = 'auth_token';
   static const _kCustom = 'custom_server_on';
 
   /// 内置服务器地址，界面上不再展示也不允许普通用户改
-  static const kServer = 'http://47.108.151.153:8080';
+  static const kServer = 'https://47.108.151.153:8080';
   /// 当前实际在用的地址，换服务器后这里跟着变
   static String currentServer = kServer;
 
@@ -453,7 +453,7 @@ class AppState extends ChangeNotifier {
     var u = url.trim();
     if (u.isEmpty) u = 'http://127.0.0.1:8088';
     if (!u.startsWith('http://') && !u.startsWith('https://')) {
-      u = 'http://$u';
+      u = 'https://$u';
     }
     if (u.endsWith('/')) u = u.substring(0, u.length - 1);
     final changed = serverUrl != u;
