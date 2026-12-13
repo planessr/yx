@@ -855,6 +855,9 @@ class AppState extends ChangeNotifier {
   }
 
   void _onNewMessage(Message m) {
+    // 删掉的对话又来了新消息，说明它复活了：清掉「已删除」标记，
+    // 否则从通讯录像以前那样点进去会被当成空壳弹出来
+    removedChatIds.remove(m.chatId);
     final list = messages[m.chatId] ??= [];
     // 用 client_msg_id 或 id 去重（多端同步会收到自己发的消息）
     final idx = list.indexWhere(
@@ -924,7 +927,14 @@ class AppState extends ChangeNotifier {
       if (c.peer?.id == peer.id) return c;
     }
     final chat = await api.createDirect(peer.id);
-    if (!chats.any((c) => c.id == chat.id)) {
+    // 之前删过这条对话：服务端是复用同一个 chat 的，这里必须把「已删除」的
+    // 标记清掉，否则一进聊天页就被 _onApp 判定成空壳直接弹回去，只能重启 App 才好
+    removedChatIds.remove(chat.id);
+    messages.remove(chat.id);
+    final idx = chats.indexWhere((c) => c.id == chat.id);
+    if (idx >= 0) {
+      chats[idx] = chat;
+    } else {
       chats = [chat, ...chats];
     }
     notifyListeners();

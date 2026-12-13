@@ -149,65 +149,48 @@ func fetchManifest(mirrors []string) *updateManifest {
 
 // GET /api/v1/version  不需要登录，未登录也能检查更新
 //
-// 流程：先问 GitHub 现在是什么版本
-//   已有同版本托管包 → 直接把对象存储的地址发下去，客户端从 CDN 拉
-//   发现新版本     → 后台去 GitHub 加速代理拉包、推对象存储，
-//                    这一次先把 GitHub 源给它，下一次就都走 CDN 了
+// 只认服务器自己发布过的那一版：后台「版本发布」点过发布、或者自动检查发过，
+// 这里就有记录。客户端拿到的一定是对象存储的 CDN 地址或本机下载地址，
+// 一个 GitHub 域名都不会出现，手机不用再去啃墙。
 func (s *Server) handleVersion(w http.ResponseWriter, r *http.Request) {
-	m := fetchManifest(s.mirrorList())
-
-	// GitHub 那边问不到，但服务器上已经备好了一版，照样能发
-	if m == nil {
-		if rel := s.hostedRelease(); rel != nil {
-			s.replyHosted(w, rel)
-			return
-		}
-		fail(w, http.StatusServiceUnavailable, "拿不到版本信息，稍后再试")
+	rel := s.hostedRelease()
+	if rel == nil {
+		// 一版都没发过：明确告诉客户端「没有新版本」，别让它自己乱找
+		ok(w, map[string]interface{}{
+			"version":    "",
+			"no_release": true,
+		})
 		return
 	}
-
-	apk := m.Apk
-	if apk == "" {
-		apk = "yingxun.apk"
+	// 顺手补一次：本地有包但对象存储没推成功，后台补推，下次就走 CDN
+	if rel.Key == "" {
+		s.prepareAsync(rel.Version, rel.Apk, rel.Notes)
 	}
-
-	// 这个版本已经在服务器上了，客户端直接走 CDN
-	if rel := s.hostedRelease(); rel != nil && rel.Version == m.Version {
-		s.prepareAsync(m.Version, apk, m.Notes)
-		s.replyHosted(w, rel)
-		return
-	}
-
-	// 新版本：后台开始拉包并推到对象存储
-	s.prepareAsync(m.Version, apk, m.Notes)
-
-	mirrorsList := s.mirrorList()
-	direct := ghReleaseBase + apk
-	mirrors := make([]string, 0, len(mirrorsList)+1)
-	mirrors = append(mirrors, direct)
-	for _, prefix := range mirrorsList {
-		mirrors = append(mirrors, prefix+direct)
-	}
-
-	ok(w, map[string]interface{}{
-		"version": m.Version,
-		"date":    m.Date,
-		"notes":   m.Notes,
-		"size":    m.Size,
-		"apk":     apk,
-		"mirrors": mirrors,
-		"proxies": mirrorsList,
-		// 告诉客户端：这个版本服务器还在准备，别急
-		"preparing": true,
-	})
+	s.replyHosted(w, r, rel)
 }
 
-// 托管版本的回包：有 CDN 就给 CDN，没有就让客户端从本机下
-func (s *Server) replyHosted(w http.ResponseWriter, rel *hostedRelease) {
+// 托管版本的回包：对象存储的 CDN 排第一，服务器自己的下载口永远兜底。
+// 两个地址都是绝对地址，客户端拿到什么就下什么，不用自己拼域名
+func (s *Server) replyHosted(w http.ResponseWriter, r *http.Request, rel *hostedRelease) {
 	mirrors := []string{}
 	if u := s.releaseCDNURL(); u != "" {
 		mirrors = append(mirrors, u)
 	}
+
+	scheme := "http"
+	if r.TLS != nil {
+		scheme = "https"
+	}
+	if xf := r.Header.Get("X-Forwarded-Proto"); xf != "" {
+		scheme = xf
+	}
+	host := r.Host
+	if host == "" {
+		host = "127.0.0.1"
+	}
+	direct := scheme + "://" + host + "/download/" + rel.Apk
+	mirrors = append(mirrors, direct)
+
 	ok(w, map[string]interface{}{
 		"version": rel.Version,
 		"date":    rel.Date,
@@ -218,5 +201,6 @@ func (s *Server) replyHosted(w http.ResponseWriter, rel *hostedRelease) {
 		"proxies": []string{},
 		"hosted":  true,
 		"storage": rel.Key != "",
+		"direct":  direct,
 	})
 }

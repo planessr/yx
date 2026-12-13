@@ -182,6 +182,8 @@ func main() {
 	// ---------- 管理面板 ----------
 	mux.HandleFunc("GET /admin", srv.handleAdminPage)
 	mux.HandleFunc("GET /admin/{$}", srv.handleAdminPage)
+	mux.HandleFunc("GET /favicon.ico", srv.handleFavicon)
+	mux.HandleFunc("GET /favicon.png", srv.handleFavicon)
 	mux.HandleFunc("GET /admin/api/status", srv.handleAdminStatus)
 	mux.HandleFunc("POST /admin/api/login", srv.handleAdminLogin)
 	mux.HandleFunc("GET /admin/api/overview", srv.adminAuth(srv.handleAdminOverview))
