@@ -25,6 +25,7 @@ class _PermissionPageState extends State<PermissionPage> {
   bool _overlayOk = false;
   bool _micOk = false;
   bool _installOk = false;
+  Map<String, dynamic>? _diag;
 
   /// 除了"自启动"（系统不提供查询接口，只能记录是否跳转过），其余都能真实读回状态
   int get _doneCount => [
@@ -52,6 +53,7 @@ class _PermissionPageState extends State<PermissionPage> {
     final ov = await NativeBridge.canDrawOverlays();
     final mic = await NativeBridge.hasMicPermission();
     final install = await NativeBridge.canInstallPackages();
+    final diag = await NativeBridge.diagAudio();
     if (!mounted) return;
     setState(() {
       _notifyOk = notify;
@@ -61,6 +63,7 @@ class _PermissionPageState extends State<PermissionPage> {
       _overlayOk = ov;
       _micOk = mic;
       _installOk = install;
+      _diag = diag;
       _loading = false;
     });
   }
@@ -95,6 +98,8 @@ class _PermissionPageState extends State<PermissionPage> {
                   _notice('当前平台不需要额外设置。长连接会随 App 一起运行，'
                       '只有安卓才需要做后台保活。'),
                 if (supported) ...[
+                  _soundDiagCard(),
+                  const SizedBox(height: 14),
                   _summaryCard(),
                   const SizedBox(height: 14),
                   Container(
@@ -296,6 +301,116 @@ class _PermissionPageState extends State<PermissionPage> {
   }
 
   /// 顶部总览：一眼看出还差几项
+  /// 声音自检：很多人以为"设置里开了"就是响了，实际是手机静音/通知音量为 0/渠道被系统锁哑。
+  /// 这里直接把系统读数摊开，不用猜。
+  Widget _soundDiagCard() {
+    final d = _diag;
+    final rows = <Widget>[];
+    if (d == null) {
+      rows.add(const Text('读不到系统声音状态', style: TextStyle(fontSize: 13)));
+    } else {
+      final vol = (d['volume'] as num?)?.toInt() ?? -1;
+      final max = (d['max'] as num?)?.toInt() ?? -1;
+      final ringer = (d['ringer'] as num?)?.toInt() ?? -1;
+      final dnd = d['dnd'] == true;
+      final ringerText = switch (ringer) {
+        0 => '静音（完全不出声）',
+        1 => '仅震动（这就是只有震动没声音的原因）',
+        2 => '正常',
+        _ => '未知',
+      };
+      rows.add(_diagRow('通知音量', vol < 0 ? '读不到' : '$vol / $max',
+          ok: vol > 0));
+      rows.add(_diagRow('铃声模式', ringerText, ok: ringer == 2));
+      rows.add(_diagRow('勿扰模式', dnd ? '已开启（会吞掉所有声音）' : '关闭', ok: !dnd));
+      final list = (d['channels'] as List?) ?? const [];
+      for (final raw in list) {
+        if (raw is! Map) continue;
+        final id = '${raw['id']}';
+        final name = id.contains('call') ? '语音通话' : '新消息';
+        if (raw['exists'] != true) {
+          rows.add(_diagRow(name, '渠道未创建', ok: false));
+          continue;
+        }
+        final hasSound = raw['hasSound'] == true;
+        final imp = (raw['importance'] as num?)?.toInt() ?? 0;
+        final dead = imp == 0;
+        rows.add(_diagRow(
+          name,
+          dead ? '已被系统关闭' : (hasSound ? '有铃声 · 级别 $imp' : '无铃声 · 级别 $imp'),
+          ok: hasSound && !dead,
+        ));
+      }
+    }
+    return Container(
+      padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+      decoration: BoxDecoration(
+        color: Yx.card(context),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: const Color(0xFFE6E9EF)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.volume_up_outlined, size: 18),
+              const SizedBox(width: 6),
+              const Text('声音自检',
+                  style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
+              const Spacer(),
+              TextButton(
+                onPressed: _refresh,
+                style: TextButton.styleFrom(
+                  minimumSize: const Size(0, 28),
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                ),
+                child: const Text('重新检测', style: TextStyle(fontSize: 12)),
+              ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          ...rows,
+          const SizedBox(height: 6),
+          const Text(
+            '读出来是"仅震动""音量 0"或"无铃声"，就是系统在拦，跟 App 无关；'
+            '这几项都在手机设置里改，改完点右上角刷新。',
+            style: TextStyle(fontSize: 11.5, height: 1.5, color: Color(0xFF8A94A6)),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _diagRow(String label, String value, {required bool ok}) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 3),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(
+            ok ? Icons.check_circle : Icons.error_outline,
+            size: 15,
+            color: ok ? const Color(0xFF5BA83A) : const Color(0xFFD9534F),
+          ),
+          const SizedBox(width: 6),
+          SizedBox(
+            width: 66,
+            child: Text(label,
+                style: const TextStyle(fontSize: 12.5, color: Color(0xFF5A6472))),
+          ),
+          Expanded(
+            child: Text(value,
+                style: TextStyle(
+                  fontSize: 12.5,
+                  color: ok ? const Color(0xFF2A3340) : const Color(0xFFD9534F),
+                )),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _summaryCard() {
     final done = _doneCount;
     final allDone = done >= _totalCount;

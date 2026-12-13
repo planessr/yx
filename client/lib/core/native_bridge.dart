@@ -61,6 +61,18 @@ class NativeBridge {
     }
   }
 
+  /// 系统真实的声音状态：通知音量、铃声模式、勿扰、渠道是否哑
+  static Future<Map<String, dynamic>?> diagAudio() async {
+    if (!supported) return null;
+    try {
+      final raw = await _channel.invokeMethod<String>('diagAudio');
+      if (raw == null || raw.isEmpty) return null;
+      return jsonDecode(raw) as Map<String, dynamic>;
+    } catch (_) {
+      return null;
+    }
+  }
+
   static Future<bool> hasNotificationPermission() async {
     if (!supported) return true;
     try {

@@ -1,6 +1,8 @@
 package com.yingxun.app
 
 import android.Manifest
+import android.content.Context
+import android.media.AudioManager
 import android.app.NotificationManager
 import android.content.ComponentName
 import android.content.Intent
@@ -138,6 +140,8 @@ class MainActivity : FlutterActivity() {
                             )
                         }
                     }
+
+                    "diagAudio" -> result.success(diagAudio())
 
                     "hasNotificationPermission" -> result.success(hasNotificationPermission())
 
@@ -435,6 +439,52 @@ class MainActivity : FlutterActivity() {
     private fun hasMic(): Boolean = ContextCompat.checkSelfPermission(
         this, Manifest.permission.RECORD_AUDIO
     ) == PackageManager.PERMISSION_GRANTED
+
+    /** 声音自检：把系统真实状态读出来，别让用户自己瞎猜 */
+    private fun diagAudio(): String {
+        val out = org.json.JSONObject()
+        try {
+            val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+            out.put("volume", am.getStreamVolume(AudioManager.STREAM_NOTIFICATION))
+            out.put("max", am.getStreamMaxVolume(AudioManager.STREAM_NOTIFICATION))
+            out.put("music", am.getStreamVolume(AudioManager.STREAM_MUSIC))
+            out.put("ringer", am.ringerMode)
+        } catch (e: Exception) {
+            out.put("volume", -1)
+            out.put("max", -1)
+            out.put("music", -1)
+            out.put("ringer", -1)
+        }
+        var dnd = false
+        try {
+            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                dnd = nm.currentInterruptionFilter != NotificationManager.INTERRUPTION_FILTER_ALL
+            }
+            val arr = org.json.JSONArray()
+            val ids = arrayListOf(ImNotifications.channelFor(this), ImCallNotifications.channelFor(this))
+            for (id in ids) {
+                val o = org.json.JSONObject()
+                o.put("id", id)
+                val ch = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    nm.getNotificationChannel(id)
+                } else null
+                o.put("exists", ch != null)
+                if (ch != null) {
+                    o.put("importance", ch.importance)
+                    o.put("hasSound", ch.sound != null)
+                    o.put("vibrate", ch.shouldVibrate())
+                }
+                arr.put(o)
+            }
+            out.put("channels", arr)
+        } catch (e: Exception) {
+            out.put("channels", org.json.JSONArray())
+        }
+        out.put("dnd", dnd)
+        return out.toString()
+    }
+
 
     private fun hasNotificationPermission(): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return true
