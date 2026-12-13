@@ -180,6 +180,31 @@
   .chk{display:flex;align-items:center;gap:8px;font-size:14px;cursor:pointer;color:var(--text)}
   .chk input{width:auto}
   button:disabled{opacity:.42}
+
+  /* 聊天记录查看器：独立悬浮层 */
+  .chatsheet-wrap{position:fixed;inset:0;z-index:90;display:none}
+  .chatsheet-wrap.show{display:block}
+  .chatsheet-mask{position:absolute;inset:0;background:rgba(6,10,16,.55);
+    -webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);animation:csFade .18s ease}
+  .chatsheet{position:absolute;left:0;right:0;bottom:0;top:7%;max-width:780px;margin:0 auto;
+    background:var(--bg);border:1px solid var(--line);border-radius:18px 18px 0 0;
+    display:flex;flex-direction:column;box-shadow:0 -22px 60px rgba(0,0,0,.55);
+    animation:csUp .22s cubic-bezier(.2,.8,.3,1)}
+  .chatsheet-bar{display:flex;align-items:center;justify-content:space-between;gap:10px;
+    padding:13px 16px;border-bottom:1px solid var(--line);flex:none}
+  .chatsheet-title{font-size:15px;font-weight:700;letter-spacing:.2px}
+  .chatsheet-x{border:1px solid var(--line);background:transparent;color:var(--text);
+    border-radius:999px;padding:6px 15px;font-size:12.5px;cursor:pointer}
+  .chatsheet-x:hover{border-color:var(--accent);color:var(--accent)}
+  .chatsheet-body{flex:1;overflow:auto;-webkit-overflow-scrolling:touch;padding:14px 14px 26px;min-height:0}
+  .chatsheet .panel{margin-bottom:12px}
+  .chatgate{display:flex;align-items:center;gap:12px;flex-wrap:wrap;
+    border:1px dashed var(--line);border-radius:10px;padding:11px 13px;margin-bottom:12px}
+  @keyframes csFade{from{opacity:0}to{opacity:1}}
+  @keyframes csUp{from{transform:translateY(24px);opacity:.4}to{transform:translateY(0);opacity:1}}
+  @media(min-width:820px){
+    .chatsheet{top:9%;bottom:auto;height:82%;border-radius:16px}
+  }
 </style>
 </head>
 <body>
@@ -333,42 +358,6 @@
         </div>
         <div id="orphanBox" style="display:none;margin-top:14px"></div>
       </div>
-      <div class="panel">
-        <h2>查看聊天记录</h2>
-        <div class="hint">默认关闭。打开后管理员可以查看任意会话内容，请谨慎使用。</div>
-        <div class="row">
-          <label style="display:flex;align-items:center;gap:6px;font-size:13px">
-            <input type="checkbox" id="viewToggle" onchange="toggleView()" style="width:auto"> 允许查看
-          </label>
-          <span id="viewLock" style="color:var(--warn);font-size:12px"></span>
-        </div>
-      </div>
-
-      <div id="chatBody" class="hidden">
-        <div class="panel">
-          <h2>某人的全部对话</h2>
-          <div class="hint">在上面「用户管理」里点某人的「对话」最省事；也可以直接填用户 ID。会话按对方分组，可逐个查看、清空。</div>
-          <div class="row">
-            <div class="grow"><input id="chatUserID" type="number" min="1" inputmode="numeric" placeholder="用户 ID"></div>
-            <button onclick="loadChats()">查看他的会话</button>
-          </div>
-          <div id="chatWho" class="chathead" style="margin-top:12px"></div>
-          <div id="chatList" style="margin-top:6px"></div>
-        </div>
-        <div class="panel">
-          <h2>清理某个用户</h2>
-          <div class="hint">删除这个用户发出的全部消息，处理违规内容或用户申诉用。</div>
-          <div class="row">
-            <div style="width:130px"><input id="cleanUserID" type="number" min="1" placeholder="用户 ID"></div>
-            <button class="btn-danger" style="border-color:rgba(255,95,109,.45)" onclick="cleanupUser()">清理这个用户</button>
-          </div>
-        </div>
-        <div class="panel hidden" id="msgPanel">
-          <h2 id="msgTitle">消息</h2>
-          <div class="msgs" id="msgList"></div>
-        </div>
-      </div>
-
       <div class="panel">
         <h2>对象存储</h2>
         <div class="hint">
@@ -1520,7 +1509,7 @@ async function loadUsers(page){
         `<button onclick="setStatus(${u.id},'${u.status==='banned'?'active':'banned'}')">${u.status==='banned'?'解封':'封禁'}</button>`;
       const delBtn = u.is_admin ? '' : `<button class="btn-danger" onclick="delUser(${u.id},'${esc(u.username)}')">删除</button>`;
       const adminBtn = `<button onclick="setAdmin(${u.id},${!u.is_admin},'${esc(u.username)}')">${u.is_admin?'取消管理员':'设为管理员'}</button>`;
-      const chatBtn = `<button class="tiny" onclick="openUserChats(${u.id}, this)" data-name="${esc(u.nickname||u.username)}">对话</button>`;
+      const chatBtn = `<button class="tiny" onclick="openUserChats(${u.id}, this)" data-name="${esc(u.nickname||u.username)}">查看聊天记录</button>`;
       return `<tr>
         <td data-label="ID">${u.id}</td>
         <td data-label="用户名">${esc(u.username)}${adminTag}</td>
@@ -1615,7 +1604,7 @@ async function loadCleanup(){
     document.getElementById('lastRun').textContent = d.last_run || '从未执行';
 
     document.getElementById('viewToggle').checked = !!d.allow_view;
-    document.getElementById('chatBody').classList.toggle('hidden', !d.allow_view);
+    applyViewGate(!!d.allow_view);
 
     document.getElementById('cleanRows').innerHTML = (d.history||[]).map(h=>{
       const way = h.trigger === 'schedule' ? '定时' : '手动';
@@ -1665,7 +1654,8 @@ async function toggleView(){
   const allow = document.getElementById('viewToggle').checked;
   try{
     await api('/view/toggle', {method:'POST', body:{allow}});
-    document.getElementById('chatBody').classList.toggle('hidden', !allow);
+    applyViewGate(allow);
+    if(allow && document.getElementById('chatUserID').value.trim()) loadChats();
     toast(allow?'已开启查看':'已关闭查看','ok');
   }catch(e){ toast(e.message,'err'); }
 }
@@ -1696,19 +1686,38 @@ async function loadChats(){
   }catch(e){ toast(e.message,'err'); }
 }
 
-/** 从用户列表直接跳转过来看他跟每个人的对话 */
+/** 从用户列表直接开悬浮层看他跟每个人的对话 */
 function openUserChats(id, btn){
-  switchTab('chats');
-  if(!overview || !document.getElementById('chatBody')) return;
-  const body = document.getElementById('chatBody');
+  const name = btn && btn.dataset.name ? btn.dataset.name : '';
   document.getElementById('chatUserID').value = id;
   document.getElementById('chatWho').innerHTML =
-    `<span class="who">用户 #${id}${btn&&btn.dataset.name?' · '+esc(btn.dataset.name):''}</span>`;
-  if(body.classList.contains('hidden')){
-    toast('先把上面的「允许查看」打开','err');
+    `<span class="who">用户 #${id}${name?' · '+esc(name):''}</span>`;
+  document.getElementById('chatList').innerHTML = '';
+  document.getElementById('msgPanel').classList.add('hidden');
+  showChats();
+  if(!document.getElementById('viewToggle').checked){
+    toast('先把「允许查看」打开','err');
     return;
   }
   loadChats();
+}
+
+function showChats(){
+  document.getElementById('chatSheet').classList.add('show');
+  document.body.style.overflow = 'hidden';
+}
+
+function closeChats(){
+  const w = document.getElementById('chatSheet');
+  if(!w) return;
+  w.classList.remove('show');
+  document.body.style.overflow = '';
+}
+
+/** 允许查看没打开时，浮层里只留开关 */
+function applyViewGate(allow){
+  document.getElementById('chatBody').classList.toggle('hidden', !allow);
+  document.getElementById('viewLock').textContent = allow ? '' : '未开启时看不到内容';
 }
 
 /** 清空一个会话：消息、附件、成员、会话本身全删 */
@@ -1749,6 +1758,8 @@ async function loadMsgs(chatID, btn){
   }catch(e){ toast(e.message,'err'); }
 }
 
+document.addEventListener('keydown', e=>{ if(e.key === 'Escape') closeChats(); });
+
 /* 启动时判断是否已登录 */
 (async function(){
   // 先看系统里有没有管理员，没有就提示去 App 注册
@@ -1770,5 +1781,48 @@ async function loadMsgs(chatID, btn){
   showLogin();
 })();
 </script>
+<!-- 聊天记录查看器：独立悬浮层，不占页签内容 -->
+<div id="chatSheet" class="chatsheet-wrap">
+  <div class="chatsheet-mask" onclick="closeChats()"></div>
+  <div class="chatsheet">
+    <div class="chatsheet-bar">
+      <div class="chatsheet-title">查看聊天记录</div>
+      <button class="chatsheet-x" onclick="closeChats()">关闭</button>
+    </div>
+    <div class="chatsheet-body">
+      <div class="chatgate">
+        <label style="display:flex;align-items:center;gap:8px;font-size:13px">
+          <input type="checkbox" id="viewToggle" onchange="toggleView()" style="width:auto"> 允许查看
+        </label>
+        <span id="viewLock" style="color:var(--warn);font-size:12px"></span>
+      </div>
+      <div id="chatBody" class="hidden">
+        <div class="panel">
+          <h2>某人的全部对话</h2>
+          <div class="hint">填用户 ID，或者回「用户管理」点某人的「查看聊天记录」直接进来。会话按对方分组，可逐个查看、清空。</div>
+          <div class="row">
+            <div class="grow"><input id="chatUserID" type="number" min="1" inputmode="numeric" placeholder="用户 ID"></div>
+            <button onclick="loadChats()">查看他的会话</button>
+          </div>
+          <div id="chatWho" class="chathead" style="margin-top:12px"></div>
+          <div id="chatList" style="margin-top:6px"></div>
+        </div>
+        <div class="panel">
+          <h2>清理某个用户</h2>
+          <div class="hint">删除这个用户发出的全部消息，处理违规内容或用户申诉用。</div>
+          <div class="row">
+            <div style="width:130px"><input id="cleanUserID" type="number" min="1" placeholder="用户 ID"></div>
+            <button class="btn-danger" style="border-color:rgba(255,95,109,.45)" onclick="cleanupUser()">清理这个用户</button>
+          </div>
+        </div>
+        <div class="panel hidden" id="msgPanel">
+          <h2 id="msgTitle">消息</h2>
+          <div class="msgs" id="msgList"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
 </body>
 </html>

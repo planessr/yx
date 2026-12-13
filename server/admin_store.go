@@ -421,7 +421,8 @@ func (s *Store) AdminMessages(chatID, beforeID int64, limit int) ([]map[string]i
 		}
 		out = append(out, map[string]interface{}{
 			"id": id, "sender_id": senderID, "sender": nick,
-			"type": typ, "text": text, "created_at": created,
+			// 正文在库里是加密的，后台看要给人话，不是 yx1: 开头那串
+			"type": typ, "text": decryptText(text), "created_at": created,
 		})
 	}
 	for i, j := 0, len(out)-1; i < j; i, j = i+1, j-1 {
