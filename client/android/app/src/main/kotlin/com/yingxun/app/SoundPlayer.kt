@@ -3,6 +3,10 @@ package com.yingxun.app
 import android.content.Context
 import android.media.AudioAttributes
 import android.media.MediaPlayer
+import android.os.Build
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
 
 /**
  * 兜底播放器。
@@ -86,6 +90,30 @@ object SoundPlayer {
                 } catch (_: Exception) {
                 }
             }
+        }
+        vibrate(ctx)
+    }
+
+    /** 消息震动：两下短的，跟铃声一起出现 */
+    private fun vibrate(ctx: Context) {
+        if (!ImNotifications.messageVibrate(ctx)) return
+        try {
+            val v: Vibrator? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                val vm = ctx.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager
+                vm?.defaultVibrator
+            } else {
+                @Suppress("DEPRECATION")
+                ctx.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
+            }
+            if (v == null || !v.hasVibrator()) return
+            val pattern = longArrayOf(0, 140, 90, 140)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                v.vibrate(VibrationEffect.createWaveform(pattern, -1))
+            } else {
+                @Suppress("DEPRECATION")
+                v.vibrate(pattern, -1)
+            }
+        } catch (_: Throwable) {
         }
     }
 

@@ -277,6 +277,15 @@ class MainActivity : FlutterActivity() {
                         result.success(true)
                     }
 
+                    "setMessageVibrate" -> {
+                        ImNotifications.setMessageVibrate(
+                            this, call.argument<Boolean>("enabled") ?: true
+                        )
+                        result.success(true)
+                    }
+
+                    "getMessageVibrate" -> result.success(ImNotifications.messageVibrate(this))
+
                     "setMessageNotify" -> {
                         val on = call.argument<Boolean>("enabled") ?: true
                         ImNotifications.setNotifyEnabled(this, on)

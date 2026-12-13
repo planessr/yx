@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../core/app_state.dart';
+import '../core/native_bridge.dart';
 import '../core/send_feedback.dart';
 import '../core/build_info.dart';
 import '../core/update_service.dart';
@@ -25,6 +26,16 @@ class _SettingsPageState extends State<SettingsPage> {
 
 
   /// 连点七次版本号才出现，平时用户看不到地址入口
+
+  bool _msgVibrate = true;
+
+  @override
+  void initState() {
+    super.initState();
+    NativeBridge.getMessageVibrate().then((v) {
+      if (mounted) setState(() => _msgVibrate = v);
+    });
+  }
 
   UpdateInfo? _updInfo;
   _UpdState _upd = _UpdState.idle;
@@ -266,6 +277,19 @@ class _SettingsPageState extends State<SettingsPage> {
                   },
                 ),
                 onTap: () => _pickSentSound(context)),
+            _tile(context,
+                icon: Icons.vibration_rounded,
+                title: '新消息震动',
+                subtitle: _msgVibrate ? '来消息时震两下' : '已关闭，只响不震',
+                trailing: Switch(
+                  value: _msgVibrate,
+                  activeThumbColor: kBrandInk,
+                  activeTrackColor: kBrand,
+                  onChanged: (v) async {
+                    setState(() => _msgVibrate = v);
+                    await NativeBridge.setMessageVibrate(v);
+                  },
+                )),
             _tile(context,
                 icon: Icons.notifications_none_rounded,
                 title: '新消息提示音',

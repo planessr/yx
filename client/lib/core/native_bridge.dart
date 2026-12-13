@@ -144,6 +144,22 @@ class NativeBridge {
   }
 
   /// 消息通知总开关：关掉之后后台收到消息不再弹任何东西
+  static Future<void> setMessageVibrate(bool enabled) async {
+    if (!supported) return;
+    try {
+      await _channel.invokeMethod('setMessageVibrate', {'enabled': enabled});
+    } catch (_) {}
+  }
+
+  static Future<bool> getMessageVibrate() async {
+    if (!supported) return true;
+    try {
+      return await _channel.invokeMethod<bool>('getMessageVibrate') ?? true;
+    } catch (_) {
+      return true;
+    }
+  }
+
   static Future<void> setMessageNotify(bool enabled) async {
     if (!supported) return;
     try {

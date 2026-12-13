@@ -25,6 +25,7 @@ object ImNotifications {
     val MESSAGE_SOUNDS = listOf("bell", "drop", "wood", "pop")
 
     private const val KEY_SOUND = "message_sound"
+    private const val KEY_VIBRATE = "message_vibrate"
 
     fun messageSound(ctx: Context): String {
         val s = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -37,6 +38,17 @@ object ImNotifications {
         ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .edit().putString(KEY_SOUND, id).apply()
         createChannels(ctx)
+    }
+
+    /** 新消息要不要震（默认震） */
+    fun messageVibrate(ctx: Context): Boolean {
+        return ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getBoolean(KEY_VIBRATE, true)
+    }
+
+    fun setMessageVibrate(ctx: Context, on: Boolean) {
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit().putBoolean(KEY_VIBRATE, on).apply()
     }
 
     fun channelFor(ctx: Context): String {
