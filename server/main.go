@@ -30,10 +30,23 @@ func main() {
 	if err := os.MkdirAll(filepath.Dir(dbPath), 0o755); err != nil {
 		log.Fatalf("创建数据目录失败: %v", err)
 	}
+	// 消息加密密钥跟数据库放同一个目录，备份时两个一起拷走才有用
+	msgKeyPath = filepath.Join(filepath.Dir(dbPath), ".msg_key")
+
 	store, err := OpenStore(dbPath)
 	if err != nil {
 		log.Fatalf("打开数据库失败: %v", err)
 	}
+	// 老库里的明文消息补加密，后台慢慢跑，不影响启动
+	go func() {
+		n, err := store.EncryptPlainMessages()
+		if err != nil {
+			log.Printf("[加密] 历史消息补加密中断：%v", err)
+		}
+		if n > 0 {
+			log.Printf("[加密] 已把 %d 条历史明文消息改成密文", n)
+		}
+	}()
 	hub := NewHub(store)
 	uploadDir := env("UPLOAD_DIR", "data/uploads")
 	if err := os.MkdirAll(uploadDir, 0o755); err != nil {

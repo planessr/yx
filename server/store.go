@@ -444,6 +444,8 @@ func scanMessage(sc rowScanner) (*Message, error) {
 		&m.ReplyTo, &m.CreatedAt, &url, &w, &h, &size, &dur, &orig, &mid, &mthumb, &edited, &deleted); err != nil {
 		return nil, err
 	}
+	// 库里存的是密文，往外一律给明文
+	m.Text = decryptText(m.Text)
 	if url != "" || mid != 0 {
 		m.Media = &Media{ID: mid, URL: url, Width: w, Height: h, Size: size, Duration: dur,
 			ThumbID: mthumb, Original: orig == 1}
@@ -475,7 +477,7 @@ func (s *Store) InsertMessage(chatID, senderID int64, clientMsgID, typ, text str
 	res, err := s.db.Exec(`INSERT INTO messages(chat_id,sender_id,client_msg_id,type,text,reply_to,created_at,
 		media_url,media_width,media_height,media_size,media_duration,media_original,media_id,media_thumb_id)
 		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-		chatID, senderID, clientMsgID, typ, text, replyTo, ts,
+		chatID, senderID, clientMsgID, typ, encryptText(text), replyTo, ts,
 		murl, mw, mh, msize, mdur, morig, mid, mthumb)
 	if err != nil {
 		// 幂等：重复的 client_msg_id 直接返回已有那条
@@ -508,7 +510,7 @@ func (s *Store) GetMessageByID(id int64) (*Message, error) {
 }
 
 func (s *Store) EditMessage(id int64, text string) error {
-	_, err := s.db.Exec(`UPDATE messages SET text=?, edited_at=? WHERE id=?`, text, nowMS(), id)
+	_, err := s.db.Exec(`UPDATE messages SET text=?, edited_at=? WHERE id=?`, encryptText(text), nowMS(), id)
 	return err
 }
 
