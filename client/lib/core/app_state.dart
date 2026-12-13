@@ -1173,6 +1173,15 @@ class AppState extends ChangeNotifier {
     if (isVideo) kind = 'video';
     final clientId = 'c${DateTime.now().microsecondsSinceEpoch}';
     final list = messages[chatId] ??= [];
+    // 文件消息在上传前就把名字和大小挂在临时消息上，气泡立刻能显示成一张纸
+    final localName =
+        displayName ?? file.path.split(Platform.pathSeparator).last;
+    var localSize = 0;
+    if (kind == 'file') {
+      try {
+        localSize = await file.length();
+      } catch (_) {}
+    }
     final temp = Message(
       id: 0,
       chatId: chatId,
@@ -1184,6 +1193,7 @@ class AppState extends ChangeNotifier {
       createdAt: DateTime.now().millisecondsSinceEpoch,
       status: MsgStatus.sending,
       localPath: file.path,
+      media: kind == 'file' ? Media(name: localName, size: localSize) : null,
     );
     list.add(temp);
     uploadProgress[clientId] = 0;

@@ -480,7 +480,8 @@ class _ChatPageState extends State<ChatPage> {
     final mine = m.senderId == widget.app.me?.id;
     final peerRead = widget.app.peerLastRead[chat.id] ?? 0;
     final read = mine && m.id != 0 && m.id <= peerRead;
-    final isMedia = m.type == 'image' || m.type == 'video';
+    final isMedia =
+        m.type == 'image' || m.type == 'video' || m.type == 'file';
     final isVoice = m.type == 'audio';
 
     final peer = chat.peer;
@@ -733,7 +734,7 @@ class _ChatPageState extends State<ChatPage> {
       );
     }
 
-    // 文件
+    // 文件：摆一张「纸」，扩展名写在纸上，一眼就知道是个文件
     if (m.type == 'file') {
       final name = (m.media?.name.isNotEmpty ?? false) ? m.media!.name : '文件';
       final size = m.media?.size ?? 0;
@@ -748,66 +749,69 @@ class _ChatPageState extends State<ChatPage> {
       }
 
       return GestureDetector(
-        onTap: save,
+        onTap: sending ? null : save,
         onLongPress: () => _showMessageMenu(m),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-          decoration: BoxDecoration(
-            color: mine
-                ? (Yx.dark(context)
-                      ? const Color(0xFF2B3A20)
-                      : const Color(0xFFDCF3B0))
-                : Yx.bubbleIn(context),
-            borderRadius: BorderRadius.circular(12),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const Icon(
-                Icons.insert_drive_file_rounded,
-                size: 32,
-                color: Color(0xFF7C5CFF),
-              ),
-              const SizedBox(width: 10),
-              ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 190),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(12),
+          child: Container(
+            constraints: const BoxConstraints(maxWidth: 250),
+            padding: const EdgeInsets.fromLTRB(10, 10, 12, 10),
+            child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Text(
-                      name,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w500,
+                    _filePaper(name),
+                    const SizedBox(width: 11),
+                    Flexible(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            name,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 13.5,
+                              height: 1.3,
+                              fontWeight: FontWeight.w500,
+                              color: mine ? Yx.fg(context) : kBrandInk,
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                size > 0 ? _sizeText(size) : '文件',
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  color: mine
+                                      ? const Color(0xFF8A939F)
+                                      : kBrandInk.withValues(alpha: 0.6),
+                                ),
+                              ),
+                              const SizedBox(width: 6),
+                              Text(
+                                sending ? '· 上传中' : '· 点一下保存',
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  color: mine
+                                      ? Yx.dim(context)
+                                      : kBrandInk.withValues(alpha: 0.45),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
                       ),
                     ),
-                    const SizedBox(height: 3),
-                    Text(
-                      size > 0 ? _sizeText(size) : '点击下载',
-                      style: const TextStyle(
-                        fontSize: 11.5,
-                        color: Color(0xFF8A939F),
-                      ),
-                    ),
+                    if (sending) ...[
+                      const SizedBox(width: 10),
+                      _ring(progress, 38, onLight: !mine),
+                    ],
                   ],
                 ),
               ),
-              if (sending) ...[
-                const SizedBox(width: 8),
-                SizedBox(
-                  width: 16,
-                  height: 16,
-                  child: CircularProgressIndicator(
-                    strokeWidth: 2,
-                    value: progress,
-                  ),
-                ),
-              ],
-            ],
-          ),
         ),
       );
     }
@@ -1027,20 +1031,94 @@ class _ChatPageState extends State<ChatPage> {
     );
   }
 
-  Widget _uploadOverlay(double? progress) {
-    return Container(
-      color: Colors.black.withValues(alpha: 0.35),
-      alignment: Alignment.center,
-      child: SizedBox(
-        width: 34,
-        height: 34,
-        child: CircularProgressIndicator(
-          strokeWidth: 2.6,
-          color: Colors.white,
-          value: (progress != null && progress > 0) ? progress : null,
-        ),
+  /// 一圈进度 + 中间百分比
+  Widget _ring(double? progress, double size, {bool onLight = false}) {
+    final v = (progress ?? 0).clamp(0.0, 1.0);
+    final fg = onLight ? kBrandInk : Colors.white;
+    final track = fg.withValues(alpha: 0.18);
+    return SizedBox(
+      width: size,
+      height: size,
+      child: Stack(
+        alignment: Alignment.center,
+        children: [
+          SizedBox(
+            width: size,
+            height: size,
+            child: CircularProgressIndicator(
+              strokeWidth: size < 46 ? 2.6 : 3.4,
+              color: fg,
+              backgroundColor: track,
+              value: v > 0 ? v : null,
+            ),
+          ),
+          Text(
+            '${(v * 100).round()}%',
+            style: TextStyle(
+              color: fg,
+              fontSize: size < 46 ? 9.5 : 13,
+              fontWeight: FontWeight.w700,
+              height: 1,
+            ),
+          ),
+        ],
       ),
     );
+  }
+
+  /// 上传时的遮罩：把图和视频压暗，中间放进度环
+  Widget _uploadOverlay(double? progress, {bool dense = false}) {
+    return Container(
+      color: Colors.black.withValues(alpha: 0.52),
+      alignment: Alignment.center,
+      child: _ring(progress, dense ? 44 : 52),
+    );
+  }
+
+  /// 一张纸：右上角折角 + 扩展名，纯容器绘制，不依赖图标字体
+  Widget _filePaper(String name) {
+    final ext = _fileExt(name);
+    final dark = Yx.dark(context);
+    final paper = dark ? const Color(0xFFE7EDF5) : const Color(0xFFFBFCFE);
+    final fold = dark ? const Color(0xFFB9C6D6) : const Color(0xFFD7E0EA);
+    final edge = dark ? const Color(0x22FFFFFF) : const Color(0xFFCBD6E2);
+    return SizedBox(
+      width: 44,
+      height: 54,
+      child: Stack(
+        children: [
+          Positioned.fill(
+            child: CustomPaint(
+              painter: _PaperPainter(paper: paper, fold: fold, edge: edge),
+            ),
+          ),
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: 9,
+            child: Center(
+              child: Text(
+                ext,
+                maxLines: 1,
+                style: TextStyle(
+                  fontSize: ext.length >= 4 ? 8.5 : 10,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: 0.2,
+                  color: const Color(0xFF5B6B7C),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  String _fileExt(String name) {
+    final i = name.lastIndexOf('.');
+    if (i < 0 || i == name.length - 1) return 'FILE';
+    final e = name.substring(i + 1).toUpperCase();
+    return e.length > 4 ? e.substring(0, 4) : e;
   }
 
   Widget _statusIcon(Message m, bool read) {
@@ -2512,4 +2590,63 @@ class _ChatPageState extends State<ChatPage> {
       ),
     );
   }
+}
+
+/// 一张白纸：圆角矩形 + 右上角折角
+class _PaperPainter extends CustomPainter {
+  final Color paper;
+  final Color fold;
+  final Color edge;
+  const _PaperPainter({
+    required this.paper,
+    required this.fold,
+    required this.edge,
+  });
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    const r = 5.0;
+    final corner = size.width * 0.30;
+    final body = Path()
+      ..moveTo(r, 0)
+      ..lineTo(size.width - corner, 0)
+      ..lineTo(size.width, corner)
+      ..lineTo(size.width, size.height - r)
+      ..quadraticBezierTo(size.width, size.height, size.width - r, size.height)
+      ..lineTo(r, size.height)
+      ..quadraticBezierTo(0, size.height, 0, size.height - r)
+      ..lineTo(0, r)
+      ..quadraticBezierTo(0, 0, r, 0)
+      ..close();
+    canvas.drawPath(body, Paint()..color = paper);
+    canvas.drawPath(
+      body,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1
+        ..color = edge,
+    );
+
+    // 折角
+    final tri = Path()
+      ..moveTo(size.width - corner, 0)
+      ..lineTo(size.width - corner, corner)
+      ..lineTo(size.width, corner)
+      ..close();
+    canvas.drawPath(tri, Paint()..color = fold);
+
+    // 两条淡淡的横线，像纸上的字
+    final line = Paint()
+      ..color = const Color(0xFFB7C2CE).withValues(alpha: 0.55)
+      ..strokeWidth = 1.4
+      ..strokeCap = StrokeCap.round;
+    canvas.drawLine(Offset(9, size.height * 0.30),
+        Offset(size.width - 9, size.height * 0.30), line);
+    canvas.drawLine(Offset(9, size.height * 0.42),
+        Offset(size.width - 15, size.height * 0.42), line);
+  }
+
+  @override
+  bool shouldRepaint(covariant _PaperPainter old) =>
+      old.paper != paper || old.fold != fold || old.edge != edge;
 }
