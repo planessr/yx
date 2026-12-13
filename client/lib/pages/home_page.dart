@@ -13,6 +13,7 @@ import 'chat_page.dart';
 import 'contacts_page.dart';
 import 'permission_page.dart';
 import 'settings_page.dart';
+import '../widgets/yx_toast.dart';
 
 class HomePage extends StatefulWidget {
   final AppState app;
@@ -320,9 +321,7 @@ Future<void> _askDeleteChat(
     await app.deleteChat(chat.id as int);
   } catch (e) {
     if (context.mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('删除失败，稍后再试')),
-      );
+      yxToast(context, '删除失败，稍后再试');
     }
   }
 }

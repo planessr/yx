@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../core/app_state.dart';
 import '../core/theme.dart';
+import '../widgets/yx_toast.dart';
 
 /// 改密码：先验旧密码
 class PasswordPage extends StatefulWidget {
@@ -57,7 +58,7 @@ class _PasswordPageState extends State<PasswordPage> {
 
   void _toast(String s) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(s)));
+    yxToast(context, s);
   }
 
   @override

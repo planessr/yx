@@ -6,6 +6,7 @@ import 'package:image_picker/image_picker.dart';
 import '../core/app_state.dart';
 import '../core/theme.dart';
 import '../widgets/user_avatar.dart';
+import '../widgets/yx_toast.dart';
 
 /// 编辑资料：换头像、改昵称、改用户名（一年只能改一次）
 class ProfileEditPage extends StatefulWidget {
@@ -66,7 +67,7 @@ class _ProfileEditPageState extends State<ProfileEditPage> {
 
   void _toast(String s) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(s)));
+    yxToast(context, s);
   }
 
   Future<void> _pickAvatar() async {

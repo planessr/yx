@@ -22,6 +22,7 @@ import '../utils/time_text.dart';
 import '../widgets/user_avatar.dart';
 import 'image_viewer_page.dart';
 import 'video_player_page.dart';
+import '../widgets/yx_toast.dart';
 
 class ChatPage extends StatefulWidget {
   final AppState app;
@@ -1860,9 +1861,8 @@ class _ChatPageState extends State<ChatPage> {
 
   void _toast(String msg) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(msg), behavior: SnackBarBehavior.floating),
-    );
+    // lift 把提示抬到输入栏上方，别再压住输入框
+    yxToast(context, msg, lift: 120);
   }
 
   bool _busyOpen = false;

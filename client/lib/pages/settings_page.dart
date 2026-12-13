@@ -12,6 +12,7 @@ import '../widgets/user_avatar.dart';
 import 'permission_page.dart';
 import 'password_page.dart';
 import 'profile_edit_page.dart';
+import '../widgets/yx_toast.dart';
 
 class SettingsPage extends StatefulWidget {
   final AppState app;
@@ -762,12 +763,7 @@ class _SettingsPageState extends State<SettingsPage> {
     if (ok != true || !context.mounted) return;
     final freed = await app.clearLocalCache();
     if (!context.mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text('已清理 ${_sizeText(freed)}'),
-        behavior: SnackBarBehavior.floating,
-      ),
-    );
+    yxToast(context, '已清理 ${_sizeText(freed)}');
   }
 
   String _sizeText(int bytes) {
@@ -822,12 +818,7 @@ class _SettingsPageState extends State<SettingsPage> {
                     Navigator.pop(ctx);
                     final freed = await app.clearLocalCache(includeLogin: true);
                     if (!context.mounted) return;
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(
-                        content: Text('已清除 ${_sizeText(freed)}，账号已退出'),
-                        behavior: SnackBarBehavior.floating,
-                      ),
-                    );
+                    yxToast(context, '已清除 ${_sizeText(freed)}，账号已退出');
                   }),
             ],
           ),

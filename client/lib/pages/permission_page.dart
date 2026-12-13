@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../core/app_state.dart';
 import '../core/native_bridge.dart';
 import '../core/theme.dart';
+import '../widgets/yx_toast.dart';
 
 /// 后台收消息、来电弹出的权限引导页。
 /// 安卓这些开关分散在系统各处，这里一次性全列出来，并标明每项到底有没有开启，
@@ -601,8 +602,6 @@ class _PermissionPageState extends State<PermissionPage> {
   }
 
   void _toast(String msg) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(msg), duration: const Duration(seconds: 3)),
-    );
+    yxToast(context, msg, duration: const Duration(seconds: 3));
   }
 }

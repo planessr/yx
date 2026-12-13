@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 
 import '../core/theme.dart';
 import '../core/update_service.dart';
+import 'yx_toast.dart';
 
 /// 更新弹窗：不强制，随时可以"以后再说"
 Future<void> showUpdateDialog(
@@ -93,9 +94,7 @@ class _UpdateDialogState extends State<_UpdateDialog>
         _downloading = false;
         _step = '';
       });
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('请允许「萤讯」安装应用，然后回来重试')),
-      );
+      yxToast(context, '请允许「萤讯」安装应用，然后回来重试');
       return;
     }
 

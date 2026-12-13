@@ -6,6 +6,7 @@ import '../models/models.dart';
 import '../widgets/user_avatar.dart';
 import 'add_friend_page.dart';
 import 'chat_page.dart';
+import '../widgets/yx_toast.dart';
 
 /// 通讯录：只显示好友，加人走右上角加号
 class ContactsPage extends StatefulWidget {
@@ -61,8 +62,7 @@ class _ContactsPageState extends State<ContactsPage> {
     } catch (e) {
       if (!mounted) return;
       setState(() => _opening = false);
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(e.toString())));
+      yxToast(context, e.toString());
     }
   }
 
@@ -78,8 +78,7 @@ class _ContactsPageState extends State<ContactsPage> {
       await widget.app.respondFriend(r.id, accept);
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(e.toString())));
+      yxToast(context, e.toString());
     }
   }
 

@@ -6,6 +6,7 @@ import '../core/app_state.dart';
 import '../core/theme.dart';
 import '../models/models.dart';
 import '../widgets/user_avatar.dart';
+import '../widgets/yx_toast.dart';
 
 /// 添加朋友：输入用户名搜人，发申请等对方同意
 class AddFriendPage extends StatefulWidget {
@@ -85,17 +86,13 @@ class _AddFriendPageState extends State<AddFriendPage> {
     try {
       final auto = await widget.app.addFriend(u.id, msg);
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(auto ? '已经是好友了，直接聊吧' : '申请已发送，等对方同意')),
-      );
+      yxToast(context, auto ? '已经是好友了，直接聊吧' : '申请已发送，等对方同意');
       if (auto) await widget.app.loadFriends();
     } catch (e) {
       if (!mounted) return;
       setState(() => _sent.remove(u.id));
       final s = e.toString();
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(s.contains('好友') ? s : '发送失败，稍后再试')),
-      );
+      yxToast(context, s.contains('好友') ? s : '发送失败，稍后再试');
     }
   }
 
