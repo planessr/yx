@@ -326,10 +326,12 @@
         <div class="row" style="margin-top:16px">
           <button class="ghost" onclick="purgeMedia('orphan')">清理无用附件</button>
           <button class="ghost" onclick="purgeMedia('all')">清空全部附件文件</button>
+          <button class="ghost" onclick="scanOrphans()">扫描桶里的孤儿文件</button>
         </div>
         <div class="hint" style="margin-top:12px">
           「无用附件」指没挂到消息上的、或消息已经删掉的文件，安全；「全部附件」会把所有人还在用的图片视频都删掉，慎点。
         </div>
+        <div id="orphanBox" style="display:none;margin-top:14px"></div>
       </div>
       <div class="panel">
         <h2>查看聊天记录</h2>
@@ -1293,8 +1295,50 @@ async function purgeMedia(scope){
   if (!confirm(tip)) return;
   try{
     const d = await api('/media/purge', {method:'POST', body: JSON.stringify({scope:scope})});
-    toast('已清理 ' + d.deleted_files + ' 个文件，释放 ' + bytes(d.freed_bytes), 'ok');
+    let msg = '已清理 ' + d.deleted_files + ' 个文件，释放 ' + bytes(d.freed_bytes);
+    if (d.failed_files) msg += '；' + d.failed_files + ' 个没删掉，记录已保留，稍后会重试';
+    toast(msg, d.failed_files ? 'err' : 'ok');
   }catch(e){ toast(e.message || '清理失败', 'err'); }
+}
+
+/* ---------- 桶里的孤儿文件 ---------- */
+let orphanKeys = [];
+
+async function scanOrphans(){
+  toast('正在扫桶…');
+  try{
+    const d = await api('/media/orphans', {method:'POST'});
+    orphanKeys = (d.items || []).map(x => x.key);
+    const box = document.getElementById('orphanBox');
+    box.style.display = 'block';
+    if (!d.orphan_count){
+      box.innerHTML = '<div class="hint">桶里 ' + d.scanned + ' 个对象，都有记录对应，没有孤儿文件。</div>';
+      return;
+    }
+    const rows = (d.items || []).slice(0, 20).map(x =>
+      '<div style="display:flex;justify-content:space-between;gap:10px;font-size:12px;opacity:.82;padding:3px 0">' +
+      '<span style="word-break:break-all">' + esc(x.key) + '</span><span>' + bytes(x.size) + '</span></div>'
+    ).join('');
+    box.innerHTML =
+      '<div style="font-size:13px;line-height:1.7;margin-bottom:8px">桶里共 ' + d.scanned + ' 个对象，其中 <b>' +
+      d.orphan_count + '</b> 个没有任何记录引用，合计 <b>' + bytes(d.orphan_bytes) + '</b>。' +
+      (d.truncated ? '<br><span style="opacity:.7">桶比较大，只扫了一部分，删完再扫一次接着来。</span>' : '') + '</div>' +
+      rows +
+      (d.items.length > 20
+        ? '<div class="hint" style="margin-top:6px">上面只列最近 20 条，删除会作用于本次扫到的 ' + d.items.length + ' 个</div>'
+        : '') +
+      '<div class="row" style="margin-top:12px"><button class="ghost" onclick="purgeOrphans()">删掉这些孤儿文件</button></div>';
+  }catch(e){ toast(e.message || '扫描失败', 'err'); }
+}
+
+async function purgeOrphans(){
+  if (!orphanKeys.length) return;
+  if (!confirm('要删掉桶里 ' + orphanKeys.length + ' 个文件，删了找不回来，确定？')) return;
+  try{
+    const d = await api('/media/orphans/purge', {method:'POST', body: JSON.stringify({keys: orphanKeys})});
+    toast('已删 ' + d.deleted + ' 个' + (d.failed ? '，失败 ' + d.failed + ' 个' : ''), d.failed ? 'err' : 'ok');
+    await scanOrphans();
+  }catch(e){ toast(e.message || '删除失败', 'err'); }
 }
 
 async function testStorage(){

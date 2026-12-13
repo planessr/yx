@@ -4,9 +4,14 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/xml"
 	"fmt"
+	"io"
+	"log"
+	"net/http"
 	"net/url"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -67,8 +72,8 @@ func sha256Hex(data string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// SigV4 查询串签名
-func (s *S3Storage) presign(method, key string, expire time.Duration) string {
+// SigV4 查询串签名。extra 是额外参与签名的业务参数（列桶时要带 list-type/prefix）
+func (s *S3Storage) presignWithQuery(method, key string, extra url.Values, expire time.Duration) string {
 	region := s.Region
 	if region == "" {
 		region = "auto"
@@ -92,6 +97,12 @@ func (s *S3Storage) presign(method, key string, expire time.Duration) string {
 	q.Set("X-Amz-Date", amzDate)
 	q.Set("X-Amz-Expires", fmt.Sprintf("%d", int(expire/time.Second)))
 	q.Set("X-Amz-SignedHeaders", "host")
+	// 业务参数一起进签名串，否则 S3 会当成未签名参数忽略掉
+	for k, vs := range extra {
+		for _, v := range vs {
+			q.Set(k, v)
+		}
+	}
 	// 参数必须按字典序，Encode 出来就是排好的，但要保证转义符合 AWS 规则
 	keys := make([]string, 0, len(q))
 	for k := range q {
@@ -160,4 +171,67 @@ func (s *S3Storage) HeadURL(key string, expire time.Duration) string {
 
 func (s *S3Storage) DeleteURL(key string) string {
 	return s.presign("DELETE", key, 10*time.Minute)
+}
+
+func (s *S3Storage) presign(method, key string, expire time.Duration) string {
+	return s.presignWithQuery(method, key, nil, expire)
+}
+
+// S3 列桶返回的 XML（ListObjectsV2）
+type s3ListXML struct {
+	IsTruncated           string `xml:"IsTruncated"`
+	NextContinuationToken string `xml:"NextContinuationToken"`
+	Contents              []struct {
+		Key          string `xml:"Key"`
+		Size         int64  `xml:"Size"`
+		LastModified string `xml:"LastModified"`
+	} `xml:"Contents"`
+}
+
+// List 列桶里的对象（一页），path style 和 virtual host 都支持
+func (s *S3Storage) List(prefix, marker string, maxKeys int) ([]ObjItem, string, error) {
+	if !s.IsOn() {
+		return nil, "", fmt.Errorf("对象存储未启用")
+	}
+	if maxKeys <= 0 || maxKeys > 1000 {
+		maxKeys = 500
+	}
+	params := url.Values{}
+	params.Set("list-type", "2")
+	params.Set("prefix", prefix)
+	params.Set("max-keys", strconv.Itoa(maxKeys))
+	if marker != "" {
+		params.Set("continuation-token", marker)
+	}
+	u := s.presignWithQuery("GET", "", params, 10*time.Minute)
+	req, err := http.NewRequest("GET", u, nil)
+	if err != nil {
+		return nil, "", err
+	}
+	client := &http.Client{Timeout: 30 * time.Second}
+	resp, err := client.Do(req)
+	if err != nil {
+		// 同样，这个 err 里有签名串和 AccessKey，只打日志
+		log.Printf("[存储] 列桶请求失败：%v", err)
+		return nil, "", fmt.Errorf("连不上对象存储，检查一下端点、桶名和服务器网络")
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, 16<<20))
+	if resp.StatusCode >= 300 {
+		return nil, "", fmt.Errorf("列桶失败 %d：%s", resp.StatusCode, strings.TrimSpace(string(body)))
+	}
+	var r s3ListXML
+	if err := xml.Unmarshal(body, &r); err != nil {
+		return nil, "", fmt.Errorf("解析桶列表失败：%v", err)
+	}
+	out := make([]ObjItem, 0, len(r.Contents))
+	for _, it := range r.Contents {
+		t, _ := time.Parse(time.RFC3339, it.LastModified)
+		out = append(out, ObjItem{Key: it.Key, Size: it.Size, Modified: t})
+	}
+	next := ""
+	if strings.EqualFold(strings.TrimSpace(r.IsTruncated), "true") {
+		next = r.NextContinuationToken
+	}
+	return out, next, nil
 }

@@ -4,9 +4,14 @@ import (
 	"crypto/hmac"
 	"crypto/sha1"
 	"encoding/hex"
+	"encoding/xml"
 	"fmt"
+	"io"
+	"log"
+	"net/http"
 	"net/url"
 	"os"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -33,6 +38,15 @@ type ObjectStore interface {
 	DownloadURL(key string, expire time.Duration) string
 	HeadURL(key string, expire time.Duration) string
 	DeleteURL(key string) string
+	// List 列桶里的对象，返回这一页和下一页的游标（空串表示到底了）
+	List(prefix, marker string, maxKeys int) ([]ObjItem, string, error)
+}
+
+// 桶里的一个对象
+type ObjItem struct {
+	Key      string    `json:"key"`
+	Size     int64     `json:"size"`
+	Modified time.Time `json:"modified"`
 }
 
 var cosStore *CosStorage
@@ -124,6 +138,121 @@ func (c *CosStorage) HeadURL(key string, expire time.Duration) string {
 func (c *CosStorage) DeleteURL(key string) string {
 	path := "/" + key
 	return fmt.Sprintf("https://%s%s?%s", c.host(), escapePath(path), c.sign("delete", path, 10*time.Minute))
+}
+
+// RFC3986 转义：COS 要求空格是 %20 而不是 +
+func rfc3986(s string) string {
+	var b strings.Builder
+	for _, c := range []byte(s) {
+		if (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') ||
+			c == '-' || c == '_' || c == '.' || c == '~' {
+			b.WriteByte(c)
+		} else {
+			fmt.Fprintf(&b, "%%%02X", c)
+		}
+	}
+	return b.String()
+}
+
+// 带业务参数的 COS 签名：List 这类请求要把 prefix/marker 一起签进去，
+// 不然参数会被 COS 当成未签名直接忽略或者拒掉
+func (c *CosStorage) signQuery(method, uriPath string, params url.Values, expire time.Duration) string {
+	now := time.Now().Unix()
+	end := now + int64(expire/time.Second)
+	keyTime := fmt.Sprintf("%d;%d", now, end)
+	signKey := hmacSHA1Hex(c.SecretKey, keyTime)
+
+	keys := make([]string, 0, len(params))
+	for k := range params {
+		keys = append(keys, strings.ToLower(k))
+	}
+	sort.Strings(keys)
+	pairs := make([]string, 0, len(keys))
+	for _, k := range keys {
+		pairs = append(pairs, rfc3986(k)+"="+rfc3986(params.Get(k)))
+	}
+	paramStr := strings.Join(pairs, "&")
+	paramList := strings.Join(keys, ";")
+
+	httpString := method + "\n" + uriPath + "\n" + paramStr + "\n" + "" + "\n"
+	stringToSign := "sha1\n" + keyTime + "\n" + sha1Hex(httpString) + "\n"
+	signature := hmacSHA1Hex(signKey, stringToSign)
+
+	q := url.Values{}
+	q.Set("q-sign-algorithm", "sha1")
+	q.Set("q-ak", c.SecretID)
+	q.Set("q-sign-time", keyTime)
+	q.Set("q-key-time", keyTime)
+	q.Set("q-header-list", "")
+	q.Set("q-url-param-list", paramList)
+	q.Set("q-signature", signature)
+	for k, vs := range params {
+		for _, v := range vs {
+			q.Add(k, v)
+		}
+	}
+	return q.Encode()
+}
+
+// COS 列桶返回的 XML
+type cosListXML struct {
+	IsTruncated string `xml:"IsTruncated"`
+	NextMarker  string `xml:"NextMarker"`
+	Contents    []struct {
+		Key          string `xml:"Key"`
+		Size         int64  `xml:"Size"`
+		LastModified string `xml:"LastModified"`
+	} `xml:"Contents"`
+}
+
+// List 列桶里的对象（一页）
+func (c *CosStorage) List(prefix, marker string, maxKeys int) ([]ObjItem, string, error) {
+	if !c.IsOn() {
+		return nil, "", fmt.Errorf("对象存储未启用")
+	}
+	if maxKeys <= 0 || maxKeys > 1000 {
+		maxKeys = 500
+	}
+	params := url.Values{}
+	params.Set("prefix", prefix)
+	params.Set("max-keys", strconv.Itoa(maxKeys))
+	if marker != "" {
+		params.Set("marker", marker)
+	}
+	u := fmt.Sprintf("https://%s/?%s", c.host(), c.signQuery("get", "/", params, 10*time.Minute))
+	req, err := http.NewRequest("GET", u, nil)
+	if err != nil {
+		return nil, "", err
+	}
+	client := &http.Client{Timeout: 30 * time.Second}
+	resp, err := client.Do(req)
+	if err != nil {
+		// 这个 err 里带着完整 URL（含签名和 SecretID），只写日志，别往页面上抛
+		log.Printf("[存储] 列桶请求失败：%v", err)
+		return nil, "", fmt.Errorf("连不上对象存储，检查一下桶名、地域和服务器网络")
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, 16<<20))
+	if resp.StatusCode >= 300 {
+		return nil, "", fmt.Errorf("列桶失败 %d：%s", resp.StatusCode, strings.TrimSpace(string(body)))
+	}
+	var r cosListXML
+	if err := xml.Unmarshal(body, &r); err != nil {
+		return nil, "", fmt.Errorf("解析桶列表失败：%v", err)
+	}
+	out := make([]ObjItem, 0, len(r.Contents))
+	for _, it := range r.Contents {
+		t, _ := time.Parse(time.RFC3339, it.LastModified)
+		out = append(out, ObjItem{Key: it.Key, Size: it.Size, Modified: t})
+	}
+	next := ""
+	if strings.EqualFold(strings.TrimSpace(r.IsTruncated), "true") {
+		next = r.NextMarker
+		if next == "" && len(out) > 0 {
+			next = out[len(out)-1].Key
+		}
+	}
+	return out, next, nil
 }
 
 // 当前存储类型标记，写进 media 表

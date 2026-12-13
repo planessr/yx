@@ -147,42 +147,47 @@ func (s *Store) MarkMediaDeleted(id int64) {
 	_, _ = s.db.Exec(`UPDATE media_files SET deleted_at=? WHERE id=?`, nowMS(), id)
 }
 
-// 删掉磁盘上的文件，同时记一笔
-func (s *Server) removeMediaFile(m *MediaFile) {
+// 删掉磁盘上的文件，同时记一笔。
+// 返回 true 表示这个文件确实没了（删成功或者本来就不存在），
+// 调用方只有拿到 true 才应该把 media_files 里那条记录删掉。
+func (s *Server) removeMediaFile(m *MediaFile) bool {
 	if m.Storage == "cos" || m.Storage == "s3" {
-		s.removeCosObject(m)
-		return
+		return s.removeCosObject(m)
 	}
 	full := filepath.Join(s.uploadDir, filepath.FromSlash(m.Path))
 	if err := os.Remove(full); err != nil && !os.IsNotExist(err) {
 		log.Printf("[清理] 删除文件失败 %s：%v", m.Path, err)
-		return
+		return false
 	}
 	s.store.MarkMediaDeleted(m.ID)
+	return true
 }
 
-// 删掉对象存储里的对象
-func (s *Server) removeCosObject(m *MediaFile) {
+// 删掉对象存储里的对象。失败一律返回 false，让上层保留记录下次再试，
+// 否则会出现「记录没了、桶里还占着」的孤儿文件。
+func (s *Server) removeCosObject(m *MediaFile) bool {
 	if obj == nil || !obj.IsOn() {
-		return
+		log.Printf("[清理] 对象存储未启用，暂不删除 %s", m.Path)
+		return false
 	}
 	req, err := http.NewRequest("DELETE", obj.DeleteURL(m.Path), nil)
 	if err != nil {
 		log.Printf("[清理] 构造删除请求失败：%v", err)
-		return
+		return false
 	}
 	client := &http.Client{Timeout: 20 * time.Second}
 	resp, err := client.Do(req)
 	if err != nil {
 		log.Printf("[清理] 删除对象失败 %s：%v", m.Path, err)
-		return
+		return false
 	}
 	resp.Body.Close()
 	if resp.StatusCode >= 300 && resp.StatusCode != 404 {
 		log.Printf("[清理] 删除对象返回 %d：%s", resp.StatusCode, m.Path)
-		return
+		return false
 	}
 	s.store.MarkMediaDeleted(m.ID)
+	return true
 }
 
 // 后台清理：把已经送到对方手里、以及没人要的文件清掉

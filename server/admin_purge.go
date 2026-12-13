@@ -32,6 +32,35 @@ func (s *Store) MediaByMessage(messageID int64) ([]*MediaFile, error) {
 	return scanMediaFiles(rows)
 }
 
+// 数据库里认得的全部对象键（附件 + 头像），用来跟桶里的实际对象对账
+func (s *Store) AllMediaPaths() (map[string]struct{}, error) {
+	out := make(map[string]struct{}, 512)
+	rows, err := s.db.Query(`SELECT path FROM media_files WHERE path<>''`)
+	if err != nil {
+		return out, err
+	}
+	for rows.Next() {
+		var p string
+		if err := rows.Scan(&p); err == nil && p != "" {
+			out[p] = struct{}{}
+		}
+	}
+	rows.Close()
+
+	av, err := s.db.Query(`SELECT avatar FROM users WHERE avatar<>''`)
+	if err != nil {
+		return out, nil
+	}
+	defer av.Close()
+	for av.Next() {
+		var p string
+		if err := av.Scan(&p); err == nil && p != "" {
+			out[p] = struct{}{}
+		}
+	}
+	return out, nil
+}
+
 // 所有还没被删的附件
 func (s *Store) AllMediaFiles() ([]*MediaFile, error) {
 	rows, err := s.db.Query(`SELECT id,path,storage,kind,size,uploader_id,chat_id,message_id,
@@ -147,7 +176,7 @@ func (s *Server) handleAdminPurgeMedia(w http.ResponseWriter, r *http.Request) {
 		fail(w, 500, "读取附件列表失败")
 		return
 	}
-	deleted, freed := 0, int64(0)
+	deleted, failed, freed := 0, 0, int64(0)
 	for _, f := range all {
 		if req.Scope != "all" {
 			// 还挂在有效消息上的跳过
@@ -163,7 +192,12 @@ func (s *Server) handleAdminPurgeMedia(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		size := f.Size
-		s.removeMediaFile(f)
+		// 桶里那个对象没删掉就别动记录，留着下次重试，
+		// 否则记录一删就再也没人知道桶里还挂着个文件
+		if !s.removeMediaFile(f) {
+			failed++
+			continue
+		}
 		_, _ = s.store.db.Exec(`DELETE FROM media_files WHERE id=?`, f.ID)
 		deleted++
 		freed += size
@@ -171,10 +205,11 @@ func (s *Server) handleAdminPurgeMedia(w http.ResponseWriter, r *http.Request) {
 	if deleted > 0 {
 		_ = s.store.Checkpoint()
 	}
-	log.Printf("[管理端] 清理附件 %d 个，释放 %d 字节", deleted, freed)
+	log.Printf("[管理端] 清理附件 %d 个，释放 %d 字节，失败保留 %d 个", deleted, freed, failed)
 	s.store.AddCleanupLog("manual", "media:"+req.Scope, 0, 0, 0, freed)
 	ok(w, map[string]interface{}{
 		"deleted_files": deleted,
+		"failed_files":  failed,
 		"freed_bytes":   freed,
 	})
 }
