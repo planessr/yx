@@ -688,9 +688,8 @@ class MainActivity : FlutterActivity() {
                 val uri = contentResolver.insert(
                     MediaStore.Downloads.EXTERNAL_CONTENT_URI, values
                 ) ?: return ""
-                contentResolver.openOutputStream(uri)?.use { out ->
-                    src.inputStream().use { it.copyTo(out) }
-                } ?: return ""
+                val out = contentResolver.openOutputStream(uri) ?: return ""
+                out.use { o -> src.inputStream().use { it.copyTo(o) } }
                 values.clear()
                 values.put(MediaStore.Downloads.IS_PENDING, 0)
                 contentResolver.update(uri, values, null, null)
@@ -701,7 +700,7 @@ class MainActivity : FlutterActivity() {
                 if (!dir.exists()) dir.mkdirs()
                 val dest = File(dir, safeName)
                 src.inputStream().use { input ->
-                    dest.outputStream().use { it.copyTo(it) }
+                    dest.outputStream().use { o -> input.copyTo(o) }
                 }
                 return dest.absolutePath
             }
