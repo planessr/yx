@@ -138,8 +138,12 @@ class _ChatsTab extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // 置顶的永远在最前，其余按最后一条消息时间倒序
     final chats = List.of(app.chats)
-      ..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
+      ..sort((a, b) {
+        if (a.pinned != b.pinned) return a.pinned ? -1 : 1;
+        return b.updatedAt.compareTo(a.updatedAt);
+      });
     return Scaffold(
       appBar: AppBar(
         titleSpacing: 16,

@@ -101,7 +101,6 @@ class _YxToastLayerState extends State<_YxToastLayer>
   Widget build(BuildContext context) {
     final anim = CurvedAnimation(parent: _c, curve: Curves.easeOutCubic);
     final dark = widget.dark;
-    final accent = dark ? kBrand : kBrandDeep;
 
     return Positioned(
       left: 0,
@@ -149,48 +148,21 @@ class _YxToastLayerState extends State<_YxToastLayer>
                               : const [Color(0xFBFFFFFF), Color(0xF0F4F7EE)],
                         ),
                         borderRadius: BorderRadius.circular(999),
-                        border: Border.all(
-                          color: dark
-                              ? const Color(0x33FFFFFF)
-                              : const Color(0x1F0E1621),
-                          width: 0.9,
-                        ),
                       ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Container(
-                            width: 5,
-                            height: 5,
-                            decoration: BoxDecoration(
-                              color: accent,
-                              shape: BoxShape.circle,
-                              boxShadow: [
-                                BoxShadow(
-                                  color: accent.withAlpha(130),
-                                  blurRadius: 7,
-                                ),
-                              ],
-                            ),
-                          ),
-                          const SizedBox(width: 9),
-                          Flexible(
-                            child: Text(
-                              widget.message,
-                              maxLines: 3,
-                              overflow: TextOverflow.ellipsis,
-                              textAlign: TextAlign.center,
-                              style: TextStyle(
-                                fontSize: 13.8,
-                                height: 1.32,
-                                fontWeight: FontWeight.w500,
-                                color: dark
-                                    ? const Color(0xFFF2F6FB)
-                                    : kBrandInk,
-                              ),
-                            ),
-                          ),
-                        ],
+                      // 只有一句话，不加描边、不加小圆点，别在字底下多出一条横线
+                      child: Text(
+                        widget.message,
+                        maxLines: 3,
+                        overflow: TextOverflow.ellipsis,
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          fontSize: 13.8,
+                          height: 1.32,
+                          fontWeight: FontWeight.w500,
+                          color: dark
+                              ? const Color(0xFFF2F6FB)
+                              : kBrandInk,
+                        ),
                       ),
                     ),
                   ),

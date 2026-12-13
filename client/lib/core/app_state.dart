@@ -25,6 +25,7 @@ class AppState extends ChangeNotifier {
   static const _kServerVer = 'server_ver';
   static const _serverVer = '3';
   static const _kToken = 'auth_token';
+  static const _kPinned = 'pinned_chat_ids';
   static const _kCustom = 'custom_server_on';
 
   /// 内置服务器地址，界面上不再展示也不允许普通用户改
@@ -59,6 +60,8 @@ class AppState extends ChangeNotifier {
   User? me;
 
   List<Chat> chats = [];
+  /// 本机置顶的会话 id
+  final Set<int> pinnedIds = {};
   final Map<int, List<Message>> messages = {};
   final Map<int, bool> hasMore = {};
   final Map<int, int> peerLastRead = {};
@@ -335,6 +338,11 @@ class AppState extends ChangeNotifier {
       _ => ThemeMode.system,
     };
 
+    for (final v in _prefs?.getStringList(_kPinned) ?? const <String>[]) {
+      final id = int.tryParse(v);
+      if (id != null) pinnedIds.add(id);
+    }
+
     final token = _prefs?.getString(_kToken);
     if (token != null && token.isNotEmpty) {
       api.token = token;
@@ -569,14 +577,35 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// 置顶 / 取消置顶（只影响自己的排序）
+  /// 置顶 / 取消置顶：先在本机立刻生效，再顺手告诉服务器。
+  /// 服务器那版还没这个接口也不会影响使用，只是换手机不同步。
   Future<void> togglePin(int chatId, bool pinned) async {
-    await api.setChatPinned(chatId, pinned);
     final i = chats.indexWhere((c) => c.id == chatId);
     if (i >= 0) {
       chats[i] = chats[i].copyWith(pinned: pinned);
       sortChats();
       notifyListeners();
+    }
+    if (pinned) {
+      pinnedIds.add(chatId);
+    } else {
+      pinnedIds.remove(chatId);
+    }
+    await _prefs?.setStringList(_kPinned, pinnedIds.map((e) => '$e').toList());
+    try {
+      await api.setChatPinned(chatId, pinned);
+    } catch (_) {
+      // 服务器没升级就先只用本地的
+    }
+  }
+
+  /// 本机记着哪些对话被置顶了（服务端返回的也算进来）
+  void _applyLocalPins() {
+    if (pinnedIds.isEmpty) return;
+    for (var i = 0; i < chats.length; i++) {
+      if (pinnedIds.contains(chats[i].id) && !chats[i].pinned) {
+        chats[i] = chats[i].copyWith(pinned: true);
+      }
     }
   }
 
@@ -930,6 +959,7 @@ class AppState extends ChangeNotifier {
     // 会话列表只从服务端取，本地不留
     try {
       chats = await api.listChats();
+      _applyLocalPins();
       sortChats();
       notifyListeners();
 
