@@ -72,6 +72,11 @@ func (s *Server) fetchLatestServerVersion() (string, error) {
 				ch <- result{"", fmt.Errorf("空版本号")}
 				return
 			}
+			// 代理返回 HTML 跳转页的时候，这里拿到的是网页源码，不能当真
+			if !validVersion(v) {
+				ch <- result{"", fmt.Errorf("返回的不是版本号")}
+				return
+			}
 			ch <- result{v, nil}
 		}(prefix)
 	}
@@ -221,6 +226,9 @@ var (
 func sysLatestVersion() string {
 	sysMu.Lock()
 	defer sysMu.Unlock()
+	if !validVersion(sysLatest) {
+		return ""
+	}
 	return sysLatest
 }
 
@@ -284,6 +292,10 @@ func (s *Server) handleAdminSysState(w http.ResponseWriter, r *http.Request) {
 	checked := sysCheckedAt
 	checkErr := sysCheckErr
 	sysMu.Unlock()
+	if latest != "" && !validVersion(latest) {
+		latest = ""
+		checkErr = "上次检查拿到的是网页而不是版本号，点一下重新检查"
+	}
 
 	devices := s.hub.Snapshot()
 

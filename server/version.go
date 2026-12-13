@@ -15,10 +15,28 @@ const ghReleaseBase = "https://github.com/planessr/yx/releases/latest/download/"
 
 // 内置加速前缀。管理员在后台加了自定义的，会排在前面优先用
 var ghMirrors = []string{
-	"https://gh-proxy.com/",
 	"https://ghfast.top/",
-	"https://gh-proxy.net/",
+	"https://gh-proxy.com/",
 	"https://ghproxy.net/",
+}
+
+// 版本号只可能是提交短哈希。加速代理有时会返回一个 HTML 跳转页，
+// 那种东西绝不能当成版本号写进去，否则后台会显示成一坨网页源码
+func validVersion(v string) bool {
+	if len(v) < 4 || len(v) > 40 {
+		return false
+	}
+	for _, c := range v {
+		switch {
+		case c >= '0' && c <= '9':
+		case c >= 'a' && c <= 'z':
+		case c >= 'A' && c <= 'Z':
+		case c == '.' || c == '_' || c == '-':
+		default:
+			return false
+		}
+	}
+	return true
 }
 
 // 后台填的自定义代理，一行一个，也可以逗号分隔

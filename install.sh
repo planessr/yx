@@ -736,6 +736,11 @@ do_check_update() {
   fi
   rv=$(tr -d ' \t\r\n' < "$tmp")
   rm -f "$tmp"
+  case "$rv" in
+    ""|*[!0-9A-Za-z._-]*)
+      err "拉到的不是版本号（加速站有时会用网页顶替文件），换个源再试"
+      return 1 ;;
+  esac
   cur=$(current_version)
   line
   info "这台服务器上装的：${C_B}$cur${C_N}"
