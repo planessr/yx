@@ -1,6 +1,4 @@
 import 'dart:async';
-import 'dart:ui';
-
 import 'package:flutter/material.dart';
 
 import '../core/theme.dart';
@@ -129,42 +127,58 @@ class _YxToastLayerState extends State<_YxToastLayer>
                     ),
                   ],
                 ),
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(999),
-                  child: BackdropFilter(
-                    filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 18,
-                        vertical: 11,
-                      ),
-                      decoration: BoxDecoration(
-                        // 上亮下暗的一层薄玻璃，压在气泡上面也能分出层次
-                        gradient: LinearGradient(
-                          begin: Alignment.topCenter,
-                          end: Alignment.bottomCenter,
-                          colors: dark
-                              ? const [Color(0xF0243140), Color(0xDD131C28)]
-                              : const [Color(0xFBFFFFFF), Color(0xF0F4F7EE)],
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 18,
+                    vertical: 11,
+                  ),
+                  decoration: BoxDecoration(
+                    // 不用毛玻璃：模糊层的边缘会在字上下压出两条亮线，很脏
+                    color: dark
+                        ? const Color(0xF21C2735)
+                        : const Color(0xFBFFFFFF),
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  // 前面挂一枚自己的图标，一眼就知道是萤讯在说话
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Container(
+                        width: 19,
+                        height: 19,
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(5),
+                          border: Border.all(
+                            color: dark
+                                ? const Color(0x33FFFFFF)
+                                : const Color(0x14000000),
+                            width: 0.6,
+                          ),
                         ),
-                        borderRadius: BorderRadius.circular(999),
-                      ),
-                      // 只有一句话，不加描边、不加小圆点，别在字底下多出一条横线
-                      child: Text(
-                        widget.message,
-                        maxLines: 3,
-                        overflow: TextOverflow.ellipsis,
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                          fontSize: 13.8,
-                          height: 1.32,
-                          fontWeight: FontWeight.w500,
-                          color: dark
-                              ? const Color(0xFFF2F6FB)
-                              : kBrandInk,
+                        clipBehavior: Clip.antiAlias,
+                        child: Image.asset(
+                          'assets/logo.png',
+                          fit: BoxFit.cover,
+                          errorBuilder: (_, __, ___) => const SizedBox(),
                         ),
                       ),
-                    ),
+                      const SizedBox(width: 8),
+                      Flexible(
+                        child: Text(
+                          widget.message,
+                          maxLines: 3,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 13.8,
+                            height: 1.32,
+                            fontWeight: FontWeight.w500,
+                            color: dark
+                                ? const Color(0xFFF2F6FB)
+                                : kBrandInk,
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               ),

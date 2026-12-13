@@ -84,6 +84,37 @@ class AppState extends ChangeNotifier {
   /// 每条待发送媒体的上传进度，key 是 client_msg_id
   final Map<String, double> uploadProgress = {};
 
+  /// 正在下载的附件进度，key 是服务端文件编号
+  final Map<int, double> downloadProgress = {};
+
+  /// 附件元信息（类型、扩展名、原始文件名），key 是文件编号。
+  /// 老消息里没存名字，靠这个接口补，气泡上才知道是什么文件。
+  final Map<int, Map<String, dynamic>> mediaMetaCache = {};
+
+  bool isDownloading(int mediaId) => downloadProgress.containsKey(mediaId);
+
+  Map<String, dynamic>? mediaMetaOf(int mediaId) => mediaMetaCache[mediaId];
+
+  /// 问一下服务端这个附件是什么文件，问过一次就记住
+  void ensureMediaMeta(Media? m) {
+    if (m == null || m.id == 0) return;
+    if (mediaMetaCache.containsKey(m.id)) return;
+    if (_metaFetching.contains(m.id)) return;
+    _metaFetching.add(m.id);
+    Future(() async {
+      try {
+        mediaMetaCache[m.id] = await api.mediaMeta(m.id);
+        notifyListeners();
+      } catch (_) {
+        // 服务端还没升级或者文件没了，就按扩展名兜着显示
+      } finally {
+        _metaFetching.remove(m.id);
+      }
+    });
+  }
+
+  final Set<int> _metaFetching = {};
+
   /// 已下载到本地或刚发出去的文件，key 是服务端文件编号
   final Map<int, String> _mediaPaths = {};
 
@@ -204,7 +235,11 @@ class AppState extends ChangeNotifier {
         final f = File(path);
         final ok = await f.exists() && (media.size <= 0 || await f.length() == media.size);
         if (!ok) {
-          await api.downloadMedia(media.id, path);
+          await api.downloadMedia(media.id, path,
+              onProgress: (p) {
+            downloadProgress[media.id] = p;
+            notifyListeners();
+          });
         }
         _mediaPaths[media.id] = path;
         // 自己发的不算"对方已收到"，交给服务端自己判断
@@ -219,9 +254,18 @@ class AppState extends ChangeNotifier {
         lastError = e.toString();
         notifyListeners();
       } finally {
+        downloadProgress.remove(media.id);
         _mediaFetching.remove(media.id);
+        notifyListeners();
       }
     });
+  }
+
+  /// 把一条消息转发到若干会话
+  Future<int> forwardMessage(Message m, List<int> chatIds) async {
+    final n = await api.forwardMessage(m.id, chatIds);
+    notifyListeners();
+    return n;
   }
 
   int? currentChatId;

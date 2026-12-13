@@ -394,6 +394,21 @@ class ApiClient {
     return savePath;
   }
 
+  /// 附件的元信息：类型、扩展名、原始文件名、大小。
+  /// 老消息里没存文件名，靠它把"这是什么文件"补回来。
+  Future<Map<String, dynamic>> mediaMeta(int mediaId) async {
+    final data = await _request('GET', '/api/v1/media/$mediaId/meta');
+    return (data as Map<String, dynamic>?) ?? <String, dynamic>{};
+  }
+
+  /// 把一条消息转发到若干会话，返回成功条数
+  Future<int> forwardMessage(int messageId, List<int> chatIds) async {
+    final data = await _request('POST', '/api/v1/messages/$messageId/forward',
+        body: {'chat_ids': chatIds});
+    final d = data as Map<String, dynamic>?;
+    return (d?['sent'] as num?)?.toInt() ?? 0;
+  }
+
   /// 上报通话进度：接不通时能在服务端日志里看到卡在哪一步，不用猜
   Future<void> callDiag(String callId, String step, [String detail = '']) async {
     try {

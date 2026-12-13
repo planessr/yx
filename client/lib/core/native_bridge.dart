@@ -307,16 +307,32 @@ class NativeBridge {
   }
 
   /// 把文件存到手机的下载目录，返回是否成功
-  static Future<bool> saveToDownloads(String path, String name) async {
+  /// 用系统应用打开本地文件（APK 走安装器，PDF 走阅读器，没有应用就返回 false）
+  static Future<bool> openFile(String path, String mime) async {
     if (!supported) return false;
     try {
-      return await _channel.invokeMethod<bool>('saveFileToDownloads', {
+      return await _channel.invokeMethod<bool>('openFile', {
             'path': path,
-            'name': name,
+            'mime': mime,
           }) ??
           false;
     } catch (_) {
       return false;
+    }
+  }
+
+  /// 保存到手机「下载」目录。成功时返回落地的位置，失败返回 null
+  static Future<String?> saveToDownloads(String path, String name) async {
+    if (!supported) return null;
+    try {
+      final r = await _channel.invokeMethod<String>('saveFileToDownloads', {
+        'path': path,
+        'name': name,
+      });
+      if (r == null || r.isEmpty) return null;
+      return r;
+    } catch (_) {
+      return null;
     }
   }
 }

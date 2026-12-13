@@ -324,6 +324,12 @@ class MainActivity : FlutterActivity() {
                         result.success(installApk(path))
                     }
 
+                    "openFile" -> {
+                        val path = call.argument<String>("path")
+                        val mime = call.argument<String>("mime") ?: "*/*"
+                        result.success(openLocalFile(path, mime))
+                    }
+
                     "saveFileToDownloads" -> {
                         val path = call.argument<String>("path")
                         val name = call.argument<String>("name") ?: "file"
@@ -646,11 +652,31 @@ class MainActivity : FlutterActivity() {
     }
 
     /// 把应用私有目录里的文件复制到系统下载目录
-    private fun saveFileToDownloads(path: String?, name: String): Boolean {
+    /// 交给系统里的对应应用打开：安装包走安装器，文档走阅读器
+    private fun openLocalFile(path: String?, mime: String): Boolean {
         if (path == null) return false
         return try {
+            val f = File(path)
+            if (!f.exists()) return false
+            val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", f)
+            val intent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, mime)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            startActivity(intent)
+            true
+        } catch (e: Exception) {
+            false
+        }
+    }
+
+    /// 返回保存后的位置，给界面提示用；失败返回空串
+    private fun saveFileToDownloads(path: String?, name: String): String {
+        if (path == null) return ""
+        return try {
             val src = File(path)
-            if (!src.exists()) return false
+            if (!src.exists()) return ""
             val safeName = name.replace("/", "_").ifBlank { "file" }
 
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -661,10 +687,10 @@ class MainActivity : FlutterActivity() {
                 }
                 val uri = contentResolver.insert(
                     MediaStore.Downloads.EXTERNAL_CONTENT_URI, values
-                ) ?: return false
+                ) ?: return ""
                 contentResolver.openOutputStream(uri)?.use { out ->
                     src.inputStream().use { it.copyTo(out) }
-                } ?: return false
+                } ?: return ""
                 values.clear()
                 values.put(MediaStore.Downloads.IS_PENDING, 0)
                 contentResolver.update(uri, values, null, null)
@@ -675,12 +701,13 @@ class MainActivity : FlutterActivity() {
                 if (!dir.exists()) dir.mkdirs()
                 val dest = File(dir, safeName)
                 src.inputStream().use { input ->
-                    dest.outputStream().use { input.copyTo(it) }
+                    dest.outputStream().use { it.copyTo(it) }
                 }
+                return dest.absolutePath
             }
-            true
+            "下载/$safeName"
         } catch (e: Exception) {
-            false
+            ""
         }
     }
 }

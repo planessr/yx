@@ -23,6 +23,7 @@ import '../widgets/team_avatar.dart';
 import '../widgets/user_avatar.dart';
 import 'image_viewer_page.dart';
 import 'video_player_page.dart';
+import 'forward_sheet.dart';
 import '../widgets/yx_toast.dart';
 
 class ChatPage extends StatefulWidget {
@@ -694,7 +695,11 @@ class _ChatPageState extends State<ChatPage> {
       } else if (gone && !hasThumb) {
         img = _mediaGoneBox();
       } else {
-        img = _mediaLoadingBox();
+        img = _mediaLoadingBox(
+          (m.media != null && widget.app.isDownloading(m.media!.id))
+              ? widget.app.downloadProgress[m.media!.id]
+              : null,
+        );
       }
 
       return GestureDetector(
@@ -734,22 +739,65 @@ class _ChatPageState extends State<ChatPage> {
       );
     }
 
-    // 文件：摆一张「纸」，扩展名写在纸上，一眼就知道是个文件
+    // 文件：一张纸 + 名字 + 类型 + 大小，能看清是什么、叫什么
     if (m.type == 'file') {
-      final name = (m.media?.name.isNotEmpty ?? false) ? m.media!.name : '文件';
-      final size = m.media?.size ?? 0;
-      Future<void> save() async {
-        if (local == null) {
+      final media = m.media;
+      final meta = media == null ? null : widget.app.mediaMetaOf(media.id);
+      var name = media?.name ?? '';
+      if (name.isEmpty) name = (meta?['name'] as String?) ?? '';
+      // 名字取不到就问服务端要一次元信息，顺便拿到扩展名
+      if (name.isEmpty && media != null && media.id > 0) {
+        widget.app.ensureMediaMeta(media);
+      }
+      var ext = _fileExtOf(name);
+      if (ext.isEmpty) {
+        final raw = (meta?['ext'] as String?) ?? '';
+        ext = raw.replaceAll('.', '').toUpperCase();
+      }
+      final size = (media?.size ?? 0) > 0
+          ? media!.size
+          : ((meta?['size'] as num?)?.toInt() ?? 0);
+      final title = name.isNotEmpty ? name : _fileTitleOf(ext);
+      final downloading = media != null && widget.app.isDownloading(media.id);
+      final ready = local != null;
+      final hasFile = media != null && media.id > 0;
+
+      String hint = '';
+      if (sending) {
+        hint = '上传中';
+      } else if (downloading) {
+        hint = '';
+      } else if (ready) {
+        hint = '点开预览';
+      } else if (hasFile) {
+        hint = '点一下下载';
+      }
+
+      Future<void> openIt() async {
+        if (sending || !hasFile) return;
+        var p = widget.app.mediaPathOf(media);
+        if (p == null) {
           widget.app.ensureMedia(m);
-          _toast('正在下载，稍等一下');
-          return;
+          _toast('正在下载…');
+          for (var i = 0; i < 900; i++) {
+            await Future.delayed(const Duration(milliseconds: 200));
+            if (!mounted) return;
+            p = widget.app.mediaPathOf(media);
+            if (p != null) break;
+            if (!widget.app.isDownloading(media.id) && i > 2) {
+              _toast('下载失败，稍后再试');
+              return;
+            }
+          }
+          if (p == null) return;
         }
-        final ok = await NativeBridge.saveToDownloads(local, name);
-        _toast(ok ? '已保存到下载目录' : '保存失败');
+        final ok = await NativeBridge.openFile(p, _mimeOf(ext));
+        if (!mounted) return;
+        if (!ok) _toast('手机上打不开这种文件，长按可以保存');
       }
 
       return GestureDetector(
-        onTap: sending ? null : save,
+        onTap: openIt,
         onLongPress: () => _showMessageMenu(m),
         child: ClipRRect(
           borderRadius: BorderRadius.circular(12),
@@ -757,61 +805,57 @@ class _ChatPageState extends State<ChatPage> {
             constraints: const BoxConstraints(maxWidth: 250),
             padding: const EdgeInsets.fromLTRB(10, 10, 12, 10),
             child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    _filePaper(name),
-                    const SizedBox(width: 11),
-                    Flexible(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(
-                            name,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 13.5,
-                              height: 1.3,
-                              fontWeight: FontWeight.w500,
-                              color: mine ? Yx.fg(context) : kBrandInk,
-                            ),
-                          ),
-                          const SizedBox(height: 4),
-                          Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Text(
-                                size > 0 ? _sizeText(size) : '文件',
-                                style: TextStyle(
-                                  fontSize: 11.5,
-                                  color: mine
-                                      ? const Color(0xFF8A939F)
-                                      : kBrandInk.withValues(alpha: 0.6),
-                                ),
-                              ),
-                              const SizedBox(width: 6),
-                              Text(
-                                sending ? '· 上传中' : '· 点一下保存',
-                                style: TextStyle(
-                                  fontSize: 11.5,
-                                  color: mine
-                                      ? Yx.dim(context)
-                                      : kBrandInk.withValues(alpha: 0.45),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ],
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                _filePaper(ext),
+                const SizedBox(width: 11),
+                Flexible(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        title,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 13.5,
+                          height: 1.3,
+                          fontWeight: FontWeight.w500,
+                          color: mine ? Yx.fg(context) : kBrandInk,
+                        ),
                       ),
-                    ),
-                    if (sending) ...[
-                      const SizedBox(width: 10),
-                      _ring(progress, 38, onLight: !mine),
+                      const SizedBox(height: 4),
+                      Text(
+                        [
+                          _typeLabelOf(ext),
+                          if (size > 0) _sizeText(size),
+                          if (hint.isNotEmpty) hint,
+                        ].join(' · '),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          color: mine
+                              ? const Color(0xFF8A939F)
+                              : kBrandInk.withValues(alpha: 0.6),
+                        ),
+                      ),
                     ],
-                  ],
+                  ),
                 ),
-              ),
+                if (downloading) ...[
+                  const SizedBox(width: 10),
+                  _ring(widget.app.downloadProgress[media.id], 34,
+                      onLight: _ringOnLight(mine)),
+                ] else if (sending) ...[
+                  const SizedBox(width: 10),
+                  _ring(widget.app.uploadProgress[m.clientMsgId], 34,
+                      onLight: _ringOnLight(mine)),
+                ],
+              ],
+            ),
+          ),
         ),
       );
     }
@@ -997,17 +1041,52 @@ class _ChatPageState extends State<ChatPage> {
     );
   }
 
-  Widget _mediaLoadingBox() {
+  Widget _mediaLoadingBox([double? progress]) {
     return Container(
       width: 200,
       height: 200,
       color: const Color(0xFFE5E9F0),
-      child: const Center(
-        child: SizedBox(
-          width: 22,
-          height: 22,
-          child: CircularProgressIndicator(strokeWidth: 2),
-        ),
+      child: Center(
+        child: progress == null
+            ? const SizedBox(
+                width: 22,
+                height: 22,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              )
+            : _ringPill(progress),
+      ),
+    );
+  }
+
+  /// 浅色底上的进度环（灰底、深色数字）
+  Widget _ringPill(double p) {
+    final v = p.clamp(0.0, 1.0);
+    return SizedBox(
+      width: 46,
+      height: 46,
+      child: Stack(
+        alignment: Alignment.center,
+        children: [
+          SizedBox(
+            width: 46,
+            height: 46,
+            child: CircularProgressIndicator(
+              strokeWidth: 3,
+              color: kBrandDeep,
+              backgroundColor: const Color(0xFFB9C3CF),
+              value: v > 0 ? v : null,
+            ),
+          ),
+          Text(
+            '${(v * 100).round()}%',
+            style: const TextStyle(
+              fontSize: 11.5,
+              fontWeight: FontWeight.w700,
+              color: Color(0xFF4A5563),
+              height: 1,
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -1076,8 +1155,8 @@ class _ChatPageState extends State<ChatPage> {
   }
 
   /// 一张纸：右上角折角 + 扩展名，纯容器绘制，不依赖图标字体
-  Widget _filePaper(String name) {
-    final ext = _fileExt(name);
+  Widget _filePaper(String ext0) {
+    final ext = ext0.isEmpty ? 'FILE' : ext0;
     final dark = Yx.dark(context);
     final paper = dark ? const Color(0xFFE7EDF5) : const Color(0xFFFBFCFE);
     final fold = dark ? const Color(0xFFB9C6D6) : const Color(0xFFD7E0EA);
@@ -1112,6 +1191,110 @@ class _ChatPageState extends State<ChatPage> {
         ],
       ),
     );
+  }
+
+  String _fileExtOf(String name) {
+    final i = name.lastIndexOf('.');
+    if (i < 0 || i == name.length - 1) return '';
+    final e = name.substring(i + 1).toUpperCase();
+    return e.length > 5 ? e.substring(0, 5) : e;
+  }
+
+  /// 不知道名字的时候，至少让用户看清这是什么东西
+  String _fileTitleOf(String ext) {
+    switch (ext) {
+      case 'APK':
+        return '安卓安装包';
+      case 'PDF':
+        return 'PDF 文档';
+      case 'DOC':
+      case 'DOCX':
+        return 'Word 文档';
+      case 'XLS':
+      case 'XLSX':
+        return 'Excel 表格';
+      case 'PPT':
+      case 'PPTX':
+        return 'PPT 演示文稿';
+      case 'TXT':
+      case 'MD':
+        return '文本文件';
+      case 'CSV':
+        return 'CSV 表格';
+      case 'ZIP':
+      case 'RAR':
+      case '7Z':
+        return '压缩包';
+      case 'JSON':
+        return 'JSON 文件';
+      default:
+        return ext.isEmpty ? '文件' : '$ext 文件';
+    }
+  }
+
+  String _typeLabelOf(String ext) {
+    switch (ext) {
+      case 'APK':
+        return '安装包';
+      case 'PDF':
+        return 'PDF';
+      case 'DOC':
+      case 'DOCX':
+        return 'Word';
+      case 'XLS':
+      case 'XLSX':
+        return 'Excel';
+      case 'PPT':
+      case 'PPTX':
+        return 'PPT';
+      case 'TXT':
+      case 'MD':
+        return '文本';
+      case 'CSV':
+        return 'CSV';
+      case 'ZIP':
+      case 'RAR':
+      case '7Z':
+        return '压缩包';
+      case 'JSON':
+        return 'JSON';
+      default:
+        return ext.isEmpty ? '文件' : ext;
+    }
+  }
+
+  String _mimeOf(String ext) {
+    switch (ext) {
+      case 'APK':
+        return 'application/vnd.android.package-archive';
+      case 'PDF':
+        return 'application/pdf';
+      case 'DOC':
+        return 'application/msword';
+      case 'DOCX':
+        return 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+      case 'XLS':
+        return 'application/vnd.ms-excel';
+      case 'XLSX':
+        return 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+      case 'PPT':
+        return 'application/vnd.ms-powerpoint';
+      case 'PPTX':
+        return 'application/vnd.openxmlformats-officedocument.presentationml.presentation';
+      case 'TXT':
+      case 'MD':
+      case 'CSV':
+      case 'JSON':
+        return 'text/plain';
+      case 'ZIP':
+        return 'application/zip';
+      case 'RAR':
+        return 'application/vnd.rar';
+      case '7Z':
+        return 'application/x-7z-compressed';
+      default:
+        return 'application/octet-stream';
+    }
   }
 
   String _fileExt(String name) {
@@ -1801,6 +1984,14 @@ class _ChatPageState extends State<ChatPage> {
                     await _saveMedia(m);
                   },
                 ),
+              ListTile(
+                leading: const Icon(Icons.forward_rounded, size: 21),
+                title: const Text('转发', style: TextStyle(fontSize: 15)),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  showForwardSheet(context, widget.app, m);
+                },
+              ),
               if (mine)
                 ListTile(
                   leading: const Icon(
@@ -1951,16 +2142,35 @@ class _ChatPageState extends State<ChatPage> {
       _toast(ok ? '已保存到相册' : '保存失败，检查相册权限');
     } else if (m.type == 'audio') {
       final secs = m.media?.duration ?? 0;
-      final ok = await NativeBridge.saveToDownloads(
+      final where = await NativeBridge.saveToDownloads(
         local,
         '语音_${DateTime.now().millisecondsSinceEpoch}_${secs}s.m4a',
       );
-      _toast(ok ? '已保存到下载目录' : '保存失败');
+      _toast(where == null ? '保存失败' : '已保存到 $where');
     } else {
-      final name = (m.media?.name.isNotEmpty ?? false) ? m.media!.name : '文件';
-      final ok = await NativeBridge.saveToDownloads(local, name);
-      _toast(ok ? '已保存到下载目录' : '保存失败');
+      final name = _displayNameOf(m);
+      final where = await NativeBridge.saveToDownloads(local, name);
+      _toast(where == null ? '保存失败' : '已保存到 $where');
     }
+  }
+
+  /// 进度环在浅底上要用深色：自己的气泡在浅色主题下是白的，对方气泡一直是品牌绿
+  bool _ringOnLight(bool mine) => !Yx.dark(context) || !mine;
+
+  /// 保存时用什么文件名：原名优先，没有就按类型拼一个
+  String _displayNameOf(Message m) {
+    final n = m.media?.name ?? '';
+    if (n.isNotEmpty) return n;
+    final meta = m.media == null ? null : widget.app.mediaMetaOf(m.media!.id);
+    final mn = (meta?['name'] as String?) ?? '';
+    if (mn.isNotEmpty) return mn;
+    final raw = ((meta?['ext'] as String?) ?? '').replaceAll('.', '').toLowerCase();
+    final ext = raw.isEmpty ? 'bin' : raw;
+    final stamp = DateTime.now();
+    final tag =
+        '${stamp.year}${stamp.month.toString().padLeft(2, '0')}${stamp.day.toString().padLeft(2, '0')}'
+        '-${stamp.hour.toString().padLeft(2, '0')}${stamp.minute.toString().padLeft(2, '0')}';
+    return '萤讯文件-$tag.$ext';
   }
 
   void _toast(String msg) {
