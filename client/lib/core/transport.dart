@@ -133,10 +133,17 @@ class HybridTransport implements RealtimeTransport {
 
   @override
   void sendEvent(Map<String, dynamic> event) {
+    // 原生通道没连上时别硬塞给它，那会静默丢包（通话信令丢了就是接不通）。
+    // 改走 Dart 直连，那边有离线队列，连上后自动补发。
     if (_usingDart) {
       _dart.sendEvent(event);
-    } else {
+    } else if (_native.connected) {
       _native.sendEvent(event);
+    } else {
+      // 原生没连上：立刻拉起 Dart 直连，别让信令干等 8 秒的兜底。
+      // 消息会先排进 Dart 的离线队列，连上就自动补发。
+      if (!_dart.connected) _dart.connect();
+      _dart.sendEvent(event);
     }
   }
 

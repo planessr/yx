@@ -50,6 +50,7 @@ class CallManager extends ChangeNotifier {
   Timer? _localTimer;
   Timer? _connectTimer;
   Timer? _offerTimer;
+  Timer? _acceptTimer;
   bool _answerReceived = false;
   bool _remoteSet = false;
   String _lastError = '';
@@ -213,14 +214,23 @@ class CallManager extends ChangeNotifier {
     }
   }
 
-  /// 接听后迟迟连不上：先让对方重发 offer，再不行就明确报错，别一直转圈
+  /// 接听后迟迟连不上：先补发接听，再喊对方重发，最后自己主动发起
   void _watchConnect() {
     _connectTimer?.cancel();
-    _connectTimer = Timer(const Duration(seconds: 8), () {
+    _acceptTimer?.cancel();
+
+    // 前后台切换时 WS 会短暂断开，接听这条信令很容易丢。
+    // 丢了的后果是主叫一直以为没人接，干等到超时——所以这里补一次。
+    _acceptTimer = Timer(const Duration(seconds: 2), () {
+      if (state != CallState.connecting || _remoteSet || _answerSent) return;
+      sendSignal('call_accept', {'call_id': callId});
+      _log('还没等到连接请求，重发一次接听');
+    });
+
+    _connectTimer = Timer(const Duration(seconds: 6), () {
       if (state != CallState.connecting) return;
       if (!_answerSent && !_remoteSet) {
-        // 对方的 offer 没收到：先喊它重发，同时自己也主动发一次，
-        // 谁先到用谁的，反正别让两边都干等
+        sendSignal('call_accept', {'call_id': callId});
         sendSignal('webrtc_need_offer', {'call_id': callId});
         _log('没等到对方请求，改成我主动发起');
         _dialerFlow();
@@ -341,7 +351,7 @@ class CallManager extends ChangeNotifier {
   void _offerRetry() {
     _offerTimer?.cancel();
     var n = 0;
-    _offerTimer = Timer.periodic(const Duration(seconds: 6), (t) {
+    _offerTimer = Timer.periodic(const Duration(milliseconds: 2500), (t) {
       if (state != CallState.connecting && state != CallState.outgoing) {
         t.cancel();
         return;
@@ -351,7 +361,7 @@ class CallManager extends ChangeNotifier {
         return;
       }
       n++;
-      if (n > 2) {
+      if (n > 3) {
         t.cancel();
         return;
       }
@@ -410,6 +420,11 @@ class CallManager extends ChangeNotifier {
       return;
     }
     try {
+      // 对方已经接了并且在发 offer，说明接听信令可能丢了，别让界面还停在"正在呼叫"
+      if (state == CallState.outgoing) {
+        state = CallState.connecting;
+        notifyListeners();
+      }
       // 两边都主动发起了（对方没等到我的请求就自己发），以对方那份为准
       if (_offerSent) {
         try {
@@ -659,6 +674,8 @@ class CallManager extends ChangeNotifier {
     _earlyOffer = null;
     _connectTimer?.cancel();
     _connectTimer = null;
+    _acceptTimer?.cancel();
+    _acceptTimer = null;
     connectedAt = 0;
     Helper.setSpeakerphoneOn(false);
   }

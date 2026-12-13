@@ -15,6 +15,11 @@ class RealtimeClient {
   Timer? _heartbeat;
   Timer? _reconnectTimer;
 
+  /// 断线期间攒下的上行事件，重连后按顺序补发。
+  /// 通话信令（接听、offer、answer）丢一条就整通挂掉，所以必须有这个兜底。
+  final List<Map<String, dynamic>> _pending = [];
+  static const int _pendingMax = 60;
+
   bool _closed = false;
   bool _connected = false;
   int _retry = 0;
@@ -48,6 +53,7 @@ class RealtimeClient {
       });
       _retry = 0;
       _markConnected(true);
+      _flush();
     } catch (_) {
       _onDisconnect();
     }
@@ -58,6 +64,7 @@ class RealtimeClient {
       final ev = jsonDecode(raw as String) as Map<String, dynamic>;
       if (ev['type'] == 'ready') {
         _markConnected(true);
+        _flush();
       }
       onEvent?.call(ev);
     } catch (_) {}
@@ -83,9 +90,29 @@ class RealtimeClient {
   }
 
   void send(Map<String, dynamic> event) {
-    try {
-      _channel?.sink.add(jsonEncode(event));
-    } catch (_) {}
+    final ch = _channel;
+    if (ch != null && _connected) {
+      try {
+        ch.sink.add(jsonEncode(event));
+        return;
+      } catch (_) {}
+    }
+    _pending.add(event);
+    if (_pending.length > _pendingMax) _pending.removeAt(0);
+  }
+
+  /// 重连后把攒下的事件补发出去
+  void _flush() {
+    if (_pending.isEmpty || _channel == null) return;
+    final items = List<Map<String, dynamic>>.from(_pending);
+    _pending.clear();
+    for (final e in items) {
+      try {
+        _channel!.sink.add(jsonEncode(e));
+      } catch (_) {
+        break;
+      }
+    }
   }
 
   void sendTyping(int chatId) => send({
@@ -100,6 +127,7 @@ class RealtimeClient {
 
   void close() {
     _closed = true;
+    _pending.clear();
     _heartbeat?.cancel();
     _reconnectTimer?.cancel();
     _sub?.cancel();

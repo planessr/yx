@@ -314,7 +314,8 @@ func (h *Hub) handleInbound(c *wsClient, ev InboundEvent) {
 
 	// ---- 媒体通道协商，原样转给对方 ----
 	case "webrtc_offer", "webrtc_answer", "webrtc_ice", "webrtc_need_offer":
-		if _, ok := h.calls.get(ev.Data.CallID, c.userID); !ok {
+		sess, ok := h.calls.get(ev.Data.CallID, c.userID)
+		if !ok {
 			log.Printf("[通话] %s 的信令 %s 找不到通话记录，丢弃", ev.Data.CallID, ev.Type)
 			return
 		}
@@ -322,6 +323,18 @@ func (h *Hub) handleInbound(c *wsClient, ev InboundEvent) {
 		if !ok {
 			log.Printf("[通话] %s 的信令 %s 找不到对端，丢弃", ev.Data.CallID, ev.Type)
 			return
+		}
+		// 兜底：被叫都开始发 offer 了，说明它已经接了，但接听这条信令可能
+		// 在它切前后台时丢掉了。这时候补一条给主叫，别让它一直干等。
+		if ev.Type == "webrtc_offer" && sess.State == "ringing" {
+			h.calls.MarkActive(ev.Data.CallID)
+			if caller := sess.Caller; caller != c.userID {
+				h.SendTo(caller, Event{Type: "call_accepted", Data: map[string]interface{}{
+					"call_id": ev.Data.CallID,
+					"from":    c.userID,
+				}})
+				log.Printf("[通话] %s 补发接听通知给主叫 %d", ev.Data.CallID, caller)
+			}
 		}
 		if ev.Type != "webrtc_ice" {
 			log.Printf("[通话] %s 转发 %s：%d -> %d", ev.Data.CallID, ev.Type, c.userID, peer)
