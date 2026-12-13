@@ -14,6 +14,7 @@ import 'contacts_page.dart';
 import 'permission_page.dart';
 import 'settings_page.dart';
 import '../widgets/yx_toast.dart';
+import '../widgets/team_avatar.dart';
 
 class HomePage extends StatefulWidget {
   final AppState app;
@@ -297,7 +298,9 @@ Future<void> _askDeleteChat(
     builder: (c) => AlertDialog(
       title: const Text('删除该对话'),
       content: Text(
-        '「${chat.title}」这条对话会彻底删掉，对方手机上的聊天记录也会一起清空，两边都找不回来。',
+        chat.type == 'broadcast'
+            ? '「${chat.title}」会从你的对话列表里消失，云端消息一条都不动。管理员下次发公告它会自己回来，历史也都在。'
+            : '「${chat.title}」这条对话会彻底删掉，对方手机上的聊天记录也会一起清空，两边都找不回来。',
         style: const TextStyle(height: 1.5),
       ),
       actions: [
@@ -368,14 +371,17 @@ class _ChatTile extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
             child: Row(
               children: [
-                UserAvatar(
-                  name: chat.title as String,
-                  id: (chat.peer?.id as int?) ?? (chat.id as int),
-                  size: 54,
-                  online: (chat.peer?.online as bool?) ?? false,
-                  showOnlineDot: true,
-                  avatar: (chat.peer?.avatar as String?) ?? '',
-                ),
+                if (chat.type == 'broadcast')
+                  const TeamAvatar(size: 54)
+                else
+                  UserAvatar(
+                    name: chat.title as String,
+                    id: (chat.peer?.id as int?) ?? (chat.id as int),
+                    size: 54,
+                    online: (chat.peer?.online as bool?) ?? false,
+                    showOnlineDot: true,
+                    avatar: (chat.peer?.avatar as String?) ?? '',
+                  ),
                 const SizedBox(width: 12),
                 Expanded(
                   child: Column(

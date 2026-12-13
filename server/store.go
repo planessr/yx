@@ -369,6 +369,9 @@ func (s *Store) ListChats(userID int64) ([]*Chat, error) {
 	out := make([]*Chat, 0, len(rowsData))
 	for _, r := range rowsData {
 		ch := &Chat{ID: r.id, Type: r.typ, UpdatedAt: r.updated}
+		if r.typ == "broadcast" {
+			ch.Title = broadcastTitle
+		}
 		// 对方
 		if r.typ == "direct" {
 			var peerID int64
@@ -403,6 +406,9 @@ func (s *Store) GetChat(userID, chatID int64) (*Chat, error) {
 		return nil, err
 	}
 	ch := &Chat{ID: chatID, Type: typ, UpdatedAt: updated}
+	if typ == "broadcast" {
+		ch.Title = broadcastTitle
+	}
 	if typ == "direct" {
 		var peerID int64
 		_ = s.db.QueryRow(`SELECT user_id FROM chat_members WHERE chat_id=? AND user_id<>? LIMIT 1`, chatID, userID).Scan(&peerID)

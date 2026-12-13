@@ -79,6 +79,8 @@ func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 		fail(w, 500, "注册失败："+err.Error())
 		return
 	}
+	// 新账号自动进「萤讯团队」频道
+	s.store.JoinBroadcast(u.ID)
 	// 系统里的第一个账号直接成为管理员，省掉单独配账号的麻烦
 	if s.store.PromoteIfNoAdmin(u.ID) {
 		u.IsAdmin = true
@@ -280,6 +282,11 @@ func (s *Server) handleSendMessage(w http.ResponseWriter, r *http.Request) {
 			fail(w, 403, "你们还不是好友，加个好友再聊")
 			return
 		}
+	}
+	// 「萤讯团队」是公告频道：只有管理员能发言，别人只能看
+	if s.store.IsBroadcastChat(chatID) && !s.store.IsAdminUser(me) {
+		fail(w, 403, "「"+broadcastTitle+"」只有管理员能发言")
+		return
 	}
 	if req.Type == "text" && strings.TrimSpace(req.Text) == "" {
 		fail(w, 400, "消息内容不能为空")

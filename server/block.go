@@ -123,6 +123,15 @@ func (s *Server) handleClearChat(w http.ResponseWriter, r *http.Request, me int6
 		fail(w, 403, "无权访问该会话")
 		return
 	}
+	// 「萤讯团队」删不了别人的：只把自己这边的入口收起来，历史一条不动
+	if s.store.IsBroadcastChat(chatID) {
+		if err := s.store.HideChat(chatID, me); err != nil {
+			fail(w, 500, "删除失败")
+			return
+		}
+		ok(w, map[string]interface{}{"hidden": true})
+		return
+	}
 	var req struct {
 		Both bool `json:"both"`
 	}
@@ -148,6 +157,7 @@ func (s *Server) handleClearChat(w http.ResponseWriter, r *http.Request, me int6
 		"cleared_at": s.store.ClearedAt(chatID, me),
 	})
 }
+
 // 私聊会话里对方是谁；群聊返回 false
 func (s *Store) DirectPeer(chatID, me int64) (int64, bool) {
 	var typ string

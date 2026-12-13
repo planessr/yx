@@ -10,6 +10,8 @@ class User {
   final int age;
   final String region;
   final String gender;
+  /// 管理员：能往「萤讯团队」频道里发言
+  final bool isAdmin;
 
   const User({
     required this.id,
@@ -21,6 +23,7 @@ class User {
     this.age = 0,
     this.region = '',
     this.gender = '',
+    this.isAdmin = false,
   });
 
   factory User.fromJson(Map<String, dynamic> j) => User(
@@ -33,6 +36,7 @@ class User {
         age: (j['age'] as num?)?.toInt() ?? 0,
         region: j['region'] as String? ?? '',
         gender: j['gender'] as String? ?? '',
+        isAdmin: j['is_admin'] as bool? ?? false,
       );
 
   Map<String, dynamic> toJson() => {
@@ -45,6 +49,7 @@ class User {
         if (age > 0) 'age': age,
         if (region.isNotEmpty) 'region': region,
         if (gender.isNotEmpty) 'gender': gender,
+        if (isAdmin) 'is_admin': true,
       };
 
   User copyWith({

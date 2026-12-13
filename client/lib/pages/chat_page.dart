@@ -19,6 +19,7 @@ import '../core/native_bridge.dart';
 import '../core/theme.dart';
 import '../models/models.dart';
 import '../utils/time_text.dart';
+import '../widgets/team_avatar.dart';
 import '../widgets/user_avatar.dart';
 import 'image_viewer_page.dart';
 import 'video_player_page.dart';
@@ -163,6 +164,10 @@ class _ChatPageState extends State<ChatPage> {
   }
 
   void _send() {
+    if (!_canSpeak) {
+      yxToast(context, '这是公告频道，只有管理员能发言', lift: 120);
+      return;
+    }
     final text = _input.text;
     if (text.trim().isEmpty) return;
     _input.clear();
@@ -171,6 +176,10 @@ class _ChatPageState extends State<ChatPage> {
       WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToBottom());
     });
   }
+
+  /// 「萤讯团队」公告频道：谁都能看，只有管理员能说话
+  bool get _isTeam => widget.chat.type == 'broadcast';
+  bool get _canSpeak => !_isTeam || (widget.app.me?.isAdmin ?? false);
 
   Chat get _chat {
     for (final c in widget.app.chats) {
@@ -196,14 +205,17 @@ class _ChatPageState extends State<ChatPage> {
             titleSpacing: 0,
             title: Row(
               children: [
-                UserAvatar(
-                  name: chat.title,
-                  id: peer?.id ?? chat.id,
-                  size: 38,
-                  online: peer?.online ?? false,
-                  showOnlineDot: true,
-                  avatar: peer?.avatar ?? '',
-                ),
+                if (_isTeam)
+                  const TeamAvatar(size: 36)
+                else
+                  UserAvatar(
+                    name: chat.title,
+                    id: peer?.id ?? chat.id,
+                    size: 38,
+                    online: peer?.online ?? false,
+                    showOnlineDot: true,
+                    avatar: peer?.avatar ?? '',
+                  ),
                 const SizedBox(width: 10),
                 Expanded(
                   child: Column(
@@ -220,12 +232,14 @@ class _ChatPageState extends State<ChatPage> {
                         ),
                       ),
                       Text(
-                        typing
-                            ? '正在输入…'
-                            : lastSeenText(
-                                peer?.lastSeen ?? 0,
-                                peer?.online ?? false,
-                              ),
+                        _isTeam
+                            ? '公告频道 · 只有管理员能发言'
+                            : typing
+                                ? '正在输入…'
+                                : lastSeenText(
+                                    peer?.lastSeen ?? 0,
+                                    peer?.online ?? false,
+                                  ),
                         style: TextStyle(
                           fontSize: 12,
                           color: typing
@@ -239,17 +253,19 @@ class _ChatPageState extends State<ChatPage> {
               ],
             ),
             actions: [
-              IconButton(
-                icon: const Icon(Icons.call_rounded),
-                tooltip: '语音通话',
-                onPressed: () => _startVoiceCall(chat),
-              ),
-              IconButton(
-                icon: Icon(_showInfo
-                    ? Icons.close_rounded
-                    : Icons.more_vert_rounded),
-                onPressed: () => setState(() => _showInfo = !_showInfo),
-              ),
+              if (!_isTeam)
+                IconButton(
+                  icon: const Icon(Icons.call_rounded),
+                  tooltip: '语音通话',
+                  onPressed: () => _startVoiceCall(chat),
+                ),
+              if (!_isTeam)
+                IconButton(
+                  icon: Icon(_showInfo
+                      ? Icons.close_rounded
+                      : Icons.more_vert_rounded),
+                  onPressed: () => setState(() => _showInfo = !_showInfo),
+                ),
             ],
           ),
           body: Stack(
@@ -327,7 +343,7 @@ class _ChatPageState extends State<ChatPage> {
                         },
                       ),
               ),
-              _composer(),
+              _canSpeak ? _composer() : _teamReadOnlyBar(),
             ],
           ),
               if (_holding) _recOverlay(),
@@ -373,12 +389,15 @@ class _ChatPageState extends State<ChatPage> {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          UserAvatar(
-            name: chat.title,
-            id: chat.peer?.id ?? chat.id,
-            size: 80,
-            avatar: chat.peer?.avatar ?? '',
-          ),
+          if (_isTeam)
+            const TeamAvatar(size: 80)
+          else
+            UserAvatar(
+              name: chat.title,
+              id: chat.peer?.id ?? chat.id,
+              size: 80,
+              avatar: chat.peer?.avatar ?? '',
+            ),
           const SizedBox(height: 14),
           Text(
             chat.title,
@@ -473,12 +492,14 @@ class _ChatPageState extends State<ChatPage> {
             size: avatarSize,
             avatar: widget.app.me?.avatar ?? '',
           )
-        : UserAvatar(
-            name: peer?.nickname ?? chat.title,
-            id: peer?.id ?? chat.id,
-            size: avatarSize,
-            avatar: peer?.avatar ?? '',
-          );
+        : _isTeam
+            ? TeamAvatar(size: avatarSize + 4)
+            : UserAvatar(
+                name: peer?.nickname ?? chat.title,
+                id: peer?.id ?? chat.id,
+                size: avatarSize,
+                avatar: peer?.avatar ?? '',
+              );
 
     return Row(
       mainAxisAlignment: mine ? MainAxisAlignment.end : MainAxisAlignment.start,
@@ -1044,6 +1065,35 @@ class _ChatPageState extends State<ChatPage> {
       read ? Icons.done_all_rounded : Icons.done_rounded,
       size: 13,
       color: read ? kBrand : const Color(0xFF8A939F).withValues(alpha: 0.8),
+    );
+  }
+
+  /// 普通用户在公告频道看到的那条提示，替掉输入栏
+  Widget _teamReadOnlyBar() {
+    return Container(
+      decoration: BoxDecoration(
+        color: Yx.card(context),
+        border: Border(top: BorderSide(color: Yx.line(context), width: 0.7)),
+      ),
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
+      child: SafeArea(
+        top: false,
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(Icons.campaign_outlined, size: 16, color: Yx.dim(context)),
+            const SizedBox(width: 8),
+            Flexible(
+              child: Text(
+                '这是公告频道，只有管理员能发言',
+                maxLines: 2,
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 12.5, color: Yx.dim(context)),
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 

@@ -86,6 +86,7 @@ func main() {
 		log.Printf("[资料] 字段检查：%v", err)
 	}
 	store.migrateExistingChatsToFriends()
+	store.JoinBroadcastAll()
 	store.messageMigrate()
 
 	// 附件清理：默认不自动删。当年那套"投递后 7 天 / 无人领 7 天"的定时器
