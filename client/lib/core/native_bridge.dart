@@ -61,6 +61,24 @@ class NativeBridge {
     }
   }
 
+  /// 告诉原生现在是否在通话：决定离开界面时能不能自动缩成小窗
+  static Future<void> setCallActive(bool active) async {
+    if (!supported) return;
+    try {
+      await _channel.invokeMethod('setCallActive', {'active': active});
+    } catch (_) {}
+  }
+
+  /// 主动缩成通话小窗，和微信一样挂着继续通话
+  static Future<bool> enterPip() async {
+    if (!supported) return false;
+    try {
+      return await _channel.invokeMethod<bool>('enterPip') ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
   /// 通话结束必须让原生把铃声停掉：来电铃声是原生 MediaPlayer 起的，
   /// Dart 这边结束通话不会自己碰它，漏一次就一直响。
   static Future<void> stopCallRing([String? callId]) async {

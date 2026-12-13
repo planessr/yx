@@ -105,24 +105,28 @@ class _YunxinAppState extends State<YunxinApp> {
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      title: '萤讯',
-      debugShowCheckedModeBanner: false,
-      navigatorKey: _navKey,
-      theme: AppTheme.light(),
-      darkTheme: AppTheme.dark(),
-      themeMode: _app.themeMode,
-      home: AnimatedBuilder(
-        animation: _app,
-        builder: (context, _) {
-          if (_app.booting) {
-            return const Scaffold(
-              backgroundColor: Color(0xFF0E1621),
-              body: Center(child: CircularProgressIndicator(color: kBrand)),
-            );
-          }
-          return _app.loggedIn ? HomePage(app: _app) : LoginPage(app: _app);
-        },
+    // 整个 MaterialApp 都要跟着 app 状态重建：以前只包了 home，
+    // 切浅色/深色时 themeMode 变了但 MaterialApp 没重建，界面上完全没反应
+    return AnimatedBuilder(
+      animation: _app,
+      builder: (context, _) => MaterialApp(
+        title: '萤讯',
+        debugShowCheckedModeBanner: false,
+        navigatorKey: _navKey,
+        theme: AppTheme.light(),
+        darkTheme: AppTheme.dark(),
+        themeMode: _app.themeMode,
+        home: Builder(
+          builder: (context) {
+            if (_app.booting) {
+              return const Scaffold(
+                backgroundColor: Color(0xFF0E1621),
+                body: Center(child: CircularProgressIndicator(color: kBrand)),
+              );
+            }
+            return _app.loggedIn ? HomePage(app: _app) : LoginPage(app: _app);
+          },
+        ),
       ),
     );
   }

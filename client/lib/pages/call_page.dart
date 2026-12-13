@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../core/call_manager.dart';
+import '../core/native_bridge.dart';
 import '../core/theme.dart';
 import '../widgets/user_avatar.dart';
 
@@ -36,6 +37,8 @@ class _CallPageState extends State<CallPage> {
 
   void _sync() {
     final s = widget.call.state;
+    // 通话期间允许原生把界面缩成小窗
+    NativeBridge.setCallActive(s != CallState.idle && s != CallState.ended);
     final shouldRing = s == CallState.incoming;
     if (shouldRing && _ring == null) {
       _startRing();
@@ -92,13 +95,23 @@ class _CallPageState extends State<CallPage> {
     final c = widget.call;
     final s = c.state;
 
+    final compact = MediaQuery.of(context).size.width < 340 &&
+        MediaQuery.of(context).size.height < 520;
+    if (compact) return _compactView(c, s);
+
     return PopScope(
       canPop: s == CallState.ended || s == CallState.idle,
-      onPopInvokedWithResult: (didPop, _) {
+      onPopInvokedWithResult: (didPop, _) async {
         if (didPop) return;
-        // 返回键当成挂断处理，避免误触直接退出还在通话
         if (s == CallState.incoming) {
           c.reject();
+          return;
+        }
+        // 通话中按返回 = 缩成小窗挂着，跟微信一样；挂断要点红色按钮
+        final pip = await NativeBridge.enterPip();
+        if (pip) return;
+        if (s == CallState.outgoing) {
+          c.cancel();
         } else {
           c.hangup();
         }
@@ -146,6 +159,69 @@ class _CallPageState extends State<CallPage> {
               _actions(c, s),
               const SizedBox(height: 42),
             ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// 画中画小窗里的样子：只留头像、名字、计时和一个挂断键
+  Widget _compactView(CallManager c, CallState s) {
+    final active = s == CallState.active || s == CallState.connecting;
+    return Scaffold(
+      backgroundColor: const Color(0xFF0B141C),
+      body: Center(
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Padding(
+            padding: const EdgeInsets.all(10),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                UserAvatar(
+                  name: c.peerName.isEmpty ? '?' : c.peerName,
+                  id: c.peerId,
+                  size: 64,
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  c.peerName.isEmpty ? '未知用户' : c.peerName,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 15,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  _statusText(),
+                  style: TextStyle(
+                    color: Colors.white.withValues(alpha: 0.6),
+                    fontSize: 12,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
+                const SizedBox(height: 10),
+                InkWell(
+                  onTap: active
+                      ? c.hangup
+                      : (s == CallState.incoming ? c.reject : c.cancel),
+                  customBorder: const CircleBorder(),
+                  child: Container(
+                    width: 44,
+                    height: 44,
+                    decoration: const BoxDecoration(
+                      color: Color(0xFFE5484D),
+                      shape: BoxShape.circle,
+                    ),
+                    child: const Icon(Icons.call_end_rounded,
+                        color: Colors.white, size: 22),
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),
