@@ -160,6 +160,8 @@ func (s *Server) handleVersion(w http.ResponseWriter, r *http.Request) {
 	if apk == "" {
 		apk = "yingxun.apk"
 	}
+	// 有人来查版本，说明马上可能有人要下，先在服务器上备好
+	s.warmApkAsync(apk)
 	direct := ghReleaseBase + apk
 
 	mirrors := make([]string, 0, len(mirrorsList)+1)

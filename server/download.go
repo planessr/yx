@@ -1,6 +1,7 @@
 package main
 
 import (
+	"log"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -36,8 +37,15 @@ func (s *Server) handleDownloadApk(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if path == "" {
-		fail(w, 404, "服务器上还没有更新包")
-		return
+		// 本机没有就去拉一份存下来。客户端拿到 200 就能直接下，
+		// 以后再有人更新直接命中缓存，不用再碰 GitHub
+		p, err := s.ensureApkFile(name)
+		if err != nil {
+			log.Printf("[下载] 安装包拉取失败：%v", err)
+			fail(w, 503, "安装包正在准备，请稍后再试")
+			return
+		}
+		path = p
 	}
 
 	f, err := os.Open(path)

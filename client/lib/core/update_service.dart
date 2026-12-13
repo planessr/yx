@@ -424,10 +424,17 @@ class UpdateService {
     ];
 
     var lastErr = '';
-    for (var i = 0; i < urls.length && i < 3; i++) {
+    for (var i = 0; i < urls.length && i < 4; i++) {
       if (isCancelled?.call() ?? false) throw Exception('已取消');
       try {
-        await _downloadOne(urls[i], dest, total, onProgress, isCancelled);
+        // 第一条是自家服务器：如果它本地还没缓存，会先自己去拉一份，
+        // 这一步可能要几十秒，所以给它更长的等待时间
+        await _downloadOne(
+          urls[i], dest, total, onProgress, isCancelled,
+          firstByteTimeout: i == 0
+              ? const Duration(seconds: 100)
+              : const Duration(seconds: 25),
+        );
         if (isCancelled?.call() ?? false) throw Exception('已取消');
         await _verify(dest, total);
         return dest;
@@ -447,12 +454,13 @@ class UpdateService {
     File dest,
     int total,
     void Function(int received, int total, double bps) onProgress,
-    bool Function()? isCancelled,
-  ) async {
+    bool Function()? isCancelled, {
+    Duration firstByteTimeout = const Duration(seconds: 25),
+  }) async {
     final client = http.Client();
     try {
       final req = http.Request('GET', Uri.parse(url));
-      final res = await client.send(req).timeout(const Duration(seconds: 25));
+      final res = await client.send(req).timeout(firstByteTimeout);
       if (res.statusCode != 200) {
         throw Exception('线路返回 ${res.statusCode}');
       }

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -43,6 +44,9 @@ class _UpdateDialogState extends State<_UpdateDialog>
 
   UpdateInfo get info => widget.info;
 
+  /// 前几秒一个字节都没回来，多半是服务器正在准备安装包，给个说明别让用户干等
+  Timer? _slowHint;
+
   @override
   void initState() {
     super.initState();
@@ -51,6 +55,7 @@ class _UpdateDialogState extends State<_UpdateDialog>
 
   @override
   void dispose() {
+    _slowHint?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
@@ -107,11 +112,18 @@ class _UpdateDialogState extends State<_UpdateDialog>
         _total = info.size;
       });
 
+      _slowHint?.cancel();
+      _slowHint = Timer(const Duration(seconds: 7), () {
+        if (!mounted || _received > 0 || !_downloading) return;
+        setState(() => _step = '服务器正在准备安装包，再多等一会儿');
+      });
+
       final file = await UpdateService.download(
         info,
         ranked: ranked,
         onProgress: (r, t, bps) {
           if (!mounted) return;
+          _slowHint?.cancel();
           setState(() {
             _received = r;
             _total = t > 0 ? t : r;
@@ -131,6 +143,7 @@ class _UpdateDialogState extends State<_UpdateDialog>
       });
       await UpdateService.install(file);
     } catch (e) {
+      _slowHint?.cancel();
       if (!mounted) return;
       setState(() {
         _downloading = false;
