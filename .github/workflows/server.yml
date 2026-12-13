@@ -44,8 +44,13 @@ jobs:
           GOOS: linux
           GOARCH: ${{ matrix.goarch }}
           CGO_ENABLED: '0'
+          BUILD_VER: ${{ github.sha }}
         run: |
-          go build -trimpath -ldflags "-s -w" -o "../out/yingxun-server-${{ matrix.suffix }}" .
+          VER="${BUILD_VER:0:7}"
+          echo "本次服务端版本：$VER"
+          go build -trimpath -ldflags "-s -w -X main.appVersion=$VER" \
+            -o "../out/yingxun-server-${{ matrix.suffix }}" .
+          echo "$VER" > ../out/version.txt
           ls -lh ../out/
 
       - name: 发布到 Releases
@@ -58,9 +63,9 @@ jobs:
               --title "萤讯 最新版" --notes "客户端与服务端安装包，每次构建自动更新" --latest || true
           fi
           for i in 1 2 3; do
-            if gh release upload "$TAG" "out/yingxun-server-${{ matrix.suffix }}" \
+            if gh release upload "$TAG" "out/yingxun-server-${{ matrix.suffix }}" "out/version.txt" \
                  --repo "$GITHUB_REPOSITORY" --clobber; then
-              echo "已发布 yingxun-server-${{ matrix.suffix }}"
+              echo "已发布 yingxun-server-${{ matrix.suffix }} + version.txt"
               exit 0
             fi
             echo "第 $i 次上传失败，等 5 秒重试"

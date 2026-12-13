@@ -24,6 +24,10 @@ type wsClient struct {
 	send   chan []byte
 	hub    *Hub
 	once   sync.Once
+	// 后台「已连接设备」用
+	since time.Time
+	ip    string
+	ua    string
 }
 
 func (c *wsClient) close() {
@@ -133,7 +137,8 @@ func (h *Hub) HandleWS(w http.ResponseWriter, r *http.Request, userID int64) {
 		return
 	}
 
-	c := &wsClient{userID: userID, conn: conn, send: make(chan []byte, 64), hub: h}
+	c := &wsClient{userID: userID, conn: conn, send: make(chan []byte, 64), hub: h,
+		since: time.Now(), ip: clientIP(r), ua: r.UserAgent()}
 	first := !h.Online(userID)
 	h.add(c)
 	h.store.TouchLastSeen(userID)
@@ -393,6 +398,53 @@ func (h *Hub) handleCallInvite(c *wsClient, to int64, media string) {
 	h.SendTo(c.userID, Event{Type: "call_ringing", Data: map[string]interface{}{
 		"call_id": callID,
 	}})
+}
+
+// 一条在线连接，给后台看的
+type DeviceConn struct {
+	UserID     int64  `json:"user_id"`
+	Nickname   string `json:"nickname"`
+	Username   string `json:"username"`
+	IP         string `json:"ip"`
+	UA         string `json:"ua"`
+	Since      int64  `json:"since"`
+	ConnCount  int    `json:"conn_count"`
+	AppVersion string `json:"app_version"`
+	AppOS      string `json:"app_os"`
+}
+
+// 当前所有在线连接，带昵称和客户端上报的版本
+func (h *Hub) Snapshot() []DeviceConn {
+	h.mu.RLock()
+	list := make([]DeviceConn, 0, len(h.clients))
+	for uid, set := range h.clients {
+		d := DeviceConn{UserID: uid, ConnCount: len(set)}
+		var earliest time.Time
+		for c := range set {
+			if earliest.IsZero() || c.since.Before(earliest) {
+				earliest = c.since
+			}
+			if d.IP == "" {
+				d.IP = c.ip
+			}
+			if d.UA == "" {
+				d.UA = c.ua
+			}
+		}
+		if !earliest.IsZero() {
+			d.Since = earliest.UnixMilli()
+		}
+		list = append(list, d)
+	}
+	h.mu.RUnlock()
+
+	// 昵称和版本另外查，别在锁里做数据库 IO
+	for i := range list {
+		_ = h.store.db.QueryRow(`SELECT COALESCE(nickname,''),username,
+			COALESCE(app_version,''),COALESCE(app_os,'') FROM users WHERE id=?`, list[i].UserID).
+			Scan(&list[i].Nickname, &list[i].Username, &list[i].AppVersion, &list[i].AppOS)
+	}
+	return list
 }
 
 // 当前在线人数（按用户算，一个用户多设备只算一个）

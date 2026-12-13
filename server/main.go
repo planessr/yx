@@ -52,6 +52,7 @@ func main() {
 	srv.applyCosFromSettings()
 	srv.applyApkStorageFromSettings()
 	srv.startAutoReleaseCheck()
+	srv.startAutoServerCheck()
 
 	// 好友、邀请码、资料相关的新表
 	if err := store.friendMigrate(); err != nil {
@@ -184,6 +185,11 @@ func main() {
 	mux.HandleFunc("GET /admin/api/status", srv.handleAdminStatus)
 	mux.HandleFunc("POST /admin/api/login", srv.handleAdminLogin)
 	mux.HandleFunc("GET /admin/api/overview", srv.adminAuth(srv.handleAdminOverview))
+	mux.HandleFunc("GET /admin/api/sys/state", srv.adminAuth(srv.handleAdminSysState))
+	mux.HandleFunc("POST /admin/api/sys/check", srv.adminAuth(srv.handleAdminSysCheck))
+	mux.HandleFunc("POST /admin/api/sys/auto", srv.adminAuth(srv.handleAdminSysAuto))
+	mux.HandleFunc("POST /admin/api/sys/apply", srv.adminAuth(srv.handleAdminSysApply))
+	mux.HandleFunc("GET /admin/api/sys/net", srv.adminAuth(srv.handleAdminSysNet))
 	mux.HandleFunc("GET /admin/api/users", srv.adminAuth(srv.handleAdminUsers))
 	mux.HandleFunc("POST /admin/api/logout", srv.handleAdminLogout)
 	mux.HandleFunc("POST /admin/api/user/status", srv.adminAuth(srv.handleAdminSetStatus))
