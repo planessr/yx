@@ -66,6 +66,7 @@ type Chat struct {
 	LastMessage *Message `json:"last_message,omitempty"`
 	UnreadCount int      `json:"unread_count"`
 	UpdatedAt   int64    `json:"updated_at"`
+	Pinned      bool     `json:"pinned"`
 }
 
 // 推送事件统一外壳

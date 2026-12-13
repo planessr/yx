@@ -241,44 +241,16 @@ class _ChatsTab extends StatelessWidget {
                 itemCount: chats.length,
                 itemBuilder: (context, i) {
                   final chat = chats[i];
-                  return Dismissible(
+                  return _SwipeRow(
                     key: ValueKey('chat_${chat.id}'),
-                    direction: DismissDirection.endToStart,
-                    background: const SizedBox.shrink(),
-                    secondaryBackground: Container(
-                      margin: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 3,
-                      ),
-                      padding: const EdgeInsets.only(right: 22),
-                      alignment: Alignment.centerRight,
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFE5484D),
-                        borderRadius: BorderRadius.circular(16),
-                      ),
-                      child: const Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Icon(Icons.delete_outline,
-                              color: Colors.white, size: 22),
-                          SizedBox(height: 3),
-                          Text(
-                            '删除',
-                            style: TextStyle(
-                              color: Colors.white,
-                              fontSize: 11.5,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                        ],
-                      ),
+                    pinned: chat.pinned,
+                    onPin: () => _togglePin(context, app, chat),
+                    onDelete: () => _askDeleteChat(context, app, chat),
+                    builder: (close, open) => _ChatTile(
+                      app: app,
+                      chat: chat,
+                      onTapOverride: open ? close : null,
                     ),
-                    // 只借滑动手势触发确认框，真正的移除交给状态刷新，避免列表错位
-                    confirmDismiss: (_) async {
-                      await _askDeleteChat(context, app, chat);
-                      return false;
-                    },
-                    child: _ChatTile(app: app, chat: chat),
                   );
                 },
               ),
@@ -287,7 +259,229 @@ class _ChatsTab extends StatelessWidget {
   }
 }
 
-/// 首页左滑删除：先问一句，确认后双方一起删
+/// 左滑露出「置顶」和「删除」两个按钮。滑到头刚好是两个按钮的宽度，
+/// 不会一路滑到底，松手要么停在这个位置，要么弹回去。
+class _SwipeRow extends StatefulWidget {
+  final Widget Function(VoidCallback close, bool open) builder;
+  final bool pinned;
+  final VoidCallback onPin;
+  final VoidCallback onDelete;
+
+  const _SwipeRow({
+    super.key,
+    required this.builder,
+    required this.pinned,
+    required this.onPin,
+    required this.onDelete,
+  });
+
+  @override
+  State<_SwipeRow> createState() => _SwipeRowState();
+}
+
+class _SwipeRowState extends State<_SwipeRow>
+    with SingleTickerProviderStateMixin {
+  static const double _btnW = 72;
+  static const double _gap = 8;
+  static const double _edge = 12;
+  static const double _rowVPad = 3;
+
+  late final double _max = _edge + _btnW * 2 + _gap;
+  double _offset = 0;
+  late final AnimationController _ctl = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 190),
+  );
+  Animation<double>? _anim;
+
+  bool get _open => _offset < -0.5;
+
+  @override
+  void initState() {
+    super.initState();
+    _ctl.addListener(() {
+      final a = _anim;
+      if (a == null) return;
+      setState(() => _offset = a.value);
+    });
+  }
+
+  @override
+  void dispose() {
+    _ctl.dispose();
+    super.dispose();
+  }
+
+  void _animateTo(double target) {
+    if ((_offset - target).abs() < 0.5) return;
+    _anim = Tween<double>(begin: _offset, end: target).animate(
+      CurvedAnimation(parent: _ctl, curve: Curves.easeOutCubic),
+    );
+    _ctl.forward(from: 0);
+  }
+
+  void close() => _animateTo(0);
+
+  void _onDragUpdate(DragUpdateDetails d) {
+    _ctl.stop();
+    setState(() {
+      // 只滑到两个按钮刚好露出来，再往里拖有阻尼，滑不没
+      final next = _offset + d.delta.dx;
+      _offset = next > 0 ? 0 : next.clamp(-_max, 0).toDouble();
+    });
+  }
+
+  void _onDragEnd(DragEndDetails d) {
+    final v = d.velocity.pixelsPerSecond.dx;
+    final wantOpen = v < -220 || (v <= 220 && -_offset > _max * 0.4);
+    _animateTo(wantOpen ? -_max : 0);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onHorizontalDragUpdate: _onDragUpdate,
+      onHorizontalDragEnd: _onDragEnd,
+      child: Stack(
+        children: [
+          // 两个按钮：删除是实心红，置顶是描边中性块，主次分明
+          Positioned.fill(
+            child: Padding(
+              padding: const EdgeInsets.only(right: _edge),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  _ActionButton(
+                    width: _btnW,
+                    icon: widget.pinned
+                        ? Icons.push_pin
+                        : Icons.push_pin_outlined,
+                    label: widget.pinned ? '取消置顶' : '置顶',
+                    filled: false,
+                    accent: true,
+                    onTap: () {
+                      close();
+                      widget.onPin();
+                    },
+                  ),
+                  const SizedBox(width: _gap),
+                  _ActionButton(
+                    width: _btnW,
+                    icon: Icons.delete_outline_rounded,
+                    label: '删除',
+                    filled: true,
+                    accent: false,
+                    onTap: () {
+                      close();
+                      widget.onDelete();
+                    },
+                  ),
+                ],
+              ),
+            ),
+          ),
+          Transform.translate(
+            offset: Offset(_offset, 0),
+            child: widget.builder(close, _open),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ActionButton extends StatelessWidget {
+  final double width;
+  final IconData icon;
+  final String label;
+  final bool filled;
+  final bool accent;
+  final VoidCallback onTap;
+
+  const _ActionButton({
+    required this.width,
+    required this.icon,
+    required this.label,
+    required this.filled,
+    required this.accent,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final dark = Yx.dark(context);
+    final bg = filled
+        ? const Color(0xFFE5484D)
+        : (dark ? const Color(0xFF18242F) : Colors.white);
+    // 填充的删除块全白；置顶块用图标上品牌绿、文字用正文色，浅色底上也看得清
+    final fg = filled ? Colors.white : Yx.fg(context);
+    final iconColor = filled
+        ? Colors.white
+        : (accent ? Yx.accent(context) : Yx.fg(context));
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: _SwipeRowState._rowVPad),
+      child: GestureDetector(
+        onTap: onTap,
+        child: Container(
+          width: width,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: bg,
+            borderRadius: BorderRadius.circular(16),
+            border: filled
+                ? null
+                : Border.all(color: Yx.line(context), width: 0.8),
+            boxShadow: filled
+                ? null
+                : [
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: dark ? 0.25 : 0.05),
+                      blurRadius: 8,
+                      offset: const Offset(0, 2),
+                    ),
+                  ],
+          ),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(icon, color: iconColor, size: 20),
+              const SizedBox(height: 4),
+              Text(
+                label,
+                style: TextStyle(
+                  color: fg,
+                  fontSize: 11,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+Future<void> _togglePin(
+  BuildContext context,
+  AppState app,
+  dynamic chat,
+) async {
+  final want = !(chat.pinned as bool);
+  try {
+    await app.togglePin(chat.id as int, want);
+    if (context.mounted) {
+      yxToast(context, want ? '已置顶' : '已取消置顶');
+    }
+  } catch (e) {
+    if (context.mounted) {
+      yxToast(context, want ? '置顶失败，稍后再试' : '取消置顶失败，稍后再试');
+    }
+  }
+}
+
+/// 左滑删除：先问一句，确认后只从本机列表移走
 Future<void> _askDeleteChat(
   BuildContext context,
   AppState app,
@@ -296,13 +490,7 @@ Future<void> _askDeleteChat(
   final ok = await showDialog<bool>(
     context: context,
     builder: (c) => AlertDialog(
-      title: const Text('删除该对话'),
-      content: Text(
-        chat.type == 'broadcast'
-            ? '「${chat.title}」会从你的对话列表里消失，云端消息一条都不动。管理员下次发公告它会自己回来，历史也都在。'
-            : '「${chat.title}」这条对话会彻底删掉，对方手机上的聊天记录也会一起清空，两边都找不回来。',
-        style: const TextStyle(height: 1.5),
-      ),
+      title: const Text('确认删除该对话吗？'),
       actions: [
         TextButton(
           onPressed: () => Navigator.pop(c, false),
@@ -332,7 +520,8 @@ Future<void> _askDeleteChat(
 class _ChatTile extends StatelessWidget {
   final AppState app;
   final dynamic chat;
-  const _ChatTile({required this.app, required this.chat});
+  final VoidCallback? onTapOverride;
+  const _ChatTile({required this.app, required this.chat, this.onTapOverride});
 
   @override
   Widget build(BuildContext context) {
@@ -356,13 +545,14 @@ class _ChatTile extends StatelessWidget {
         borderRadius: BorderRadius.circular(16),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
-          onTap: () {
-            Navigator.of(context).push(
-              MaterialPageRoute(
-                builder: (_) => ChatPage(app: app, chat: chat),
-              ),
-            );
-          },
+          onTap: onTapOverride ??
+              () {
+                Navigator.of(context).push(
+                  MaterialPageRoute(
+                    builder: (_) => ChatPage(app: app, chat: chat),
+                  ),
+                );
+              },
           child: Container(
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(16),
@@ -389,6 +579,14 @@ class _ChatTile extends StatelessWidget {
                     children: [
                       Row(
                         children: [
+                          if (chat.pinned == true) ...[
+                            Icon(
+                              Icons.push_pin,
+                              size: 13,
+                              color: kBrand.withValues(alpha: 0.85),
+                            ),
+                            const SizedBox(width: 4),
+                          ],
                           Expanded(
                             child: Text(
                               chat.title as String,

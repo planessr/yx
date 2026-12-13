@@ -560,13 +560,32 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// 删除整条对话：消息清空，双方列表里都消失（服务端 hidden_at）
+  /// 从对话列表里移除：只动自己手机上的这份列表和缓存，
+  /// 云端一条都不删。对方发来新消息、或者重新登录，这条对话会自己回来。
   Future<void> deleteChat(int chatId) async {
-    await api.clearChat(chatId, both: true);
     messages.remove(chatId);
     chats.removeWhere((c) => c.id == chatId);
-    removedChatIds.add(chatId);
+    peerLastRead.remove(chatId);
     notifyListeners();
+  }
+
+  /// 置顶 / 取消置顶（只影响自己的排序）
+  Future<void> togglePin(int chatId, bool pinned) async {
+    await api.setChatPinned(chatId, pinned);
+    final i = chats.indexWhere((c) => c.id == chatId);
+    if (i >= 0) {
+      chats[i] = chats[i].copyWith(pinned: pinned);
+      sortChats();
+      notifyListeners();
+    }
+  }
+
+  /// 置顶的在前，其余按最后一条消息时间倒序
+  void sortChats() {
+    chats.sort((a, b) {
+      if (a.pinned != b.pinned) return a.pinned ? -1 : 1;
+      return b.updatedAt.compareTo(a.updatedAt);
+    });
   }
 
   Future<void> updateProfile({
@@ -882,7 +901,7 @@ class AppState extends ChangeNotifier {
         updatedAt: m.createdAt,
         unreadCount: (!isMine && !isOpen) ? c.unreadCount + 1 : (isOpen ? 0 : c.unreadCount),
       );
-      chats.sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
+      sortChats();
     } else {
       loadChats(silent: true);
     }
@@ -911,6 +930,7 @@ class AppState extends ChangeNotifier {
     // 会话列表只从服务端取，本地不留
     try {
       chats = await api.listChats();
+      sortChats();
       notifyListeners();
 
     } catch (e) {
@@ -936,6 +956,7 @@ class AppState extends ChangeNotifier {
       chats[idx] = chat;
     } else {
       chats = [chat, ...chats];
+      sortChats();
     }
     notifyListeners();
     return chat;

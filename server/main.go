@@ -85,6 +85,9 @@ func main() {
 		// 列已存在会报错，忽略即可
 		log.Printf("[资料] 字段检查：%v", err)
 	}
+	if err := store.pinMigrate(); err != nil {
+		log.Printf("[置顶] 表结构检查失败：%v", err)
+	}
 	store.migrateExistingChatsToFriends()
 	store.JoinBroadcastAll()
 	store.messageMigrate()
@@ -163,6 +166,10 @@ func main() {
 	}))
 	mux.HandleFunc("POST /api/v1/friends/unblock", srv.authMiddleware(func(w http.ResponseWriter, r *http.Request) {
 		srv.handleUnblockUser(w, r, uid(r))
+	}))
+	// 置顶 / 取消置顶
+	mux.HandleFunc("POST /api/v1/chats/{id}/pin", srv.authMiddleware(func(w http.ResponseWriter, r *http.Request) {
+		srv.handlePinChat(w, r, uid(r))
 	}))
 	// 清空我这边的聊天记录
 	mux.HandleFunc("POST /api/v1/chats/{id}/clear", srv.authMiddleware(func(w http.ResponseWriter, r *http.Request) {

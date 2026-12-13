@@ -340,24 +340,24 @@ func (s *Store) PeersOf(userID int64) ([]int64, error) {
 
 func (s *Store) ListChats(userID int64) ([]*Chat, error) {
 	rows, err := s.db.Query(`
-		SELECT c.id, c.type, c.updated_at, my.last_read_id
+		SELECT c.id, c.type, c.updated_at, my.last_read_id, COALESCE(my.pinned_at,0)
 		FROM chats c
 		JOIN chat_members my ON my.chat_id=c.id AND my.user_id=?
 		WHERE COALESCE(my.hidden_at,0)=0
-		ORDER BY c.updated_at DESC`, userID)
+		ORDER BY (COALESCE(my.pinned_at,0)>0) DESC, c.updated_at DESC`, userID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 
 	type row struct {
-		id, updated, lastRead int64
-		typ                   string
+		id, updated, lastRead, pinned int64
+		typ                          string
 	}
 	var rowsData []row
 	for rows.Next() {
 		var r row
-		if err := rows.Scan(&r.id, &r.typ, &r.updated, &r.lastRead); err != nil {
+		if err := rows.Scan(&r.id, &r.typ, &r.updated, &r.lastRead, &r.pinned); err != nil {
 			return nil, err
 		}
 		rowsData = append(rowsData, r)
@@ -368,7 +368,7 @@ func (s *Store) ListChats(userID int64) ([]*Chat, error) {
 
 	out := make([]*Chat, 0, len(rowsData))
 	for _, r := range rowsData {
-		ch := &Chat{ID: r.id, Type: r.typ, UpdatedAt: r.updated}
+		ch := &Chat{ID: r.id, Type: r.typ, UpdatedAt: r.updated, Pinned: r.pinned > 0}
 		if r.typ == "broadcast" {
 			ch.Title = broadcastTitle
 		}
@@ -398,14 +398,14 @@ func (s *Store) ListChats(userID int64) ([]*Chat, error) {
 // 读取单个会话（校验成员身份）
 func (s *Store) GetChat(userID, chatID int64) (*Chat, error) {
 	var typ string
-	var updated, lastRead int64
-	err := s.db.QueryRow(`SELECT c.type,c.updated_at,cm.last_read_id FROM chats c
+	var updated, lastRead, pinned int64
+	err := s.db.QueryRow(`SELECT c.type,c.updated_at,cm.last_read_id,COALESCE(cm.pinned_at,0) FROM chats c
 		JOIN chat_members cm ON cm.chat_id=c.id AND cm.user_id=? WHERE c.id=?`, userID, chatID).
-		Scan(&typ, &updated, &lastRead)
+		Scan(&typ, &updated, &lastRead, &pinned)
 	if err != nil {
 		return nil, err
 	}
-	ch := &Chat{ID: chatID, Type: typ, UpdatedAt: updated}
+	ch := &Chat{ID: chatID, Type: typ, UpdatedAt: updated, Pinned: pinned > 0}
 	if typ == "broadcast" {
 		ch.Title = broadcastTitle
 	}

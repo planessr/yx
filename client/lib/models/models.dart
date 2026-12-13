@@ -228,6 +228,7 @@ class Chat {
   final Message? lastMessage;
   final int unreadCount;
   final int updatedAt;
+  final bool pinned;
 
   const Chat({
     required this.id,
@@ -237,6 +238,7 @@ class Chat {
     this.lastMessage,
     required this.unreadCount,
     required this.updatedAt,
+    this.pinned = false,
   });
 
   factory Chat.fromJson(Map<String, dynamic> j) => Chat(
@@ -249,6 +251,7 @@ class Chat {
             : Message.fromJson(j['last_message'] as Map<String, dynamic>),
         unreadCount: (j['unread_count'] as num?)?.toInt() ?? 0,
         updatedAt: (j['updated_at'] as num?)?.toInt() ?? 0,
+        pinned: j['pinned'] as bool? ?? false,
       );
 
   Map<String, dynamic> toJson() => {
@@ -259,6 +262,7 @@ class Chat {
         if (lastMessage != null) 'last_message': lastMessage!.toJson(),
         'unread_count': unreadCount,
         'updated_at': updatedAt,
+        'pinned': pinned,
       };
 
   Chat copyWith({
@@ -267,6 +271,7 @@ class Chat {
     Message? lastMessage,
     int? unreadCount,
     int? updatedAt,
+    bool? pinned,
   }) =>
       Chat(
         id: id,
@@ -276,6 +281,7 @@ class Chat {
         lastMessage: lastMessage ?? this.lastMessage,
         unreadCount: unreadCount ?? this.unreadCount,
         updatedAt: updatedAt ?? this.updatedAt,
+        pinned: pinned ?? this.pinned,
       );
 }
 

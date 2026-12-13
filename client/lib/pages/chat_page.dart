@@ -165,7 +165,7 @@ class _ChatPageState extends State<ChatPage> {
 
   void _send() {
     if (!_canSpeak) {
-      yxToast(context, '这是公告频道，只有管理员能发言', lift: 120);
+      yxToast(context, '只有管理员能发言', lift: 120);
       return;
     }
     final text = _input.text;
@@ -233,7 +233,7 @@ class _ChatPageState extends State<ChatPage> {
                       ),
                       Text(
                         _isTeam
-                            ? '公告频道 · 只有管理员能发言'
+                            ? '公告频道'
                             : typing
                                 ? '正在输入…'
                                 : lastSeenText(
@@ -343,7 +343,7 @@ class _ChatPageState extends State<ChatPage> {
                         },
                       ),
               ),
-              _canSpeak ? _composer() : _teamReadOnlyBar(),
+              _composer(),
             ],
           ),
               if (_holding) _recOverlay(),
@@ -1068,35 +1068,6 @@ class _ChatPageState extends State<ChatPage> {
     );
   }
 
-  /// 普通用户在公告频道看到的那条提示，替掉输入栏
-  Widget _teamReadOnlyBar() {
-    return Container(
-      decoration: BoxDecoration(
-        color: Yx.card(context),
-        border: Border(top: BorderSide(color: Yx.line(context), width: 0.7)),
-      ),
-      padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
-      child: SafeArea(
-        top: false,
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(Icons.campaign_outlined, size: 16, color: Yx.dim(context)),
-            const SizedBox(width: 8),
-            Flexible(
-              child: Text(
-                '这是公告频道，只有管理员能发言',
-                maxLines: 2,
-                textAlign: TextAlign.center,
-                style: TextStyle(fontSize: 12.5, color: Yx.dim(context)),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
   Widget _composer() {
     return Container(
       decoration: BoxDecoration(
@@ -1548,6 +1519,11 @@ class _ChatPageState extends State<ChatPage> {
 
   Future<void> _startRecord() async {
     if (_recording) return;
+    if (!_canSpeak) {
+      _toast('只有管理员能发言');
+      if (mounted) setState(() => _holding = false);
+      return;
+    }
     final rec = AudioRecorder();
     try {
       if (!await rec.hasPermission()) {
@@ -1960,6 +1936,10 @@ class _ChatPageState extends State<ChatPage> {
   }
 
   void _showAttachSheet() {
+    if (!_canSpeak) {
+      _toast('只有管理员能发言');
+      return;
+    }
     showModalBottomSheet(
       context: context,
       backgroundColor: Colors.transparent,
@@ -2431,7 +2411,9 @@ class _ChatPageState extends State<ChatPage> {
       context: context,
       builder: (c) => AlertDialog(
         title: Text(title),
-        content: Text(content, style: const TextStyle(height: 1.5)),
+        content: content.isEmpty
+            ? null
+            : Text(content, style: const TextStyle(height: 1.5)),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(c, false),
@@ -2453,11 +2435,11 @@ class _ChatPageState extends State<ChatPage> {
     return ok == true;
   }
 
-  /// 删除整条对话：自己的和对方的一起清，删完退回主页
+  /// 删除对话：只从自己手机的列表里移走，云端一条不动
   Future<void> _confirmClear(Chat chat) async {
     final ok = await _confirm(
-      title: '删除该对话',
-      content: '这条对话会彻底删掉，对方手机上的聊天记录也会一起清空，两边都找不回来。',
+      title: '确认删除该对话吗？',
+      content: '',
       okText: '删除',
       danger: true,
     );

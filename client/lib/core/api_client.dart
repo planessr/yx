@@ -180,6 +180,10 @@ class ApiClient {
     await _request('POST', '/api/v1/chats/$chatId/clear', body: {'both': both});
   }
 
+  Future<void> setChatPinned(int chatId, bool pinned) async {
+    await _request('POST', '/api/v1/chats/$chatId/pin', body: {'pinned': pinned});
+  }
+
   Future<void> removeFriend(int userId) async {
     await _request('POST', '/api/v1/friends/remove', body: {'user_id': userId});
   }
