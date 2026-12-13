@@ -216,7 +216,7 @@ class CallManager extends ChangeNotifier {
   /// 接听后迟迟连不上：先让对方重发 offer，再不行就明确报错，别一直转圈
   void _watchConnect() {
     _connectTimer?.cancel();
-    _connectTimer = Timer(const Duration(seconds: 4), () {
+    _connectTimer = Timer(const Duration(seconds: 8), () {
       if (state != CallState.connecting) return;
       if (!_answerSent && !_remoteSet) {
         // 对方的 offer 没收到：先喊它重发，同时自己也主动发一次，
@@ -224,7 +224,7 @@ class CallManager extends ChangeNotifier {
         sendSignal('webrtc_need_offer', {'call_id': callId});
         _log('没等到对方请求，改成我主动发起');
         _dialerFlow();
-        _connectTimer = Timer(const Duration(seconds: 14), () {
+        _connectTimer = Timer(const Duration(seconds: 18), () {
           if (state == CallState.connecting) {
             _fail('网络打不通，一直没连上对方（跨网通话要在服务器上配好通话中转）');
           }
@@ -360,14 +360,26 @@ class CallManager extends ChangeNotifier {
     });
   }
 
-  Future<void> _dialerFlow() async {
+  Future<void> _dialerFlow({bool fatal = true}) async {
     try {
       await _preparePeer();
       await _openMic();
-      final offer = await _pc!.createOffer({
+      var offer = await _pc!.createOffer({
         'offerToReceiveAudio': true,
         'offerToReceiveVideo': false,
       });
+      // 兜底：万一拿到的是没有任何媒体段的空 offer，补挂一次轨道再来
+      if (!(offer.sdp ?? '').contains('m=audio')) {
+        await _openMic();
+        offer = await _pc!.createOffer({
+          'offerToReceiveAudio': true,
+          'offerToReceiveVideo': false,
+        });
+      }
+      if (!(offer.sdp ?? '').contains('m=audio')) {
+        _fail('麦克风没就绪，发起不了通话，请重新打一次');
+        return;
+      }
       await _pc!.setLocalDescription(offer);
       _offerSent = true;
       sendSignal('webrtc_offer', {
@@ -378,7 +390,12 @@ class CallManager extends ChangeNotifier {
       _log('已发出连接请求');
       _offerRetry();
     } catch (e) {
-      _fail('建立连接失败：$e');
+      // 重试轮次里出错不该把整通电话打死，交给连接超时统一判死
+      if (fatal) {
+        _fail('建立连接失败：$e');
+      } else {
+        _lastError = '协商重试中：$e';
+      }
     }
   }
 
@@ -453,9 +470,10 @@ class CallManager extends ChangeNotifier {
       _pc = null;
       _answerSent = false;
       _remoteSet = false;
-      await _dialerFlow();
+      _answerReceived = false;
+      await _dialerFlow(fatal: false);
     } catch (e) {
-      _fail('重新协商失败：$e');
+      _lastError = '重新协商失败：$e';
     }
   }
 
@@ -520,21 +538,51 @@ class CallManager extends ChangeNotifier {
     };
 
     _pc = pc;
+    // 连接重建时 _local 还留着，但新连接是空的。必须把已有的音轨重新挂上，
+    // 否则 createOffer 出来的 SDP 一个媒体段都没有，setLocalDescription 会报
+    // "max-bundle configured but session description has no BUNDLE group"
+    final local = _local;
+    if (local != null) {
+      for (final t in local.getAudioTracks()) {
+        try {
+          await pc.addTrack(t, local);
+        } catch (_) {}
+      }
+    }
   }
 
   Future<void> _openMic() async {
-    if (_local != null) return;
-    final stream = await navigator.mediaDevices.getUserMedia({
-      'audio': {
-        'echoCancellation': true,
-        'noiseSuppression': true,
-        'autoGainControl': true,
-      },
-      'video': false,
-    });
-    _local = stream;
-    for (final track in stream.getAudioTracks()) {
-      await _pc?.addTrack(track, stream);
+    if (_local == null) {
+      final stream = await navigator.mediaDevices.getUserMedia({
+        'audio': {
+          'echoCancellation': true,
+          'noiseSuppression': true,
+          'autoGainControl': true,
+        },
+        'video': false,
+      });
+      _local = stream;
+    }
+    // 不管是新开的麦还是早就开着的，都确认一遍轨道已经挂在当前连接上
+    final local = _local;
+    final pc = _pc;
+    if (local != null && pc != null) {
+      final tracks = local.getAudioTracks();
+      if (tracks.isNotEmpty) {
+        try {
+          final senders = await pc.getSenders();
+          final already = senders.any(
+            (s) => s.track != null && tracks.any((t) => t.id == s.track!.id),
+          );
+          if (!already) {
+            for (final t in tracks) {
+              try {
+                await pc.addTrack(t, local);
+              } catch (_) {}
+            }
+          }
+        } catch (_) {}
+      }
     }
     // 默认走听筒，避免外放啸叫
     await Helper.setSpeakerphoneOn(false);
