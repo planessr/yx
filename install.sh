@@ -96,13 +96,10 @@ local_ip() { hostname -I 2>/dev/null | awk '{print $1}'; }
 # 默认：GitHub 直连 + 多个国内加速源，谁先成功用谁。
 # 想固定某个源：菜单里选「下载加速源」，或 export GH_PROXY=xxx
 DL_SOURCES=(
-  ""
   "https://ghfast.top/"
   "https://gh-proxy.com/"
   "https://ghproxy.net/"
-  "https://mirror.ghproxy.com/"
-  "https://gh.llkk.cc/"
-  "https://hub.gitmirror.com/"
+  ""
 )
 DL_DIRECT_ONLY=0
 
@@ -120,24 +117,92 @@ load_mirror() {
   return 0
 }
 
+# 拿文件大小，用于判断下载有没有下完（经过任意能连通的源）
+remote_size() {
+  local rel="$1" p sz
+  for p in "${DL_SOURCES[@]}"; do
+    sz=$(curl -fsIL --connect-timeout 8 --max-time 20 "${p}https://github.com/${REPO}/releases/latest/download/${rel}" 2>/dev/null \
+      | awk 'tolower($1)=="content-length:"{gsub(/\r/,"",$2); print $2}' | tail -1)
+    if [ -n "${sz:-}" ] && [ "$sz" -gt 0 ] 2>/dev/null; then echo "$sz"; return 0; fi
+  done
+  return 1
+}
+
+# 多线路同时下，谁先完整下完用谁，其余的立刻掐掉
+dl_race() {
+  local rel="$1" out="$2"; shift 2
+  local -a srcs=("$@")
+  local i=0 p f url want="" beg got
+  local -a pids=() files=()
+  want=$(remote_size "$rel" 2>/dev/null || true)
+  rm -f "$out".part*
+  for p in "${srcs[@]}"; do
+    i=$((i + 1))
+    f="$out.part$i"
+    url="${p}https://github.com/${REPO}/releases/latest/download/${rel}"
+    info "并发线路 $i/${#srcs[@]}：$([ -z "$p" ] && echo 'GitHub 直连' || echo "$p")"
+    curl -fL --connect-timeout 8 --max-time 900 -o "$f" "$url" >/dev/null 2>&1 &
+    pids+=($!)
+    files+=("$f")
+  done
+  beg=$SECONDS
+  while [ $((SECONDS - beg)) -lt 900 ]; do
+    for i in "${!pids[@]}"; do
+      if ! kill -0 "${pids[$i]}" 2>/dev/null; then
+        if [ -s "${files[$i]}" ]; then
+          got=$(stat -c%s "${files[$i]}" 2>/dev/null || echo 0)
+          if [ -z "$want" ] || [ "$got" = "$want" ]; then
+            mv -f "${files[$i]}" "$out"
+            for p in "${pids[@]}"; do kill "$p" 2>/dev/null; done
+            wait 2>/dev/null
+            rm -f "$out".part*
+            ok "第 $i 条线路先下完（$(du -h "$out" | cut -f1)），其余已停"
+            return 0
+          fi
+        fi
+      fi
+    done
+    sleep 0.3
+  done
+  for p in "${pids[@]}"; do kill "$p" 2>/dev/null; done
+  wait 2>/dev/null
+  rm -f "$out".part*
+  return 1
+}
+
 dl_release() { # dl_release <文件名> <保存到>
-  local rel="$1" out="$2" p url list=()
-  local i=0 total
+  local rel="$1" out="$2" p url i=0 total
+  local -a list=()
   load_mirror
   if [ "$DL_DIRECT_ONLY" = "1" ]; then
     list=("")
   else
+    # 测速选出的最快源排第一，其余加速源跟上，直连放最后兜底
     if [ -n "${GH_PROXY:-}" ]; then list+=("$GH_PROXY"); fi
-    list+=("${DL_SOURCES[@]}")
+    for p in "${DL_SOURCES[@]}"; do
+      [ -n "${GH_PROXY:-}" ] && [ "$p" = "${GH_PROXY:-}" ] && continue
+      list+=("$p")
+    done
   fi
   total=${#list[@]}
+
+  # 服务端程序体积十几兆，几条线路一起抢，明显更快
+  case "$rel" in
+    yingxun-server-*)
+      if [ "$total" -ge 2 ]; then
+        dl_race "$rel" "$out" "${list[@]}" && return 0
+        warn "并发线路都没下完，改成一条一条试"
+      fi
+      ;;
+  esac
+
   for p in "${list[@]}"; do
     i=$((i + 1))
     url="${p}https://github.com/${REPO}/releases/latest/download/${rel}"
     if [ -z "$p" ]; then
-      info "下载 $rel · 第 $i/$total 个源（GitHub 直连）"
+      info "下载 $rel · 第 $i/$total 条线路（GitHub 直连）"
     else
-      info "下载 $rel · 第 $i/$total 个源（$p）"
+      info "下载 $rel · 第 $i/$total 条线路（$p）"
     fi
     if command -v curl >/dev/null 2>&1; then
       curl -fL --connect-timeout 10 --max-time 900 --retry 1 -o "$out" "$url" 2>/dev/null
@@ -146,7 +211,7 @@ dl_release() { # dl_release <文件名> <保存到>
     fi
     if [ -s "$out" ]; then return 0; fi
     rm -f "$out"
-    [ "$i" -lt "$total" ] && warn "这个源没通，换下一个"
+    [ "$i" -lt "$total" ] && warn "这条没通，换下一条"
   done
   return 1
 }
@@ -663,8 +728,8 @@ do_check_update() {
 # ---------- 下载加速源 ----------
 do_mirror() {
   need_root
-  local prefixes=("" "https://ghfast.top/" "https://gh-proxy.com/" "https://ghproxy.net/" "https://mirror.ghproxy.com/" "https://gh.llkk.cc/" "https://hub.gitmirror.com/")
-  local cur="自动（先直连，不行再依次试加速源）"
+  local prefixes=("" "https://ghfast.top/" "https://gh-proxy.com/" "https://ghproxy.net/")
+  local cur="自动（加速源优先，直连兜底）"
   if [ -f "$MIRROR_FILE" ]; then
     local v; v=$(tr -d ' \t\r\n' < "$MIRROR_FILE" 2>/dev/null || true)
     [ "$v" = "direct" ] && cur="只走 GitHub 直连"
@@ -678,16 +743,13 @@ do_mirror() {
   line
   echo "  当前：${C_G}$cur${C_N}"
   echo
-  echo "  0) 自动：先直连，不通再依次试下面的加速源"
-  echo "  1) 只走 GitHub 直连（不用加速，最干净）"
-  echo "  2) ghfast.top"
+  echo "  0) 自动：先挨个试下面的加速源，全不通再走直连"
+  echo "  1) 只走 GitHub 直连（不用加速）"
+  echo "  2) ghfast.top（最快，默认推荐）"
   echo "  3) gh-proxy.com"
   echo "  4) ghproxy.net"
-  echo "  5) mirror.ghproxy.com"
-  echo "  6) gh.llkk.cc"
-  echo "  7) hub.gitmirror.com"
-  echo "  8) 自己填一个前缀"
-  echo "  9) 测一下现在能不能下载"
+  echo "  5) 自己填一个前缀"
+  echo "  6) 测速，自动选最快的那条"
   line
   read -r -p "请选择：" c
   mkdir -p "$CONF_DIR" 2>/dev/null
@@ -698,34 +760,61 @@ do_mirror() {
     1)
       printf 'direct\n' > "$MIRROR_FILE"; DL_DIRECT_ONLY=1; GH_PROXY=""
       ok "已设为只走 GitHub 直连" ;;
-    2|3|4|5|6|7)
+    2|3|4)
       local idx=$((c - 1))
       printf '%s\n' "${prefixes[$idx]}" > "$MIRROR_FILE"
       GH_PROXY="${prefixes[$idx]}"; DL_DIRECT_ONLY=0
       ok "已设好：${prefixes[$idx]}" ;;
-    8)
+    5)
       read -r -p "输入前缀（例如 https://ghfast.top/）：" mp
       if [ -z "${mp:-}" ]; then warn "没填，保持原样"; return 0; fi
       case "$mp" in */) ;; *) mp="$mp/" ;; esac
       printf '%s\n' "$mp" > "$MIRROR_FILE"
       GH_PROXY="$mp"; DL_DIRECT_ONLY=0
       ok "已设好：$mp" ;;
-    9)
-      do_mirror_test ;;
+    6)
+      do_speedtest ;;
     *) warn "没有这个选项" ;;
   esac
 }
 
-do_mirror_test() {
-  local tmp
-  tmp=$(mktemp)
+# 逐个源跑一遍，谁快用谁，结果记下来
+do_speedtest() {
+  need_root
+  local -a srcs=("" "https://ghfast.top/" "https://gh-proxy.com/" "https://ghproxy.net/")
+  local p t name best="" bestt=""
   echo
-  if dl_release version.txt "$tmp"; then
-    ok "能下载，GitHub 上最新版本号：$(tr -d ' \t\r\n' < "$tmp")"
-  else
-    err "这个源下不动，换一个再试"
+  info "测速中：每个源各下一遍 install.sh（约 30KB），看完再选，别急"
+  line
+  for p in "${srcs[@]}"; do
+    if [ -z "$p" ]; then name="GitHub 直连"; else name="$p"; fi
+    printf "  %-28s " "$name"
+    t=$(curl -fsSL -o /dev/null --connect-timeout 6 --max-time 30 -w "%{time_total}" \
+      "${p}https://github.com/${REPO}/releases/latest/download/install.sh" 2>/dev/null) || t=""
+    if [ -z "$t" ]; then
+      echo "连不上"
+      continue
+    fi
+    printf "%s 秒\n" "$t"
+    if [ -z "$bestt" ] || awk "BEGIN{exit !($t < $bestt)}"; then
+      bestt="$t"; best="$p"
+    fi
+  done
+  line
+  if [ -z "$bestt" ]; then
+    err "一个都没测通，先看看这台机器能不能上外网"
+    return 1
   fi
-  rm -f "$tmp"
+  mkdir -p "$CONF_DIR" 2>/dev/null
+  if [ -z "$best" ]; then
+    printf 'direct\n' > "$MIRROR_FILE"
+    DL_DIRECT_ONLY=1; GH_PROXY=""
+    ok "最快是 GitHub 直连（${bestt} 秒），已记下"
+  else
+    printf '%s\n' "$best" > "$MIRROR_FILE"
+    DL_DIRECT_ONLY=0; GH_PROXY="$best"
+    ok "最快是 $best（${bestt} 秒），已记下，以后下载都走它"
+  fi
   echo
 }
 
