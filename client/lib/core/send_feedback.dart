@@ -50,7 +50,16 @@ class SendFeedback {
 
   static AudioPlayer? _player;
   static String? _loaded;
-  static bool _broken = false;
+
+  /// 播放失败不永久禁用：只累计次数并冷却一会儿再试。
+  /// 以前一次失败就永久哑掉，直到杀进程重开，表现就是"怎么设都不响"。
+  static int _failCount = 0;
+  static int _lastFailAt = 0;
+  static bool get _cooling {
+    if (_failCount < 3) return false;
+    final gap = DateTime.now().millisecondsSinceEpoch - _lastFailAt;
+    return gap < 20000;
+  }
 
   static String get soundLabel =>
       sounds.firstWhere((s) => s.id == sound, orElse: () => sounds.first).label;
@@ -115,8 +124,8 @@ class SendFeedback {
   }
 
   static Future<bool> _playAsset(String asset, double vol) async {
-    if (_broken) return false;
-    final p = _player ??= AudioPlayer();
+    if (_cooling) return false;
+    var p = _player ??= AudioPlayer();
     try {
       if (_loaded != asset) {
         await p.setAsset(asset);
@@ -124,17 +133,32 @@ class SendFeedback {
       }
       await p.setVolume(vol);
       await p.seek(Duration.zero);
+      // 上一句还没播完就再点一次时，play() 会直接返回，声音就没了
+      if (p.playing) {
+        await p.pause();
+        await p.seek(Duration.zero);
+      }
       p.play();
+      _failCount = 0;
       return true;
     } catch (_) {
-      _broken = true;
+      _failCount++;
+      _lastFailAt = DateTime.now().millisecondsSinceEpoch;
+      // 播放器对象坏掉时扔掉换一个，别一直复用一个坏实例
+      if (_failCount >= 3) {
+        try {
+          p.dispose();
+        } catch (_) {}
+        _player = null;
+        _loaded = null;
+      }
       return false;
     }
   }
 
   /// 提前装载好，第一次发消息就不会卡一下（只装载，不出声）
   static void warmUp() {
-    if (!enabled || _broken) return;
+    if (!enabled || _cooling) return;
     final asset = 'assets/sounds/$sound.wav';
     if (_loaded == asset) return;
     final p = _player ??= AudioPlayer();
@@ -142,7 +166,8 @@ class SendFeedback {
       _loaded = asset;
       await p.setVolume(0.55);
     }).catchError((_) {
-      _broken = true;
+      _failCount++;
+      _lastFailAt = DateTime.now().millisecondsSinceEpoch;
     });
   }
 

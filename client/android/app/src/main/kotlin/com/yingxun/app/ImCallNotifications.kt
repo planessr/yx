@@ -22,7 +22,7 @@ object ImCallNotifications {
 
     private const val PREFS = "im_prefs"
     private const val KEY_RING = "call_ring"
-    private const val CHANNEL_PREFIX = "im_call_"
+    private const val CHANNEL_PREFIX = "im_call_v4_"
 
     /** 可选来电铃声，id 对应 res/raw/ring_<id> */
     val RING_SOUNDS = listOf("wood", "uke", "edm")
@@ -51,6 +51,13 @@ object ImCallNotifications {
         val id = CHANNEL_PREFIX + ringtone(ctx)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            val existing = nm.getNotificationChannel(id)
+            if (existing != null && existing.sound == null) {
+                try {
+                    nm.deleteNotificationChannel(id)
+                } catch (_: Exception) {
+                }
+            }
             if (nm.getNotificationChannel(id) == null) {
                 val uri = Uri.parse("android.resource://" + ctx.packageName + "/" + resOf(ringtone(ctx)))
                 val ch = NotificationChannel(id, "语音通话", NotificationManager.IMPORTANCE_HIGH).apply {
@@ -104,7 +111,8 @@ object ImCallNotifications {
         val keep = channelFor(ctx)
         try {
             for (ch in nm.notificationChannels) {
-                if (ch.id.startsWith(CHANNEL_PREFIX) && ch.id != keep) {
+                val legacy = ch.id.startsWith(CHANNEL_PREFIX) || ch.id.startsWith("im_call_")
+                if (legacy && ch.id != keep) {
                     nm.deleteNotificationChannel(ch.id)
                 }
             }

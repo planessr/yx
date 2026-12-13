@@ -1,1 +1,0 @@
-rsync: [sender] send_files failed to open "/home/user/Doubao/chats/38459631115949058/.tmp-tool-results/.fuse4214806301276549058": Stale file handle (116)

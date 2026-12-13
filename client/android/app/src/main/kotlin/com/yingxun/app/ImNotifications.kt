@@ -18,7 +18,7 @@ object ImNotifications {
     const val CHANNEL_SERVICE = "im_service"
     // Android 8 之后渠道的铃声改不了，所以每种提示音各用一个渠道，
     // 切换时只保留选中的那个，系统设置里始终只有一个"新消息"
-    private const val CHANNEL_PREFIX = "im_msg_"
+    private const val CHANNEL_PREFIX = "im_msg_v4_"
     const val SERVICE_NOTIFICATION_ID = 1001
 
     /** 可选的新消息提示音：id 与 res/raw 里的文件名一致 */
@@ -106,7 +106,8 @@ object ImNotifications {
         val keep = channelFor(ctx)
         try {
             for (ch in nm.notificationChannels) {
-                if (ch.id.startsWith(CHANNEL_PREFIX) && ch.id != keep) {
+                val legacy = ch.id.startsWith(CHANNEL_PREFIX) || ch.id.startsWith("im_msg_")
+                if (legacy && ch.id != keep) {
                     nm.deleteNotificationChannel(ch.id)
                 }
             }
@@ -120,7 +121,16 @@ object ImNotifications {
     fun ensureMessageChannel(ctx: Context, id: String, soundId: String) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
         val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        if (nm.getNotificationChannel(id) != null) return
+        val existing = nm.getNotificationChannel(id)
+        if (existing != null) {
+            // 渠道一旦建好，声音和震动就锁死在系统里，代码再改也没用。
+            // 如果这个渠道现在是哑的（sound 为空），删掉重建，否则用户怎么调设置都不响。
+            if (existing.sound != null) return
+            try {
+                nm.deleteNotificationChannel(id)
+            } catch (_: Exception) {
+            }
+        }
         // 直接引用资源，别用 getIdentifier：动态查名字会被资源压缩当成没用到删掉
         val resId = when (soundId) {
             "drop" -> R.raw.msg_drop

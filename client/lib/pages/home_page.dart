@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../core/app_state.dart';
 import '../core/update_service.dart';
@@ -51,11 +52,22 @@ class _HomePageState extends State<HomePage> {
     showUpdateDialog(context, info);
   }
 
-  /// 安卓上第一次进来如果通知权限还没给，主动引导一次
+  /// 安卓上进来时检查后台相关权限，缺了就直接把设置页推出来。
+  /// 以前只检查通知权限，全屏通知和悬浮窗没开时后台来电不弹，也不会有人提醒。
   Future<void> _guidePermissions() async {
     if (!NativeBridge.supported || _guideShown) return;
-    final ok = await NativeBridge.hasNotificationPermission();
-    if (ok || !mounted) return;
+    final notify = await NativeBridge.hasNotificationPermission();
+    final fullScreen = await NativeBridge.canUseFullScreenIntent();
+    final overlay = await NativeBridge.canDrawOverlays();
+    if (notify && fullScreen && overlay) return;
+    // 一天最多提醒一次，别每次打开都糊一脸
+    try {
+      final p = await SharedPreferences.getInstance();
+      final today = DateTime.now().toIso8601String().substring(0, 10);
+      if (p.getString('perm_guide_day') == today) return;
+      await p.setString('perm_guide_day', today);
+    } catch (_) {}
+    if (!mounted) return;
     _guideShown = true;
     Navigator.of(
       context,
