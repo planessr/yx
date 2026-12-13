@@ -83,9 +83,58 @@
   .toast.show{opacity:1}
   .toast.ok{border-color:var(--accent);color:var(--accent)}
   .toast.err{border-color:var(--danger);color:var(--danger)}
-  @media(max-width:640px){
-    .wrap{padding:14px} header{padding:12px 14px}
-    table{font-size:12px} th:nth-child(5),td:nth-child(5){display:none}
+  /* 手机上把表格摊成卡片，横着滚没人愿意看 */
+  table.cards{font-size:13.5px}
+  td .acts button.tiny{padding:3px 9px;font-size:11.5px}
+  .m{position:relative}
+  .m .del{position:absolute;right:6px;top:6px;opacity:.35;padding:2px 7px;font-size:11px;
+    background:transparent;border:1px solid var(--line);color:var(--danger);border-radius:6px}
+  .m:hover .del{opacity:1}
+  .chathead{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px}
+  .chathead .who{font-size:14px;font-weight:600}
+  .chathead .sid{color:var(--dim);font-size:12px}
+
+  @media(max-width:760px){
+    .wrap{padding:12px 12px 40px}
+    header{padding:10px 12px;flex-wrap:wrap;gap:8px}
+    header h1{font-size:15px}
+    .tabs{flex-wrap:nowrap;overflow-x:auto;gap:6px;margin-left:-12px;margin-right:-12px;
+      padding:0 12px 6px;-webkit-overflow-scrolling:touch;scrollbar-width:none}
+    .tabs::-webkit-scrollbar{display:none}
+    .tab{flex:none;padding:7px 13px;font-size:13px}
+    .panel{padding:13px 13px;border-radius:10px}
+    .stats{grid-template-columns:repeat(2,1fr);gap:8px}
+    .stat{padding:11px 12px}
+    .stat .v{font-size:19px}
+    .row{gap:8px}
+    .row>*{flex:1 1 auto}
+    .row>button{flex:0 1 auto;max-width:100%}
+    .row>.grow{flex:1 1 100%}
+    .grow{flex:1 1 100%}
+    input,select,textarea,button{font-size:14px}  /* 小于 16px 在手机上会被放大 */
+
+    /* 卡片化 */
+    table.cards thead{display:none}
+    table.cards,table.cards tbody,table.cards tr,table.cards td{display:block;width:100%}
+    table.cards tr{border:1px solid var(--line);border-radius:10px;padding:10px 12px;
+      margin-bottom:10px;background:var(--bg2)}
+    table.cards tr:hover td{background:transparent}
+    table.cards td{border:none;padding:3px 0;display:flex;gap:10px;align-items:center;
+      justify-content:space-between}
+    table.cards td::before{content:attr(data-label);color:var(--dim);font-size:12px;flex:none}
+    table.cards td.hide-sm{display:none}
+    table.cards td[data-label="操作"]{padding-top:9px;display:block}
+    table.cards td[data-label="操作"]::before{display:none}
+    table.cards td[data-label="操作"] .acts{justify-content:flex-end}
+
+    .msgs{max-height:56vh;padding:10px}
+    .m{max-width:100%}
+    .login-box{width:auto;max-width:none;margin:0 16px}
+    .toast{left:12px;right:12px;transform:none;bottom:16px;text-align:center}
+  }
+  @media(max-width:420px){
+    .stat .v{font-size:17px}
+    .stat .k{font-size:11px}
   }
 </style>
 </head>
@@ -146,7 +195,7 @@
           <button class="ghost" onclick="document.getElementById('q').value='';loadUsers(1)">重置</button>
         </div>
         <div style="overflow-x:auto">
-          <table>
+          <table class="cards">
             <thead><tr>
               <th>ID</th><th>用户名</th><th>昵称</th><th>消息数</th><th>最后在线</th><th>状态</th><th>操作</th>
             </tr></thead>
@@ -227,11 +276,14 @@
       </div>
       <div id="chatBody" class="hidden">
         <div class="panel">
+          <h2>某人的全部对话</h2>
+          <div class="hint">在上面「用户管理」里点某人的「对话」最省事；也可以直接填用户 ID。会话按对方分组，可逐个查看、清空。</div>
           <div class="row">
-            <div style="width:140px"><input id="chatUserID" type="number" min="1" placeholder="用户 ID"></div>
+            <div class="grow"><input id="chatUserID" type="number" min="1" inputmode="numeric" placeholder="用户 ID"></div>
             <button onclick="loadChats()">查看他的会话</button>
           </div>
-          <div id="chatList" style="margin-top:14px"></div>
+          <div id="chatWho" class="chathead" style="margin-top:12px"></div>
+          <div id="chatList" style="margin-top:6px"></div>
         </div>
         <div class="panel hidden" id="msgPanel">
           <h2 id="msgTitle">消息</h2>
@@ -677,11 +729,14 @@ async function saveMirrors(){
 
 /* ---------- 用户 ---------- */
 let curPage = 1;
+let overviewUsers = [];
+
 async function loadUsers(page){
   curPage = page || 1;
   const q = document.getElementById('q').value.trim();
   try{
     const d = await api(`/users?page=${curPage}&q=${encodeURIComponent(q)}`);
+    overviewUsers = d.users || [];
     const rows = d.users.map(u=>{
       const st = u.status === 'banned'
         ? '<span class="badge ban">已封禁</span>'
@@ -691,14 +746,16 @@ async function loadUsers(page){
         `<button onclick="setStatus(${u.id},'${u.status==='banned'?'active':'banned'}')">${u.status==='banned'?'解封':'封禁'}</button>`;
       const delBtn = u.is_admin ? '' : `<button class="btn-danger" onclick="delUser(${u.id},'${esc(u.username)}')">删除</button>`;
       const adminBtn = `<button onclick="setAdmin(${u.id},${!u.is_admin},'${esc(u.username)}')">${u.is_admin?'取消管理员':'设为管理员'}</button>`;
+      const chatBtn = `<button class="tiny" onclick="openUserChats(${u.id}, this)" data-name="${esc(u.nickname||u.username)}">对话</button>`;
       return `<tr>
-        <td>${u.id}</td>
-        <td>${esc(u.username)}${adminTag}</td>
-        <td>${esc(u.nickname)}</td>
-        <td>${(u.message_count||0).toLocaleString()}</td>
-        <td>${timeStr(u.last_seen)}</td>
-        <td>${st}</td>
-        <td><div class="acts">
+        <td data-label="ID">${u.id}</td>
+        <td data-label="用户名">${esc(u.username)}${adminTag}</td>
+        <td data-label="昵称">${esc(u.nickname)}</td>
+        <td data-label="消息数">${(u.message_count||0).toLocaleString()}</td>
+        <td data-label="最后在线">${timeStr(u.last_seen)}</td>
+        <td data-label="状态">${st}</td>
+        <td data-label="操作"><div class="acts">
+          ${chatBtn}
           ${banBtn}
           <button onclick="editUser(${u.id},'${esc(u.username)}','${esc(u.nickname)}')">编辑资料</button>
           <button onclick="resetPwd(${u.id},'${esc(u.username)}')">重置密码</button>
@@ -852,30 +909,79 @@ async function toggleView(){
 async function loadChats(){
   const id = Number(document.getElementById('chatUserID').value);
   if(!id){ toast('请填写用户 ID','err'); return; }
+  const who = document.getElementById('chatWho');
   try{
     const list = await api('/chats?user_id='+id);
+    const user = (overviewUsers||[]).find(u=>u.id===id);
+    who.innerHTML = `<span class="who">用户 #${id}${user?' · '+esc(user.nickname||user.username):''}</span>
+      <span class="sid">共 ${list.length} 个会话</span>`;
     document.getElementById('chatList').innerHTML = list.length
-      ? `<table><thead><tr><th>会话</th><th>对方</th><th>消息数</th><th>最后更新</th><th></th></tr></thead><tbody>` +
+      ? `<table class="cards"><thead><tr><th>会话</th><th>对方</th><th>消息数</th><th>最后更新</th><th>操作</th></tr></thead><tbody>` +
         list.map(c=>`<tr>
-          <td>#${c.id}</td><td>${esc(c.peer||'—')}</td><td>${c.message_count}</td>
-          <td>${timeStr(c.updated_at)}</td>
-          <td><button onclick="loadMsgs(${c.id},'${esc(c.peer||'')}')">查看</button></td>
+          <td data-label="会话">#${c.id}</td>
+          <td data-label="对方">${esc(c.peer||'—')}</td>
+          <td data-label="消息数">${c.message_count}</td>
+          <td data-label="最后更新">${timeStr(c.updated_at)}</td>
+          <td data-label="操作"><div class="acts">
+            <button onclick="loadMsgs(${c.id}, this)" data-peer="${esc(c.peer||'')}">查看</button>
+            <button class="btn-danger" onclick="purgeChatByID(${c.id}, this)" data-peer="${esc(c.peer||'')}">清空</button>
+          </div></td>
         </tr>`).join('') + '</tbody></table>'
       : '<div style="color:var(--dim);padding:16px">这个用户还没有会话</div>';
+    document.getElementById('msgPanel').classList.add('hidden');
   }catch(e){ toast(e.message,'err'); }
 }
 
-async function loadMsgs(chatID, peer){
+/** 从用户列表直接跳转过来看他跟每个人的对话 */
+function openUserChats(id, btn){
+  switchTab('chats');
+  if(!overview || !document.getElementById('chatBody')) return;
+  const body = document.getElementById('chatBody');
+  document.getElementById('chatUserID').value = id;
+  document.getElementById('chatWho').innerHTML =
+    `<span class="who">用户 #${id}${btn&&btn.dataset.name?' · '+esc(btn.dataset.name):''}</span>`;
+  if(body.classList.contains('hidden')){
+    toast('先把上面的「允许查看」打开','err');
+    return;
+  }
+  loadChats();
+}
+
+/** 清空一个会话：消息、附件、成员、会话本身全删 */
+async function purgeChatByID(id, btn){
+  const peer = btn && btn.dataset.peer ? btn.dataset.peer : '对方';
+  if(!confirm(`清空会话 #${id}（与 ${peer}）？\n消息、图片、语音全部删除，不可恢复。`)) return;
+  try{
+    const r = await api('/chat/purge', {method:'POST', body:{chat_id:id}});
+    toast(`已清空，删掉 ${r.deleted_messages||0} 条消息`,'ok');
+    loadChats();
+  }catch(e){ toast(e.message,'err'); }
+}
+
+/** 删单条消息 */
+async function delMsg(id, el){
+  if(!confirm('删除这条消息？不可恢复。')) return;
+  try{
+    await api('/message/delete', {method:'POST', body:{message_id:id}});
+    if(el && el.parentElement) el.parentElement.remove();
+    toast('已删除','ok');
+  }catch(e){ toast(e.message,'err'); }
+}
+
+async function loadMsgs(chatID, btn){
+  const peer = btn && btn.dataset.peer ? btn.dataset.peer : '';
   try{
     const d = await api(`/messages?chat_id=${chatID}`);
     document.getElementById('msgPanel').classList.remove('hidden');
-    document.getElementById('msgTitle').textContent = `会话 #${chatID} 与 ${peer}`;
+    document.getElementById('msgTitle').textContent = `会话 #${chatID}${peer?' 与 '+peer:''}`;
     document.getElementById('msgList').innerHTML = d.messages.length
       ? d.messages.map(m=>`<div class="m">
+          <button class="del" onclick="delMsg(${m.id}, this)">删除</button>
           <div><span class="who">${esc(m.sender||'用户'+m.sender_id)}</span><span class="t">${timeStr(m.created_at)}</span></div>
           <div class="body">${esc(m.text)}</div>
         </div>`).join('')
       : '<div style="color:var(--dim);padding:12px">没有消息</div>';
+    document.getElementById('msgPanel').scrollIntoView({behavior:'smooth', block:'start'});
   }catch(e){ toast(e.message,'err'); }
 }
 
