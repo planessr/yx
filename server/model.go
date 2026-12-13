@@ -18,6 +18,9 @@ type User struct {
 	IsAdmin bool   `json:"is_admin,omitempty"`
 	// 仅管理面板返回，普通接口不带
 	MessageCount int64 `json:"message_count,omitempty"`
+	// 客户端上报的版本，只有管理面板会用到
+	AppVersion string `json:"app_version,omitempty"`
+	AppOS      string `json:"app_os,omitempty"`
 	ChatCount    int   `json:"chat_count,omitempty"`
 }
 

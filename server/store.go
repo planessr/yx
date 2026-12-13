@@ -113,6 +113,12 @@ CREATE TABLE IF NOT EXISTS cleanup_log (
 	if err := s.ensureColumn("users", "status", "TEXT NOT NULL DEFAULT 'active'"); err != nil {
 		return err
 	}
+	if err := s.ensureColumn("users", "app_version", "TEXT NOT NULL DEFAULT ''"); err != nil {
+		return err
+	}
+	if err := s.ensureColumn("users", "app_os", "TEXT NOT NULL DEFAULT ''"); err != nil {
+		return err
+	}
 	if err := s.ensureColumn("users", "is_admin", "INTEGER NOT NULL DEFAULT 0"); err != nil {
 		return err
 	}
@@ -191,6 +197,12 @@ func (s *Store) GetUserByUsername(username string) (*User, string, error) {
 		return nil, "", err
 	}
 	return &u, hash, nil
+}
+
+// 记下客户端当前跑的版本，运营看一眼就知道谁还没更
+func (s *Store) SetAppVersion(id int64, version, osName string) error {
+	_, err := s.db.Exec(`UPDATE users SET app_version=?, app_os=? WHERE id=?`, version, osName, id)
+	return err
 }
 
 func (s *Store) GetUserByID(id int64) (*User, error) {

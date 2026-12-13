@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:http/http.dart' as http;
 
 import '../models/models.dart';
+import 'build_info.dart';
 
 /// 直传凭证：往 uploadUrl 推文件，成功后用 id 发消息
 class PresignTicket {
@@ -36,6 +37,9 @@ class ApiClient {
 
   Map<String, String> get _headers => {
         'Content-Type': 'application/json; charset=utf-8',
+        // 服务端据此在后台显示每个人装的是哪个版本
+        'X-App-Version': kBuildSha,
+        'X-App-OS': 'android',
         if (token != null) 'Authorization': 'Bearer $token',
       };
 

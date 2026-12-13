@@ -23,8 +23,9 @@ func (s *Server) handleDownloadApk(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// 两个位置都找：数据根目录和 data 目录
+	// 后台传上来的包优先，其次才是缓存和旧位置
 	candidates := []string{
+		s.releaseApkPath(),
 		filepath.Join(s.uploadDir, "..", name),
 		filepath.Join(s.uploadDir, name),
 		filepath.Join(".", name),
@@ -39,7 +40,11 @@ func (s *Server) handleDownloadApk(w http.ResponseWriter, r *http.Request) {
 	if path == "" {
 		// 本机没有就去拉一份存下来。客户端拿到 200 就能直接下，
 		// 以后再有人更新直接命中缓存，不用再碰 GitHub
-		p, err := s.ensureApkFile(name)
+		want := s.store.GetSetting("release_version")
+		if rel := s.hostedRelease(); rel != nil {
+			want = rel.Version
+		}
+		p, err := s.ensureApkFile(name, want)
 		if err != nil {
 			log.Printf("[下载] 安装包拉取失败：%v", err)
 			fail(w, 503, "安装包正在准备，请稍后再试")

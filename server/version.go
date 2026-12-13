@@ -148,10 +148,20 @@ func fetchManifest(mirrors []string) *updateManifest {
 }
 
 // GET /api/v1/version  不需要登录，未登录也能检查更新
+//
+// 流程：先问 GitHub 现在是什么版本
+//   已有同版本托管包 → 直接把对象存储的地址发下去，客户端从 CDN 拉
+//   发现新版本     → 后台去 GitHub 加速代理拉包、推对象存储，
+//                    这一次先把 GitHub 源给它，下一次就都走 CDN 了
 func (s *Server) handleVersion(w http.ResponseWriter, r *http.Request) {
-	mirrorsList := s.mirrorList()
-	m := fetchManifest(mirrorsList)
+	m := fetchManifest(s.mirrorList())
+
+	// GitHub 那边问不到，但服务器上已经备好了一版，照样能发
 	if m == nil {
+		if rel := s.hostedRelease(); rel != nil {
+			s.replyHosted(w, rel)
+			return
+		}
 		fail(w, http.StatusServiceUnavailable, "拿不到版本信息，稍后再试")
 		return
 	}
@@ -160,10 +170,19 @@ func (s *Server) handleVersion(w http.ResponseWriter, r *http.Request) {
 	if apk == "" {
 		apk = "yingxun.apk"
 	}
-	// 有人来查版本，说明马上可能有人要下，先在服务器上备好
-	s.warmApkAsync(apk)
-	direct := ghReleaseBase + apk
 
+	// 这个版本已经在服务器上了，客户端直接走 CDN
+	if rel := s.hostedRelease(); rel != nil && rel.Version == m.Version {
+		s.prepareAsync(m.Version, apk, m.Notes)
+		s.replyHosted(w, rel)
+		return
+	}
+
+	// 新版本：后台开始拉包并推到对象存储
+	s.prepareAsync(m.Version, apk, m.Notes)
+
+	mirrorsList := s.mirrorList()
+	direct := ghReleaseBase + apk
 	mirrors := make([]string, 0, len(mirrorsList)+1)
 	mirrors = append(mirrors, direct)
 	for _, prefix := range mirrorsList {
@@ -178,5 +197,26 @@ func (s *Server) handleVersion(w http.ResponseWriter, r *http.Request) {
 		"apk":     apk,
 		"mirrors": mirrors,
 		"proxies": mirrorsList,
+		// 告诉客户端：这个版本服务器还在准备，别急
+		"preparing": true,
+	})
+}
+
+// 托管版本的回包：有 CDN 就给 CDN，没有就让客户端从本机下
+func (s *Server) replyHosted(w http.ResponseWriter, rel *hostedRelease) {
+	mirrors := []string{}
+	if u := s.releaseCDNURL(); u != "" {
+		mirrors = append(mirrors, u)
+	}
+	ok(w, map[string]interface{}{
+		"version": rel.Version,
+		"date":    rel.Date,
+		"notes":   rel.Notes,
+		"size":    rel.Size,
+		"apk":     rel.Apk,
+		"mirrors": mirrors,
+		"proxies": []string{},
+		"hosted":  true,
+		"storage": rel.Key != "",
 	})
 }

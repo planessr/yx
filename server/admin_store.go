@@ -112,7 +112,8 @@ func (s *Store) AdminListUsers(q string, offset, limit int) ([]*User, int, error
 	}
 
 	sqlStr := `SELECT id,username,nickname,avatar,created_at,last_seen,
-		COALESCE(status,'active'),COALESCE(is_admin,0) FROM users` + where +
+		COALESCE(status,'active'),COALESCE(is_admin,0),
+		COALESCE(app_version,''),COALESCE(app_os,'') FROM users` + where +
 		` ORDER BY id DESC LIMIT ? OFFSET ?`
 	args = append(args, limit, offset)
 
@@ -127,7 +128,8 @@ func (s *Store) AdminListUsers(q string, offset, limit int) ([]*User, int, error
 		var u User
 		var isAdmin int
 		if err := rows.Scan(&u.ID, &u.Username, &u.Nickname, &u.Avatar,
-			&u.CreatedAt, &u.LastSeen, &u.Status, &isAdmin); err != nil {
+			&u.CreatedAt, &u.LastSeen, &u.Status, &isAdmin,
+			&u.AppVersion, &u.AppOS); err != nil {
 			return nil, 0, err
 		}
 		u.IsAdmin = isAdmin == 1

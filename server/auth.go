@@ -76,6 +76,8 @@ func (s *Server) authMiddleware(next http.HandlerFunc) http.HandlerFunc {
 			fail(w, 403, "账号已被封禁")
 			return
 		}
+		// 顺手记下客户端跑的版本，后台可以据此看谁还没更新
+		s.noteClientVersion(uid, r)
 		next(w, r.WithContext(context.WithValue(r.Context(), ctxUserID, uid)))
 	}
 }

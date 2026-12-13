@@ -50,6 +50,7 @@ func main() {
 	}
 	initCos()
 	srv.applyCosFromSettings()
+	srv.applyApkStorageFromSettings()
 
 	// 好友、邀请码、资料相关的新表
 	if err := store.friendMigrate(); err != nil {
@@ -195,6 +196,15 @@ func main() {
 	mux.HandleFunc("GET /admin/api/storage", srv.adminAuth(srv.handleAdminGetStorage))
 	mux.HandleFunc("POST /admin/api/storage", srv.adminAuth(srv.handleAdminSetStorage))
 	mux.HandleFunc("POST /admin/api/storage/test", srv.adminAuth(srv.handleAdminTestStorage))
+	mux.HandleFunc("GET /admin/api/release", srv.adminAuth(srv.handleAdminGetRelease))
+	mux.HandleFunc("GET /admin/api/release/storage", srv.adminAuth(srv.handleAdminApkStorage))
+	mux.HandleFunc("POST /admin/api/release/storage", srv.adminAuth(srv.handleAdminSetApkStorage))
+	mux.HandleFunc("POST /admin/api/release/storage/test", srv.adminAuth(srv.handleAdminTestApkStorage))
+	mux.HandleFunc("POST /admin/api/release/repush", srv.adminAuth(srv.handleAdminReleaseRepush))
+	mux.HandleFunc("POST /admin/api/release/pull", srv.adminAuth(srv.handleAdminReleasePull))
+	mux.HandleFunc("POST /admin/api/release/upload", srv.adminAuth(srv.handleAdminReleaseUpload))
+	mux.HandleFunc("POST /admin/api/release/meta", srv.adminAuth(srv.handleAdminReleaseMeta))
+	mux.HandleFunc("POST /admin/api/release/clear", srv.adminAuth(srv.handleAdminReleaseClear))
 	mux.HandleFunc("GET /admin/api/update", srv.adminAuth(srv.handleAdminGetUpdate))
 	mux.HandleFunc("POST /admin/api/update", srv.adminAuth(srv.handleAdminSetUpdate))
 	mux.HandleFunc("GET /admin/api/cleanup/config", srv.adminAuth(srv.handleAdminGetCleanup))

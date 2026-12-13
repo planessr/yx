@@ -22,6 +22,9 @@ class UpdateInfo {
   /// 最新的提交还没打包完成：能提示，但装完可能还是旧的
   final bool building;
 
+  /// 服务端已经在对象存储备好了这一版，mirrors 里就是 CDN 地址
+  final bool hosted;
+
   UpdateInfo({
     required this.version,
     required this.date,
@@ -30,6 +33,7 @@ class UpdateInfo {
     required this.apk,
     required this.mirrors,
     this.building = false,
+    this.hosted = false,
   });
 
   String get sizeText {
@@ -48,6 +52,7 @@ class UpdateInfo {
       size: (j['size'] as num?)?.toInt() ?? 0,
       apk: (j['apk'] ?? 'yingxun.apk').toString(),
       mirrors: (j['mirrors'] as List?)?.map((e) => e.toString()).toList() ?? [],
+      hosted: j['hosted'] == true,
     );
   }
 }
@@ -157,19 +162,34 @@ class UpdateService {
       throw Exception('线路都不通');
     }
 
-    // 提交哈希就是版本号
-    final version = commit?.sha ?? manifest!.version;
+    // 后台自己发布的版本，服务器说了算：GitHub 那边有没有新提交都不管
+    if (manifest?.hosted == true) {
+      final v = manifest!.version;
+      lastRemote = v;
+      if (v == kBuildSha) return null;
+      return manifest;
+    }
+
+    // 服务端已经托管发布了就用它的版本号，这是最终口径；
+    // 没托管才退回「仓库最新提交」那套判断
+    final hosted = manifest?.hosted == true;
+    final version = hosted ? manifest!.version : (commit?.sha ?? manifest!.version);
     lastRemote = version;
     if (version == kBuildSha) return null;
 
     // 清单里的版本落后于最新提交，说明这次提交还在打包
-    final building = commit != null &&
+    final building = !hosted &&
+        commit != null &&
         manifest != null &&
         manifest.version != commit.sha;
 
-    final notes = (commit != null && commit.lines.isNotEmpty)
-        ? commit.lines
-        : (manifest?.notes ?? const <String>[]);
+    final notes = hosted
+        ? (manifest!.notes.isNotEmpty
+            ? manifest!.notes
+            : (commit?.lines ?? const <String>[]))
+        : ((commit != null && commit.lines.isNotEmpty)
+            ? commit.lines
+            : (manifest?.notes ?? const <String>[]));
 
     return UpdateInfo(
       version: version,
@@ -177,10 +197,13 @@ class UpdateService {
       notes: notes,
       size: manifest?.size ?? 0,
       apk: manifest?.apk ?? 'yingxun.apk',
-      mirrors: manifest?.mirrors.isNotEmpty == true
+      mirrors: hosted
           ? manifest!.mirrors
-          : _defaultMirrorUrls(manifest?.apk ?? 'yingxun.apk'),
+          : (manifest?.mirrors.isNotEmpty == true
+              ? manifest!.mirrors
+              : _defaultMirrorUrls(manifest?.apk ?? 'yingxun.apk')),
       building: building,
+      hosted: hosted,
     );
   }
 
@@ -418,9 +441,13 @@ class UpdateService {
     // 第一条永远是自家服务器：国内线路几秒就下完，
     // 不用再去试 GitHub 那些时通时不通的加速源
     final urls = <String>[
+      // 服务端现签的 CDN 地址（对象存储），最快
+      ...info.mirrors.where((u) => u.startsWith('http')),
+      // 服务器直发兜底
       '${AppState.currentServer}/download/${info.apk}',
       ...ranked.map((e) => e.url),
-      if (ranked.isEmpty) 'https://github.com/planessr/yx/releases/latest/download/${info.apk}',
+      if (ranked.isEmpty && info.mirrors.isEmpty)
+        'https://github.com/planessr/yx/releases/latest/download/${info.apk}',
     ];
 
     var lastErr = '';
@@ -432,7 +459,7 @@ class UpdateService {
         await _downloadOne(
           urls[i], dest, total, onProgress, isCancelled,
           firstByteTimeout: i == 0
-              ? const Duration(seconds: 100)
+              ? Duration(seconds: info.hosted ? 60 : 100)
               : const Duration(seconds: 25),
         );
         if (isCancelled?.call() ?? false) throw Exception('已取消');

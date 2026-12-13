@@ -26,6 +26,7 @@ const apkFetchCooldown = 3 * time.Minute
 
 func (s *Server) apkPaths(name string) []string {
 	return []string{
+		s.releaseApkPath(),
 		filepath.Join(s.uploadDir, "..", name),
 		filepath.Join(s.uploadDir, name),
 		filepath.Join(".", name),
@@ -43,25 +44,36 @@ func (s *Server) findApk(name string) string {
 	return ""
 }
 
-// 确保本地有安装包：没有就从 GitHub / 加速源拉一份存下来
-func (s *Server) ensureApkFile(name string) (string, error) {
-	if p := s.findApk(name); p != "" {
-		return p, nil
+// 确保本地有安装包：没有就从 GitHub / 加速源拉一份存下来。
+// version 用来判断本地这份是不是当前版本，传空就不校验。
+func (s *Server) ensureApkFile(name string, version string) (string, error) {
+	dest := s.releaseApkPath()
+	cached := func() bool {
+		st, err := os.Stat(dest)
+		if err != nil || st.IsDir() || st.Size() < 1024*1024 {
+			return false
+		}
+		if version == "" {
+			return true
+		}
+		return s.store.GetSetting("apk_local_version") == version
+	}
+	if cached() {
+		return dest, nil
 	}
 
 	apkFetchMu.Lock()
 	defer apkFetchMu.Unlock()
 
 	// 等锁的时候别人可能已经拉好了
-	if p := s.findApk(name); p != "" {
-		return p, nil
+	if cached() {
+		return dest, nil
 	}
 	if !apkFetchFailedAt.IsZero() && time.Since(apkFetchFailedAt) < apkFetchCooldown {
 		return "", fmt.Errorf("刚刚拉取失败，稍后再试")
 	}
 
-	dest := s.apkPaths(name)[0]
-	direct := "https://github.com/planessr/yx/releases/latest/download/" + name
+	direct := ghReleaseBase + name
 	srcs := []string{
 		direct,
 		"https://hub.gitmirror.com/" + direct,
@@ -77,6 +89,9 @@ func (s *Server) ensureApkFile(name string) (string, error) {
 			continue
 		}
 		apkFetchFailedAt = time.Time{}
+		if version != "" {
+			_ = s.store.SetSetting("apk_local_version", version)
+		}
 		return dest, nil
 	}
 	apkFetchFailedAt = time.Now()
@@ -84,18 +99,13 @@ func (s *Server) ensureApkFile(name string) (string, error) {
 }
 
 // 预热：检查更新的时候就顺手把包拉下来，等用户点下载基本已经好了
-func (s *Server) warmApkAsync(name string) {
+func (s *Server) warmApkAsync(name, version string) {
 	if name == "" {
 		name = "yingxun.apk"
 	}
-	if s.findApk(name) != "" {
-		return
-	}
 	go func() {
-		if _, err := s.ensureApkFile(name); err != nil {
+		if _, err := s.ensureApkFile(name, version); err != nil {
 			log.Printf("[更新] 预拉安装包失败：%v", err)
-		} else {
-			log.Printf("[更新] 安装包已缓存到服务器")
 		}
 	}()
 }
