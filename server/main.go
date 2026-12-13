@@ -127,6 +127,7 @@ func main() {
 	mux.HandleFunc("POST /api/v1/chats/direct", srv.authMiddleware(srv.handleCreateDirect))
 	mux.HandleFunc("GET /api/v1/chats/{id}/messages", srv.authMiddleware(srv.handleListMessages))
 	mux.HandleFunc("POST /api/v1/chats/{id}/messages", srv.authMiddleware(srv.handleSendMessage))
+	mux.HandleFunc("POST /api/v1/messages/{id}/forward", srv.authMiddleware(srv.handleForwardMessage))
 	mux.HandleFunc("POST /api/v1/messages/{id}/edit", srv.authMiddleware(func(w http.ResponseWriter, r *http.Request) {
 		srv.handleEditMessage(w, r, uid(r))
 	}))
@@ -202,6 +203,9 @@ func main() {
 		srv.handleUpload(w, r, uid(r))
 	}))
 	// 中转文件：鉴权后下载，接收完成即通知服务端删除
+	mux.HandleFunc("GET /api/v1/media/{id}/meta", srv.authMiddleware(func(w http.ResponseWriter, r *http.Request) {
+		srv.handleMediaMeta(w, r, uid(r))
+	}))
 	mux.HandleFunc("GET /api/v1/media/{id}", srv.authMiddleware(func(w http.ResponseWriter, r *http.Request) {
 		srv.handleGetMedia(w, r, uid(r))
 	}))

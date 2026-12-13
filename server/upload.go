@@ -154,6 +154,10 @@ func (s *Server) handleUpload(w http.ResponseWriter, r *http.Request, me int64) 
 		fail(w, 500, "登记文件失败")
 		return
 	}
+	// 原文件名留着：文件消息要靠它显示"是什么文件、叫什么"
+	if header.Filename != "" {
+		s.store.SetMediaFileName(id, header.Filename)
+	}
 	log.Printf("[上传] #%d %s %d 字节 -> %s", id, kind, written, rel)
 
 	// 只回编号，不暴露真实路径；下载一律走 /api/v1/media/{id}

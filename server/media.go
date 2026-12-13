@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -29,6 +30,7 @@ type MediaFile struct {
 	Path        string // 本地相对路径，或对象存储里的键
 	Storage     string // local / cos
 	Kind        string // image / video
+	Name        string // 用户传上来的原始文件名，老数据可能是空的
 	Role        string // thumb 表示缩略图，永不按 7 天清
 	Size        int64
 	UploaderID  int64
@@ -58,6 +60,10 @@ func (s *Store) mediaMigrate() error {
 	}
 	// 老库没有 storage 列，补上
 	_, _ = s.db.Exec(`ALTER TABLE media_files ADD COLUMN storage TEXT NOT NULL DEFAULT 'local'`)
+	// 老库没有 name 列，补上（老文件没有原名，只能靠扩展名判断类型）
+	_, _ = s.db.Exec(`ALTER TABLE media_files ADD COLUMN name TEXT NOT NULL DEFAULT ''`)
+	// 老库没有 name 列，补上。老文件当时没记名字，只能一直是空
+	_, _ = s.db.Exec(`ALTER TABLE media_files ADD COLUMN name TEXT NOT NULL DEFAULT ''`)
 	// 缩略图表记：thumb 的小图不参与过期清理
 	_, _ = s.db.Exec(`ALTER TABLE media_files ADD COLUMN role TEXT NOT NULL DEFAULT ''`)
 	_, err = s.db.Exec(`CREATE INDEX IF NOT EXISTS idx_media_created ON media_files(created_at)`)
@@ -73,12 +79,56 @@ func (s *Store) CreateMediaFile(path, storage, kind string, size, uploaderID int
 	if len(role) > 0 {
 		r = role[0]
 	}
-	res, err := s.db.Exec(`INSERT INTO media_files(path,storage,kind,size,uploader_id,role,created_at)
-		VALUES(?,?,?,?,?,?,?)`, path, storage, kind, size, uploaderID, r, nowMS())
+	res, err := s.db.Exec(`INSERT INTO media_files(path,storage,kind,size,uploader_id,role,name,created_at)
+		VALUES(?,?,?,?,?,?,?,?)`, path, storage, kind, size, uploaderID, r, "", nowMS())
 	if err != nil {
 		return 0, err
 	}
 	return res.LastInsertId()
+}
+
+// 上传时记下用户原始的完整文件名，下载、展示都用它
+func (s *Store) SetMediaFileName(id int64, name string) {
+	name = strings.TrimSpace(name)
+	if name == "" || id <= 0 {
+		return
+	}
+	// 按字符截断，别把中文切成半个
+	if r := []rune(name); len(r) > 120 {
+		name = string(r[:120])
+	}
+	_, _ = s.db.Exec(`UPDATE media_files SET name=? WHERE id=?`, name, id)
+}
+
+// GET /api/v1/media/{id}/meta
+// 气泡上要显示「这是什么文件、叫什么、多大」，不用真把文件拉下来
+func (s *Server) handleMediaMeta(w http.ResponseWriter, r *http.Request, me int64) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil || id <= 0 {
+		fail(w, 400, "参数不对")
+		return
+	}
+	m, err := s.store.GetMediaFile(id)
+	if err != nil {
+		fail(w, 404, "文件不存在")
+		return
+	}
+	if m.DeletedAt != 0 {
+		fail(w, 410, "文件已被清理")
+		return
+	}
+	if m.UploaderID != me && (m.ChatID == 0 || !s.store.IsMember(m.ChatID, me)) {
+		fail(w, 403, "无权访问这个文件")
+		return
+	}
+	ext := strings.ToLower(filepath.Ext(m.Path))
+	ok(w, map[string]interface{}{
+		"id":   m.ID,
+		"kind": m.Kind,
+		"ext":  ext,
+		"name": m.Name,
+		"size": m.Size,
+	})
 }
 
 // 发消息时把文件和会话绑起来
@@ -97,14 +147,27 @@ func (s *Store) BindMediaFile(id, chatID, messageID, uploaderID int64) error {
 
 func (s *Store) GetMediaFile(id int64) (*MediaFile, error) {
 	m := &MediaFile{}
-	err := s.db.QueryRow(`SELECT id,path,storage,kind,size,uploader_id,chat_id,message_id,created_at,delivered_at,deleted_at,COALESCE(role,'')
+	err := s.db.QueryRow(`SELECT id,path,storage,kind,size,uploader_id,chat_id,message_id,created_at,delivered_at,deleted_at,COALESCE(role,''),COALESCE(name,'')
 		FROM media_files WHERE id=?`, id).
 		Scan(&m.ID, &m.Path, &m.Storage, &m.Kind, &m.Size, &m.UploaderID, &m.ChatID, &m.MessageID,
-			&m.CreatedAt, &m.DeliveredAt, &m.DeletedAt, &m.Role)
+			&m.CreatedAt, &m.DeliveredAt, &m.DeletedAt, &m.Role, &m.Name)
 	if err != nil {
 		return nil, err
 	}
 	return m, nil
+}
+
+
+
+// 复制一条附件记录到新会话/新消息，磁盘上不重复保存
+func (s *Store) CloneMediaFile(src *MediaFile, chatID, messageID, uploaderID int64) (int64, error) {
+	res, err := s.db.Exec(`INSERT INTO media_files(path,storage,kind,size,uploader_id,role,name,chat_id,message_id,created_at)
+		VALUES(?,?,?,?,?,?,?,?,?,?)`, src.Path, src.Storage, src.Kind, src.Size, uploaderID,
+		"", src.Name, chatID, messageID, nowMS())
+	if err != nil {
+		return 0, err
+	}
+	return res.LastInsertId()
 }
 
 // 接收方下载完调用。只有非上传者才算"对方已收到"
@@ -260,6 +323,9 @@ func (s *Server) handleGetMedia(w http.ResponseWriter, r *http.Request, me int64
 
 	w.Header().Set("Content-Type", contentTypeOf(m.Path))
 	w.Header().Set("X-Content-Type-Options", "nosniff")
+	if m.Name != "" {
+		w.Header().Set("X-File-Name", url.PathEscape(m.Name))
+	}
 	// 中转文件只此一份，不让中间层缓存
 	w.Header().Set("Cache-Control", "no-store")
 	http.ServeContent(w, r, filepath.Base(m.Path), fi.ModTime(), f)

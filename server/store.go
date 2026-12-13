@@ -132,6 +132,7 @@ CREATE TABLE IF NOT EXISTS cleanup_log (
 		{"media_original", "INTEGER NOT NULL DEFAULT 0"},
 		{"media_id", "INTEGER NOT NULL DEFAULT 0"},
 		{"media_thumb_id", "INTEGER NOT NULL DEFAULT 0"},
+		{"media_name", "TEXT NOT NULL DEFAULT ''"},
 	} {
 		if err := s.ensureColumn("messages", c.name, c.def); err != nil {
 			return err
@@ -433,7 +434,8 @@ func (s *Store) GetChat(userID, chatID int64) (*Chat, error) {
 const msgCols = `id,chat_id,sender_id,client_msg_id,type,text,reply_to,created_at,
 	COALESCE(media_url,''),COALESCE(media_width,0),COALESCE(media_height,0),
 	COALESCE(media_size,0),COALESCE(media_duration,0),COALESCE(media_original,0),
-	COALESCE(media_id,0),COALESCE(media_thumb_id,0),COALESCE(edited_at,0),COALESCE(deleted,0)`
+	COALESCE(media_id,0),COALESCE(media_thumb_id,0),COALESCE(media_name,''),
+	COALESCE(edited_at,0),COALESCE(deleted,0)`
 
 type rowScanner interface {
 	Scan(dest ...interface{}) error
@@ -445,16 +447,18 @@ func scanMessage(sc rowScanner) (*Message, error) {
 	var w, h, dur, orig int
 	var size int64
 	var mid, mthumb int64
+	var mname string
 	var edited, deleted int64
 	if err := sc.Scan(&m.ID, &m.ChatID, &m.SenderID, &m.ClientMsgID, &m.Type, &m.Text,
-		&m.ReplyTo, &m.CreatedAt, &url, &w, &h, &size, &dur, &orig, &mid, &mthumb, &edited, &deleted); err != nil {
+		&m.ReplyTo, &m.CreatedAt, &url, &w, &h, &size, &dur, &orig, &mid, &mthumb, &mname,
+		&edited, &deleted); err != nil {
 		return nil, err
 	}
 	// 库里存的是密文，往外一律给明文
 	m.Text = decryptText(m.Text)
 	if url != "" || mid != 0 {
 		m.Media = &Media{ID: mid, URL: url, Width: w, Height: h, Size: size, Duration: dur,
-			ThumbID: mthumb, Original: orig == 1}
+			ThumbID: mthumb, Original: orig == 1, Name: mname}
 	}
 	m.EditedAt = edited
 	m.Deleted = deleted == 1
@@ -472,19 +476,21 @@ func (s *Store) InsertMessage(chatID, senderID int64, clientMsgID, typ, text str
 	var murl string
 	var mw, mh, mdur, morig int
 	var msize, mid, mthumb int64
+	var mname string
 	if media != nil {
 		murl, mw, mh, msize, mdur, mid = media.URL, media.Width, media.Height, media.Size, media.Duration, media.ID
 		mthumb = media.ThumbID
+		mname = media.Name
 		if media.Original {
 			morig = 1
 		}
 	}
 
 	res, err := s.db.Exec(`INSERT INTO messages(chat_id,sender_id,client_msg_id,type,text,reply_to,created_at,
-		media_url,media_width,media_height,media_size,media_duration,media_original,media_id,media_thumb_id)
-		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		media_url,media_width,media_height,media_size,media_duration,media_original,media_id,media_thumb_id,media_name)
+		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 		chatID, senderID, clientMsgID, typ, encryptText(text), replyTo, ts,
-		murl, mw, mh, msize, mdur, morig, mid, mthumb)
+		murl, mw, mh, msize, mdur, morig, mid, mthumb, mname)
 	if err != nil {
 		// 幂等：重复的 client_msg_id 直接返回已有那条
 		row := s.db.QueryRow(`SELECT `+msgCols+` FROM messages WHERE sender_id=? AND client_msg_id=?`,
@@ -501,7 +507,7 @@ func (s *Store) InsertMessage(chatID, senderID int64, clientMsgID, typ, text str
 		Type: typ, Text: text, ReplyTo: replyTo, CreatedAt: ts}
 	if media != nil {
 		m.Media = &Media{ID: mid, URL: murl, Width: mw, Height: mh, Size: msize, Duration: mdur,
-			ThumbID: mthumb, Original: morig == 1}
+			ThumbID: mthumb, Original: morig == 1, Name: mname}
 	}
 	return m, nil
 }
