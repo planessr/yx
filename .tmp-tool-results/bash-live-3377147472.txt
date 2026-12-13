@@ -1,0 +1,3 @@
+If you are a plugin author, please migrate your plugin to Built-in Kotlin using this guide: https://docs.flutter.dev/release/breaking-changes/migrate-to-built-in-kotlin/for-plugin-authors
+Running Gradle task 'assembleRelease'...                          101.1s
+✓ Built build/app/outputs/flutter-apk/app-release.apk (17.9MB)

@@ -682,6 +682,9 @@ class CallManager extends ChangeNotifier {
 
   void _reset() {
     _stopMedia();
+    // 每通电话重新拉一次连麦配置：服务器上刚加了中转服（TURN）能立刻生效，
+    // 也不会因为某次拉取超时就永久退回到只有 STUN 的兜底
+    _iceCache = null;
     _localOnly = false;
     _localTimer?.cancel();
     _localTimer = null;
