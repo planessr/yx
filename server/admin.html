@@ -205,6 +205,14 @@
   @media(min-width:820px){
     .chatsheet{top:9%;bottom:auto;height:82%;border-radius:16px}
   }
+  .foldbar{display:flex;align-items:center;justify-content:space-between;gap:12px;
+    cursor:pointer;user-select:none;-webkit-tap-highlight-color:transparent}
+  .foldbar .foldleft{display:flex;align-items:baseline;gap:10px;min-width:0;flex:1}
+  .foldbar h2{margin:0;white-space:nowrap;flex:none}
+  .foldsub{font-size:12px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .foldbtn{flex:none;font-size:12.5px;color:var(--accent);border:1px solid var(--line);
+    border-radius:999px;padding:5px 14px}
+  .foldbox{margin-top:12px;max-height:70vh;overflow:auto;-webkit-overflow-scrolling:touch}
 </style>
 </head>
 <body>
@@ -322,12 +330,20 @@
       </div>
 
       <div class="panel">
-        <h2>清理记录</h2>
-        <div style="overflow-x:auto">
-          <table class="cards">
-            <thead><tr><th>时间</th><th>方式</th><th>范围</th><th>删除消息</th><th>空会话</th><th>释放空间</th></tr></thead>
-            <tbody id="cleanRows"></tbody>
-          </table>
+        <div class="foldbar" onclick="toggleCleanHist()">
+          <div class="foldleft">
+            <h2>清理记录</h2>
+            <span class="foldsub" id="cleanLast"></span>
+          </div>
+          <span class="foldbtn" id="cleanChev">展开</span>
+        </div>
+        <div id="cleanHistBody" class="foldbox hidden">
+          <div style="overflow-x:auto">
+            <table class="cards">
+              <thead><tr><th>时间</th><th>方式</th><th>范围</th><th>删除消息</th><th>空会话</th><th>释放空间</th></tr></thead>
+              <tbody id="cleanRows"></tbody>
+            </table>
+          </div>
         </div>
       </div>
 
@@ -1606,6 +1622,7 @@ async function loadCleanup(){
     document.getElementById('viewToggle').checked = !!d.allow_view;
     applyViewGate(!!d.allow_view);
 
+    renderCleanLast(d.history);
     document.getElementById('cleanRows').innerHTML = (d.history||[]).map(h=>{
       const way = h.trigger === 'schedule' ? '定时' : '手动';
       return `<tr>
@@ -1715,6 +1732,25 @@ function closeChats(){
 }
 
 /** 允许查看没打开时，浮层里只留开关 */
+let cleanHistOpen = false;
+function toggleCleanHist(){
+  cleanHistOpen = !cleanHistOpen;
+  document.getElementById('cleanHistBody').classList.toggle('hidden', !cleanHistOpen);
+  document.getElementById('cleanChev').textContent = cleanHistOpen ? '收起' : '展开';
+}
+
+/** 折叠状态下也让人一眼看到最近一次清了什么 */
+function renderCleanLast(history){
+  const el = document.getElementById('cleanLast');
+  if(!el) return;
+  const h = (history||[])[0];
+  if(!h){ el.textContent = '还没有记录'; return; }
+  const d = new Date(h.ts);
+  const p2 = n => String(n).padStart(2, '0');
+  el.textContent = `${p2(d.getMonth()+1)}-${p2(d.getDate())} ${p2(d.getHours())}:${p2(d.getMinutes())} · `
+    + `${h.trigger === 'schedule' ? '定时' : '手动'} ${h.deleted_messages||0} 条`;
+}
+
 function applyViewGate(allow){
   document.getElementById('chatBody').classList.toggle('hidden', !allow);
   document.getElementById('viewLock').textContent = allow ? '' : '未开启时看不到内容';
