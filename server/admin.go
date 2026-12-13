@@ -10,24 +10,12 @@ import (
 	"os"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 )
 
 const adminCookieName = "yx_admin"
 
 var serverStart = time.Now()
-
-// 登录失败限速，防止被暴力猜密码
-var (
-	loginMu    sync.Mutex
-	loginFails = map[string]*failRecord{}
-)
-
-type failRecord struct {
-	count int
-	until time.Time
-}
 
 // ==================== 管理员初始化 ====================
 
@@ -106,29 +94,20 @@ func (s *Server) handleAdminLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	req.Username = strings.TrimSpace(req.Username)
-	key := req.Username + "|" + clientIP(r)
 
-	loginMu.Lock()
-	if fr := loginFails[key]; fr != nil && time.Now().Before(fr.until) {
-		wait := int(time.Until(fr.until).Seconds())
-		loginMu.Unlock()
-		fail(w, 429, fmt.Sprintf("密码错误次数过多，请 %d 秒后再试", wait))
+	// 连错若干次后按账号 / 设备 / IP 锁定，具体规则在后台「系统」页里配
+	cfg := s.guardCfg()
+	ip := clientIP(r)
+	dev := deviceID(w, r)
+	keys := guardKeysFor(cfg, req.Username, ip, dev)
+	if wait, why := guardBlocked(keys); wait > 0 {
+		fail(w, 429, fmt.Sprintf("%s，请等 %d 秒再试", why, wait))
 		return
 	}
-	loginMu.Unlock()
 
 	u, hash, err := s.store.GetUserForAuth(req.Username)
-	if err != nil || !u.IsAdmin || !checkPassword(hash, req.Password) {
-		loginMu.Lock()
-		if loginFails[key] == nil {
-			loginFails[key] = &failRecord{}
-		}
-		loginFails[key].count++
-		if loginFails[key].count >= 5 {
-			// 锁 5 分钟，期间即使密码正确也不放行
-			loginFails[key].until = time.Now().Add(5 * time.Minute)
-		}
-		loginMu.Unlock()
+	if err != nil || u == nil || !u.IsAdmin || !checkPassword(hash, req.Password) {
+		guardAdd(cfg, keys)
 		fail(w, 401, "用户名或密码不正确")
 		return
 	}
@@ -137,9 +116,7 @@ func (s *Server) handleAdminLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	loginMu.Lock()
-	delete(loginFails, key)
-	loginMu.Unlock()
+	guardClear(keys)
 
 	token := newToken()
 	if err := s.store.CreateAdminSession(token, u.ID, 24*time.Hour); err != nil {
@@ -521,17 +498,6 @@ func boolStr(b bool) string {
 		return "true"
 	}
 	return "false"
-}
-
-func clientIP(r *http.Request) string {
-	if x := r.Header.Get("X-Forwarded-For"); x != "" {
-		return strings.Split(x, ",")[0]
-	}
-	host := r.RemoteAddr
-	if i := strings.LastIndex(host, ":"); i > 0 {
-		return host[:i]
-	}
-	return host
 }
 
 func min(a, b int) int {

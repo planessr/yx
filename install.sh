@@ -258,10 +258,16 @@ show_access() {
   fi
   echo
   echo "  管理面板（浏览器打开）："
+  # 后台入口可以在面板里改成自定义路径，改过就读 data/admin_path.txt
+  admpath="/admin"
+  if [ -f "$DATA_DIR/admin_path.txt" ]; then
+    _ap="$(tr -d ' \t\r\n' < "$DATA_DIR/admin_path.txt")"
+    [ -n "$_ap" ] && admpath="$_ap"
+  fi
   if [ -n "$ip" ]; then
-    echo "  ${C_G}http://$ip:$port/admin${C_N}"
+    echo "  ${C_G}http://$ip:$port$admpath${C_N}"
   else
-    echo "  ${C_G}http://<服务器公网IP>:$port/admin${C_N}"
+    echo "  ${C_G}http://<服务器公网IP>:$port$admpath${C_N}"
   fi
   echo "  ${C_Y}管理员就是你注册的第一个账号${C_N}，用它的用户名和密码登录面板"
   echo "  ${C_D}配置目录 $CONF_DIR${C_N}"

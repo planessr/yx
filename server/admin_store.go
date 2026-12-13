@@ -486,3 +486,14 @@ func (s *Store) CountUsers() int {
 	_ = s.db.QueryRow(`SELECT COUNT(1) FROM users`).Scan(&n)
 	return n
 }
+
+// 改登录账号（用户名唯一，调用前要自己查重）
+func (s *Store) SetUsername(id int64, name string) error {
+	_, err := s.db.Exec(`UPDATE users SET username=? WHERE id=?`, name, id)
+	return err
+}
+
+// 保留当前这一个后台登录，其余全部作废（改密码后用）
+func (s *Store) KeepOnlyAdminSession(uid int64, keep string) {
+	_, _ = s.db.Exec(`DELETE FROM admin_sessions WHERE user_id=? AND token<>?`, uid, keep)
+}

@@ -216,6 +216,10 @@ func main() {
 	mux.HandleFunc("POST /admin/api/sys/auto", srv.adminAuth(srv.handleAdminSysAuto))
 	mux.HandleFunc("POST /admin/api/sys/apply", srv.adminAuth(srv.handleAdminSysApply))
 	mux.HandleFunc("GET /admin/api/sys/net", srv.adminAuth(srv.handleAdminSysNet))
+	mux.HandleFunc("POST /admin/api/sys/path", srv.adminAuth(srv.handleAdminSetPath))
+	mux.HandleFunc("POST /admin/api/sys/account", srv.adminAuth(srv.handleAdminAccount))
+	mux.HandleFunc("GET /admin/api/sys/guard", srv.adminAuth(srv.handleAdminGetGuard))
+	mux.HandleFunc("POST /admin/api/sys/guard", srv.adminAuth(srv.handleAdminSetGuard))
 	mux.HandleFunc("GET /admin/api/users", srv.adminAuth(srv.handleAdminUsers))
 	mux.HandleFunc("POST /admin/api/logout", srv.handleAdminLogout)
 	mux.HandleFunc("POST /admin/api/user/status", srv.adminAuth(srv.handleAdminSetStatus))
@@ -260,8 +264,12 @@ func main() {
 	ensureAdmin(store)
 	startCleanupScheduler(srv)
 
+	// 后台入口路径：可在后台「系统」页改，忘了就看 data/admin_path.txt
+	dataRoot = filepath.Dir(dbPath)
+	ap := initAdminPath(store)
+
 	// 简易 CORS，方便用浏览器/调试工具直接调
-	handler := cors(logging(mux))
+	handler := logging(srv.adminPathRewrite(cors(mux)))
 
 	// TLS：证书放在 data/tls/ 下就自动开加密，没有证书则全班走明文。
 	// 自签证书只发给自己这台服务器的 App，不需要域名，也不涉及备案。
@@ -292,10 +300,13 @@ func main() {
 	}
 	if tlsConf != nil {
 		log.Printf("萤讯服务已启动：https://localhost%s  (wss: /ws，同端口兼容 http/ws)", addr)
-		log.Printf("管理面板：https://localhost%s/admin", addr)
+		log.Printf("管理面板：https://localhost%s%s", addr, ap)
 	} else {
 		log.Printf("萤讯服务已启动：http://localhost%s  (ws: /ws)", addr)
-		log.Printf("管理面板：http://localhost%s/admin", addr)
+		log.Printf("管理面板：http://localhost%s%s", addr, ap)
+	}
+	if ap != "/admin" {
+		log.Printf("提示：/admin 这个旧地址已经关闭，只能用 %s 进后台", ap)
 	}
 	if err := serveMixed(ln, handler, tlsConf); err != nil {
 		log.Fatal(err)

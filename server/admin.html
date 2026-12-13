@@ -623,10 +623,69 @@
       </div>
 
       <div class="panel">
+        <h2>后台登录地址</h2>
+        <div class="hint">默认是 /admin。改成一个只有你自己知道的地址，外网扫描器就找不到后台入口。改完旧地址立刻失效，页面会自动跳到新地址。</div>
+        <div class="row" style="margin-top:14px">
+          <div class="grow"><label>登录地址</label><input id="apInput" placeholder="/admin" spellcheck="false"></div>
+        </div>
+        <div class="row" style="margin-top:12px">
+          <button class="primary" onclick="saveAdminPath(this)">保存并跳转</button>
+        </div>
+        <div style="color:var(--dim);font-size:12px;margin-top:10px;line-height:1.9">
+          只能用字母、数字、- 和 _，比如 /yx-8k3f2a。<br>
+          忘了地址也没事：在服务器上执行 <span style="color:var(--fg)">cat data/admin_path.txt</span> 就是当前路径（文件在 /opt/yingxun/data/ 下）。
+        </div>
+      </div>
+
+      <div class="panel">
+        <h2>管理员账号</h2>
+        <div class="hint">改自己的登录账号和密码。动手之前要先输一次当前密码。</div>
+        <div class="row" style="margin-top:14px">
+          <div class="grow"><label>登录账号</label><input id="acUser" spellcheck="false" autocapitalize="off"></div>
+        </div>
+        <div class="row" style="margin-top:12px">
+          <div class="grow"><label>当前密码</label><input id="acOld" type="password" placeholder="必填，用来确认是你"></div>
+        </div>
+        <div class="row" style="margin-top:12px">
+          <div class="grow"><label>新密码</label><input id="acNew" type="password" placeholder="不改就留空，至少 8 位"></div>
+        </div>
+        <div class="row" style="margin-top:14px">
+          <button class="primary" onclick="saveAccount(this)">保存</button>
+        </div>
+        <div style="color:var(--dim);font-size:12px;margin-top:10px;line-height:1.9">
+          改密码后，别的设备上登着的后台会立刻失效，只保留当前这一个。<br>
+          账号就是 App 里的登录名，改了以后手机 App 要用新账号才能登。
+        </div>
+      </div>
+
+      <div class="panel">
+        <h2>登录保护</h2>
+        <div class="hint">连续输错密码到次数就锁，锁定期内密码正确也进不来。</div>
+        <div class="row" style="margin-top:14px">
+          <div style="width:150px"><label>连错几次</label><input id="gkTimes" type="number" min="2" max="50"></div>
+          <div style="width:170px"><label>锁多久（分钟）</label><input id="gkMins" type="number" min="1" max="1440"></div>
+        </div>
+        <div class="row" style="margin-top:14px;flex-wrap:wrap;gap:18px">
+          <label class="chk"><input type="checkbox" id="gkUser"> 锁账号</label>
+          <label class="chk"><input type="checkbox" id="gkDev"> 锁设备</label>
+          <label class="chk"><input type="checkbox" id="gkIp"> 锁 IP</label>
+        </div>
+        <div class="row" style="margin-top:14px">
+          <button class="primary" onclick="saveGuard(this)">保存</button>
+        </div>
+        <div style="color:var(--dim);font-size:12px;margin-top:10px;line-height:1.9">
+          锁账号：这个账号谁都登不进去，换 IP 也没用。<br>
+          锁设备：认这台浏览器，清缓存会换一个设备号。<br>
+          锁 IP：这个来源地址整个被挡在外面。<br>
+          三个可以一起开，也可以只开一个。
+        </div>
+      </div>
+
+      <div class="panel">
         <h2>说明</h2>
         <div class="hint" style="margin-bottom:0;line-height:2">
           数据库文件位于服务端 data 目录，备份时复制整个目录即可。<br>
-          管理员密码可以在服务器上查看 data/.admin_password。<br>
+          管理员密码是加密存的，服务器上也看不到明文，忘了就在服务器上改数据库或重装。<br>
           封禁、删除账号会立即断开对方连接。
         </div>
       </div>
@@ -637,6 +696,8 @@
 <div id="toast" class="toast"></div>
 
 <script>
+// 后台入口可能被改成自定义路径，服务端渲染时会替换这个占位符
+const AP = "__ADMIN_PREFIX__" || '/admin';
 let overview = {};
 
 // 清理记录里的范围，翻成人话
@@ -662,7 +723,7 @@ function toast(msg, type){
 async function api(path, opts){
   const o = Object.assign({headers:{'Content-Type':'application/json'}}, opts||{});
   if (o.body && typeof o.body !== 'string') o.body = JSON.stringify(o.body);
-  const r = await fetch('/admin/api' + path, o);
+  const r = await fetch(AP + '/api' + path, o);
   if (r.status === 401) { showLogin(); throw new Error('未登录'); }
   const j = await r.json().catch(()=>({ok:false,error:'返回内容异常'}));
   if (!j.ok) throw new Error(j.error || '操作失败');
@@ -708,7 +769,7 @@ async function doLogin(){
   m.className = 'msg err'; m.textContent = '';
   if(!u || !p){ m.textContent = '请填写账号和密码'; return; }
   try{
-    const r = await fetch('/admin/api/login', {
+    const r = await fetch(AP + '/api/login', {
       method:'POST', headers:{'Content-Type':'application/json'},
       body: JSON.stringify({username:u, password:p})
     });
@@ -821,6 +882,76 @@ async function loadSys(quiet){
   }
 }
 
+/* ---------- 后台安全：入口地址 / 账号密码 / 登录锁定 ---------- */
+async function loadSecurity(){
+  try{
+    const g = await api('/sys/guard');
+    document.getElementById('gkTimes').value = g.threshold || 5;
+    document.getElementById('gkMins').value = g.minutes || 5;
+    document.getElementById('gkUser').checked = g.lock_user !== false;
+    document.getElementById('gkDev').checked = g.lock_device !== false;
+    document.getElementById('gkIp').checked = g.lock_ip !== false;
+    if(g.username) document.getElementById('acUser').value = g.username;
+    document.getElementById('apInput').value = AP;
+  }catch(e){}
+}
+
+async function saveAdminPath(btn){
+  const v = (document.getElementById('apInput').value || '').trim();
+  if(!v) return toast('先填一个地址', 'err');
+  if(v === AP) return toast('和现在一样，不用改');
+  btn.disabled = true;
+  try{
+    const d = await api('/sys/path', {method:'POST', body:{path:v}});
+    toast('已改到 ' + d.path + '，正在跳转…', 'ok');
+    setTimeout(()=>{ location.href = d.path + '/'; }, 900);
+  }catch(e){
+    toast(e.message || '改地址失败', 'err');
+    btn.disabled = false;
+  }
+}
+
+async function saveAccount(btn){
+  const username = (document.getElementById('acUser').value || '').trim();
+  const oldp = document.getElementById('acOld').value;
+  const newp = document.getElementById('acNew').value;
+  if(!oldp) return toast('要先输当前密码', 'err');
+  btn.disabled = true;
+  try{
+    const d = await api('/sys/account', {method:'POST', body:{username:username, old_password:oldp, new_password:newp}});
+    document.getElementById('acOld').value = '';
+    document.getElementById('acNew').value = '';
+    if(d.username) document.getElementById('whoami').textContent = d.username;
+    const bits = [];
+    if(d.name_changed) bits.push('账号已改成 ' + d.username);
+    if(d.pass_changed) bits.push('密码已更新，其他设备的后台登录已失效');
+    toast(bits.length ? bits.join('；') : '已保存', 'ok');
+  }catch(e){
+    toast(e.message || '保存失败', 'err');
+  }finally{
+    btn.disabled = false;
+  }
+}
+
+async function saveGuard(btn){
+  const cfg = {
+    threshold: Number(document.getElementById('gkTimes').value) || 0,
+    minutes: Number(document.getElementById('gkMins').value) || 0,
+    lock_user: document.getElementById('gkUser').checked,
+    lock_device: document.getElementById('gkDev').checked,
+    lock_ip: document.getElementById('gkIp').checked
+  };
+  btn.disabled = true;
+  try{
+    const d = await api('/sys/guard', {method:'POST', body:cfg});
+    toast('已保存：连错 ' + d.threshold + ' 次锁 ' + d.minutes + ' 分钟', 'ok');
+  }catch(e){
+    toast(e.message || '保存失败', 'err');
+  }finally{
+    btn.disabled = false;
+  }
+}
+
 function startSysPoll(){
   stopSysPoll();
   sysTimer = setInterval(()=>{
@@ -910,7 +1041,7 @@ function switchTab(name){
   if(name === 'chats'){ loadCleanup(); loadStorage(); loadMirrors(); initPmDate(); }
   if(name === 'invites') loadInvites();
   if(name === 'release'){ loadRelease(); loadReleaseStorage(); }
-  if(name === 'sys'){ loadSys(); startSysPoll(); testSysNet(null); } else stopSysPoll();
+  if(name === 'sys'){ loadSys(); loadSecurity(); startSysPoll(); testSysNet(null); } else stopSysPoll();
 }
 
 /* ---------- 分发存储 ---------- */
@@ -1085,7 +1216,7 @@ function publishRelease(btn){
   fd.append('notes', notes);
 
   const xhr = new XMLHttpRequest();
-  xhr.open('POST', '/admin/api/release/upload');
+  xhr.open('POST', AP + '/api/release/upload');
   xhr.upload.onprogress = e=>{
     if(e.lengthComputable) msg.textContent = Math.round(e.loaded/e.total*100) + '%';
   };
@@ -1622,7 +1753,7 @@ async function loadMsgs(chatID, btn){
 (async function(){
   // 先看系统里有没有管理员，没有就提示去 App 注册
   try{
-    const r = await fetch('/admin/api/status');
+    const r = await fetch(AP + '/api/status');
     const j = await r.json();
     if(j.ok && !j.data.has_admin){
       document.getElementById('setupHint').classList.remove('hidden');
@@ -1630,7 +1761,7 @@ async function loadMsgs(chatID, btn){
   }catch(e){}
 
   try{
-    const r = await fetch('/admin/api/overview');
+    const r = await fetch(AP + '/api/overview');
     if(r.status === 200){
       const j = await r.json();
       if(j.ok){ overview = j.data; showMain(); init(); return; }

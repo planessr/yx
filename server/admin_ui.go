@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	_ "embed"
 	"net/http"
 )
@@ -23,7 +24,9 @@ func (s *Server) handleAdminPage(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
-	_, _ = w.Write(adminHTML)
+	// 后台入口路径可能是自定义的，页面前端要知道自己从哪调接口
+	page := bytes.Replace(adminHTML, []byte("__ADMIN_PREFIX__"), []byte(currentAdminPath()), 1)
+	_, _ = w.Write(page)
 }
 
 // 浏览器页签图标：/favicon.ico 与 /favicon.png 都给同一张图
