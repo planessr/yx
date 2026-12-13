@@ -13,13 +13,14 @@ import (
 	"time"
 )
 
-// 中转文件的存活参数。原图、原视频、文件都按"临时"处理：
-// 不管对方下没下载，到点就删，服务器和对象存储都不留。
-// 消息列表里看到的缩略图是另存的小图，体积只有几十 KB，长期保留。
+// 中转文件的存活参数。原图、原视频、文件默认长期保留，
+// 什么时候清由后台的自动清理 / 手动清理说了算，不再内置定时器偷偷删。
+// 确实想恢复"到点就删"的老行为，把 MEDIA_AUTO_CLEAN 设成 1。
 var (
-	mediaGrace = 7 * 24 * time.Hour // 投递完成后 7 天删
-	mediaTTL   = 7 * 24 * time.Hour // 没人领也是 7 天删
-	cleanTicks = 30 * time.Second   // 清理扫描间隔
+	mediaAutoClean = false              // 自动清理默认关
+	mediaGrace     = 7 * 24 * time.Hour // 投递完成后 7 天删（仅开着时有效）
+	mediaTTL       = 7 * 24 * time.Hour // 没人领也是 7 天删（仅开着时有效）
+	cleanTicks     = 30 * time.Second   // 清理扫描间隔
 )
 
 // 一条待中转的文件记录
@@ -279,7 +280,12 @@ func (s *Server) handleAckMedia(w http.ResponseWriter, r *http.Request, me int64
 		fail(w, 500, "标记失败")
 		return
 	}
-	ok(w, map[string]interface{}{"deleted_in": int(mediaGrace / time.Second)})
+	// 自动清理关着的时候回 0，表示长期保留；开着才回真实倒计时
+	deletedIn := 0
+	if mediaAutoClean {
+		deletedIn = int(mediaGrace / time.Second)
+	}
+	ok(w, map[string]interface{}{"deleted_in": deletedIn})
 }
 
 func contentTypeOf(name string) string {

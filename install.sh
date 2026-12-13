@@ -159,9 +159,6 @@ patch_env() {
     cat >> "$ENV_FILE" <<EOF
 
 UPLOAD_DIR=$DATA_DIR/uploads
-MEDIA_GRACE_SECONDS=300
-MEDIA_TTL_HOURS=24
-MEDIA_SCAN_SECONDS=30
 # 语音通话打不通时，可在这里填自建中转服（见 README 第十六节）
 # TURN_URL=turn:你的服务器IP:3478
 # TURN_USER=yingxun
@@ -189,10 +186,7 @@ ADDR=:$port
 DB_PATH=$DATA_DIR/yingxun.db
 JWT_SECRET=$secret
 UPLOAD_DIR=$DATA_DIR/uploads
-# 中转文件：接收方确认后保留多久（秒）、一直没人领保留多久（小时）、扫描间隔（秒）
-MEDIA_GRACE_SECONDS=300
-MEDIA_TTL_HOURS=24
-MEDIA_SCAN_SECONDS=30
+# 附件不会自动过期：清理交给后台的自动清理 / 手动清理
 # 语音通话打不通时，可在这里填自建中转服（见 README 第十六节）
 # TURN_URL=turn:你的服务器IP:3478
 # TURN_USER=yingxun

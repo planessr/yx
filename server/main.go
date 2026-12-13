@@ -88,18 +88,25 @@ func main() {
 	store.migrateExistingChatsToFriends()
 	store.messageMigrate()
 
-	// 中转文件保留时长，可按需调整
-	if v := envInt("MEDIA_GRACE_SECONDS", 604800); v > 0 {
-		mediaGrace = time.Duration(v) * time.Second
+	// 附件清理：默认不自动删。当年那套"投递后 7 天 / 无人领 7 天"的定时器
+	// 会把手滑发出去的图片悄悄弄成"文件已过期"，现在统一交给后台的
+	// 自动清理 + 手动清理来管，想要老行为就把 MEDIA_AUTO_CLEAN 设成 1。
+	if env("MEDIA_AUTO_CLEAN", "0") == "1" {
+		mediaAutoClean = true
+		if v := envInt("MEDIA_GRACE_SECONDS", 604800); v > 0 {
+			mediaGrace = time.Duration(v) * time.Second
+		}
+		if v := envInt("MEDIA_TTL_HOURS", 720); v > 0 {
+			mediaTTL = time.Duration(v) * time.Hour
+		}
+		if v := envInt("MEDIA_SCAN_SECONDS", 30); v > 0 {
+			cleanTicks = time.Duration(v) * time.Second
+		}
+		srv.startMediaCleaner()
+		log.Printf("[附件] 自动清理已开启：投递后保留 %v，无人接收 %v 后清理", mediaGrace, mediaTTL)
+	} else {
+		log.Printf("[附件] 自动清理已关闭，附件长期保留，由后台清理规则决定")
 	}
-	if v := envInt("MEDIA_TTL_HOURS", 720); v > 0 {
-		mediaTTL = time.Duration(v) * time.Hour
-	}
-	if v := envInt("MEDIA_SCAN_SECONDS", 30); v > 0 {
-		cleanTicks = time.Duration(v) * time.Second
-	}
-	srv.startMediaCleaner()
-	log.Printf("[附件] 投递后保留 %v，无人接收 %v 后清理", mediaGrace, mediaTTL)
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", srv.handleHealth)
