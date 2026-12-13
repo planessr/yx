@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # 萤讯服务端 一键安装 / 更新 / 重装 / 卸载 脚本
-# 用法：sudo bash install.sh          进入菜单
+# 用法：sudo bash install.sh          打开菜单，按数字选（推荐）
 #       sudo bash install.sh install  直接安装或更新
+#       sudo bash install.sh check    只看有没有新版本，不动服务
+#       sudo bash install.sh mirror   设置下载加速源
 #       sudo bash install.sh status   查看状态
 #       sudo bash install.sh uninstall 卸载
 
@@ -20,6 +22,7 @@ DEFAULT_PORT="8080"
 GH_PROXY="${GH_PROXY:-}"
 # ====================================
 
+MIRROR_FILE="$CONF_DIR/mirror.conf"
 ENV_FILE="$CONF_DIR/yingxun.env"
 BIN_PATH="$INSTALL_DIR/$BIN_NAME"
 DATA_DIR="$INSTALL_DIR/data"
@@ -90,7 +93,8 @@ current_port() {
 local_ip() { hostname -I 2>/dev/null | awk '{print $1}'; }
 
 # ---------- 下载 ----------
-# GitHub 直连 + 多个国内加速源，谁先成功用谁；想固定某个源：export GH_PROXY=xxx
+# 默认：GitHub 直连 + 多个国内加速源，谁先成功用谁。
+# 想固定某个源：菜单里选「下载加速源」，或 export GH_PROXY=xxx
 DL_SOURCES=(
   ""
   "https://ghfast.top/"
@@ -100,14 +104,41 @@ DL_SOURCES=(
   "https://gh.llkk.cc/"
   "https://hub.gitmirror.com/"
 )
+DL_DIRECT_ONLY=0
+
+# 读上次在菜单里选的加速源
+load_mirror() {
+  [ -n "${GH_PROXY:-}" ] && return 0
+  [ -f "$MIRROR_FILE" ] || return 0
+  local v
+  v=$(tr -d ' \t\r\n' < "$MIRROR_FILE" 2>/dev/null || true)
+  if [ "$v" = "direct" ]; then
+    DL_DIRECT_ONLY=1
+  elif [ -n "$v" ]; then
+    GH_PROXY="$v"
+  fi
+  return 0
+}
 
 dl_release() { # dl_release <文件名> <保存到>
   local rel="$1" out="$2" p url list=()
-  if [ -n "${GH_PROXY:-}" ]; then list+=("$GH_PROXY"); fi
-  list+=("${DL_SOURCES[@]}")
+  local i=0 total
+  load_mirror
+  if [ "$DL_DIRECT_ONLY" = "1" ]; then
+    list=("")
+  else
+    if [ -n "${GH_PROXY:-}" ]; then list+=("$GH_PROXY"); fi
+    list+=("${DL_SOURCES[@]}")
+  fi
+  total=${#list[@]}
   for p in "${list[@]}"; do
+    i=$((i + 1))
     url="${p}https://github.com/${REPO}/releases/latest/download/${rel}"
-    info "尝试下载：$url"
+    if [ -z "$p" ]; then
+      info "下载 $rel · 第 $i/$total 个源（GitHub 直连）"
+    else
+      info "下载 $rel · 第 $i/$total 个源（$p）"
+    fi
     if command -v curl >/dev/null 2>&1; then
       curl -fL --connect-timeout 10 --max-time 900 --retry 1 -o "$out" "$url" 2>/dev/null
     else
@@ -115,6 +146,7 @@ dl_release() { # dl_release <文件名> <保存到>
     fi
     if [ -s "$out" ]; then return 0; fi
     rm -f "$out"
+    [ "$i" -lt "$total" ] && warn "这个源没通，换下一个"
   done
   return 1
 }
@@ -348,7 +380,14 @@ do_install() {
   systemctl restart "$SERVICE"
 
   if wait_health "$port"; then
-    date '+%Y-%m-%d %H:%M:%S' > "$INSTALL_DIR/version"
+    # 记下装的是哪个版本，方便「检查更新」比对
+    local vtmp; vtmp=$(mktemp)
+    if dl_release version.txt "$vtmp" >/dev/null 2>&1 && [ -s "$vtmp" ]; then
+      tr -d ' \t\r\n' < "$vtmp" > "$INSTALL_DIR/version"
+    else
+      date '+%Y-%m-%d %H:%M:%S' > "$INSTALL_DIR/version"
+    fi
+    rm -f "$vtmp"
     ok "服务已启动，健康检查通过"
     open_firewall "$port"
 
@@ -595,6 +634,101 @@ EOF
 }
 
 # ---------- 菜单 ----------
+# ---------- 检查更新（只看，不动服务） ----------
+do_check_update() {
+  need_root
+  echo
+  local tmp rv cur
+  tmp=$(mktemp)
+  if ! dl_release version.txt "$tmp"; then
+    err "拉不到版本信息，先去 9) 换个加速源再试"
+    rm -f "$tmp"
+    return 1
+  fi
+  rv=$(tr -d ' \t\r\n' < "$tmp")
+  rm -f "$tmp"
+  cur=$(current_version)
+  line
+  info "这台服务器上装的：${C_B}$cur${C_N}"
+  info "GitHub 上最新的：${C_B}$rv${C_N}"
+  line
+  if [ "$rv" = "$cur" ]; then
+    ok "已经是最新版，什么都不用做"
+  else
+    warn "有新版本，回菜单选 1) 更新到最新版（聊天数据不动）"
+  fi
+  echo
+}
+
+# ---------- 下载加速源 ----------
+do_mirror() {
+  need_root
+  local prefixes=("" "https://ghfast.top/" "https://gh-proxy.com/" "https://ghproxy.net/" "https://mirror.ghproxy.com/" "https://gh.llkk.cc/" "https://hub.gitmirror.com/")
+  local cur="自动（先直连，不行再依次试加速源）"
+  if [ -f "$MIRROR_FILE" ]; then
+    local v; v=$(tr -d ' \t\r\n' < "$MIRROR_FILE" 2>/dev/null || true)
+    [ "$v" = "direct" ] && cur="只走 GitHub 直连"
+    [ -n "$v" ] && [ "$v" != "direct" ] && cur="$v"
+  elif [ -n "${GH_PROXY:-}" ]; then
+    cur="$GH_PROXY （环境变量指定）"
+  fi
+  echo
+  line
+  echo "  ${C_B}下载加速源${C_N}"
+  line
+  echo "  当前：${C_G}$cur${C_N}"
+  echo
+  echo "  0) 自动：先直连，不通再依次试下面的加速源"
+  echo "  1) 只走 GitHub 直连（不用加速，最干净）"
+  echo "  2) ghfast.top"
+  echo "  3) gh-proxy.com"
+  echo "  4) ghproxy.net"
+  echo "  5) mirror.ghproxy.com"
+  echo "  6) gh.llkk.cc"
+  echo "  7) hub.gitmirror.com"
+  echo "  8) 自己填一个前缀"
+  echo "  9) 测一下现在能不能下载"
+  line
+  read -r -p "请选择：" c
+  mkdir -p "$CONF_DIR" 2>/dev/null
+  case "${c:-}" in
+    0)
+      rm -f "$MIRROR_FILE"; GH_PROXY=""; DL_DIRECT_ONLY=0
+      ok "已设为自动" ;;
+    1)
+      printf 'direct\n' > "$MIRROR_FILE"; DL_DIRECT_ONLY=1; GH_PROXY=""
+      ok "已设为只走 GitHub 直连" ;;
+    2|3|4|5|6|7)
+      local idx=$((c - 1))
+      printf '%s\n' "${prefixes[$idx]}" > "$MIRROR_FILE"
+      GH_PROXY="${prefixes[$idx]}"; DL_DIRECT_ONLY=0
+      ok "已设好：${prefixes[$idx]}" ;;
+    8)
+      read -r -p "输入前缀（例如 https://ghfast.top/）：" mp
+      if [ -z "${mp:-}" ]; then warn "没填，保持原样"; return 0; fi
+      case "$mp" in */) ;; *) mp="$mp/" ;; esac
+      printf '%s\n' "$mp" > "$MIRROR_FILE"
+      GH_PROXY="$mp"; DL_DIRECT_ONLY=0
+      ok "已设好：$mp" ;;
+    9)
+      do_mirror_test ;;
+    *) warn "没有这个选项" ;;
+  esac
+}
+
+do_mirror_test() {
+  local tmp
+  tmp=$(mktemp)
+  echo
+  if dl_release version.txt "$tmp"; then
+    ok "能下载，GitHub 上最新版本号：$(tr -d ' \t\r\n' < "$tmp")"
+  else
+    err "这个源下不动，换一个再试"
+  fi
+  rm -f "$tmp"
+  echo
+}
+
 menu() {
   while true; do
     echo
@@ -604,9 +738,9 @@ menu() {
     if is_installed; then
       local st; st=$(systemctl is-active "$SERVICE" 2>/dev/null)
       if [ "$st" = "active" ]; then
-        echo "  当前状态：${C_G}运行中${C_N} · 端口 $(current_port)"
+        echo "  当前状态：${C_G}运行中${C_N} · 端口 $(current_port) · 版本 $(current_version)"
       else
-        echo "  当前状态：${C_R}$st${C_N}"
+        echo "  当前状态：${C_R}$st${C_N} · 版本 $(current_version)"
       fi
     else
       echo "  当前状态：${C_Y}未安装${C_N}"
@@ -620,9 +754,12 @@ menu() {
       echo "  5) 实时日志"
       echo "  6) 修改端口"
       echo "  7) 配置通话中转（跨城打不通时用）"
+      echo "  8) 检查有没有新版本（只看，不动服务）"
+      echo "  9) 下载加速源"
     else
       echo "  1) 立即安装"
       echo "  2) 查看安装说明"
+      echo "  3) 下载加速源"
     fi
     echo "  0) 退出"
     line
@@ -636,6 +773,8 @@ menu() {
         5) do_logs ;;
         6) do_port ;;
         7) setup_turn ;;
+        8) do_check_update ;;
+        9) do_mirror ;;
         0|q|Q) echo "再见"; exit 0 ;;
         *) warn "没有这个选项" ;;
       esac
@@ -643,6 +782,7 @@ menu() {
       case "${choice:-}" in
         1) do_install 1 ;;
         2) help_text ;;
+        3) do_mirror ;;
         0|q|Q) echo "再见"; exit 0 ;;
         *) warn "没有这个选项" ;;
       esac
@@ -667,6 +807,8 @@ case "${1:-}" in
   reinstall) do_reinstall ;;
   uninstall) do_uninstall ;;
   status)    do_status ;;
+  check)     do_check_update ;;
+  mirror)    do_mirror ;;
   run)       do_run "$@" ;;
   *)         need_root; menu ;;
 esac
