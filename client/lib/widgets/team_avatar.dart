@@ -14,21 +14,28 @@ class TeamAvatar extends StatelessWidget {
       height: size,
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(size * 0.26),
+        // 图标本身是深藏青底，深色界面里容易糊成一块，描一圈极淡品牌绿
+        border: Border.all(
+          color: kBrand.withValues(alpha: 0.28),
+          width: size >= 44 ? 1 : 0.8,
+        ),
         boxShadow: [
           BoxShadow(
-            color: kBrand.withValues(alpha: 0.16),
-            blurRadius: size * 0.3,
+            color: kBrand.withValues(alpha: 0.18),
+            blurRadius: size * 0.34,
             offset: Offset(0, size * 0.05),
           ),
         ],
       ),
-      clipBehavior: Clip.antiAlias,
-      child: Image.asset(
-        'assets/logo.png',
-        width: size,
-        height: size,
-        fit: BoxFit.cover,
-        filterQuality: FilterQuality.medium,
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(size * 0.26 - 1),
+        child: Image.asset(
+          'assets/logo.png',
+          width: size,
+          height: size,
+          fit: BoxFit.cover,
+          filterQuality: FilterQuality.medium,
+        ),
       ),
     );
   }
