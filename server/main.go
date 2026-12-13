@@ -51,6 +51,7 @@ func main() {
 	initCos()
 	srv.applyCosFromSettings()
 	srv.applyApkStorageFromSettings()
+	srv.startAutoReleaseCheck()
 
 	// 好友、邀请码、资料相关的新表
 	if err := store.friendMigrate(); err != nil {
@@ -200,6 +201,8 @@ func main() {
 	mux.HandleFunc("GET /admin/api/release/storage", srv.adminAuth(srv.handleAdminApkStorage))
 	mux.HandleFunc("POST /admin/api/release/storage", srv.adminAuth(srv.handleAdminSetApkStorage))
 	mux.HandleFunc("POST /admin/api/release/storage/test", srv.adminAuth(srv.handleAdminTestApkStorage))
+	mux.HandleFunc("POST /admin/api/release/auto", srv.adminAuth(srv.handleAdminSetAutoCheck))
+	mux.HandleFunc("POST /admin/api/release/check", srv.adminAuth(srv.handleAdminReleaseCheck))
 	mux.HandleFunc("POST /admin/api/release/repush", srv.adminAuth(srv.handleAdminReleaseRepush))
 	mux.HandleFunc("POST /admin/api/release/pull", srv.adminAuth(srv.handleAdminReleasePull))
 	mux.HandleFunc("POST /admin/api/release/upload", srv.adminAuth(srv.handleAdminReleaseUpload))

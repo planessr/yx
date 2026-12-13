@@ -3,6 +3,7 @@ package main
 import (
 	"crypto/sha256"
 	"encoding/json"
+	"strconv"
 	"encoding/hex"
 	"fmt"
 	"io"
@@ -84,8 +85,13 @@ func (s *Server) handleAdminGetRelease(w http.ResponseWriter, r *http.Request) {
 		"release": s.hostedRelease(),
 		"mirrors": s.store.GetSetting("update_mirrors"),
 		"builtin": ghMirrors,
-		// 后台备用：如果服务器自己拉 GitHub 太慢，还能走加速源
-		"github": s.store.GetSetting("release_version") == "",
+		"github":  s.store.GetSetting("release_version") == "",
+		// 自动检查的状态，后台直接显示
+		"auto_off":    s.store.GetSetting("release_auto_off") == "1",
+		"auto_hours":  s.autoCheckHours(),
+		"last_check":  s.store.GetSetting("release_last_check"),
+		"last_note":   s.store.GetSetting("release_last_note"),
+		"apk_storage": apkObj != nil && apkObj.IsOn(),
 	})
 }
 
@@ -472,26 +478,17 @@ func (s *Server) saveRelease(version, notes, apkSha, key string, size int64) {
 	log.Printf("[发布] 版本 %s 生效，%.1f MB，对象存储 %s", version, float64(size)/1024/1024, key)
 }
 
-// POST /admin/api/release/pull
-// 服务器自己去 GitHub 把最新包拉下来，顺手推到对象存储，一步到位
-func (s *Server) handleAdminReleasePull(w http.ResponseWriter, r *http.Request) {
-	if !pullMu.TryLock() {
-		fail(w, 409, "正在处理上一次的拉取，稍等")
-		return
-	}
-	defer pullMu.Unlock()
-
+// 拉最新包并发布。调用方负责 pullMu
+func (s *Server) publishLatestLocked() (map[string]interface{}, error) {
 	m := fetchManifest(s.mirrorList())
 	if m == nil {
-		fail(w, 502, "连不上 GitHub，拿不到版本信息")
-		return
+		return nil, fmt.Errorf("连不上 GitHub，拿不到版本信息")
 	}
 	apk := m.Apk
 	if apk == "" {
 		apk = "yingxun.apk"
 	}
 
-	// 版本号变了就重新拉，不然复用本地那份
 	dest := s.releaseApkPath()
 	need := true
 	if v := s.store.GetSetting("release_version"); v == m.Version {
@@ -501,8 +498,7 @@ func (s *Server) handleAdminReleasePull(w http.ResponseWriter, r *http.Request) 
 	}
 	if need {
 		if err := os.MkdirAll(s.releaseDir(), 0o755); err != nil {
-			fail(w, 500, "建目录失败")
-			return
+			return nil, fmt.Errorf("建目录失败")
 		}
 		direct := ghReleaseBase + apk
 		srcs := []string{
@@ -523,15 +519,13 @@ func (s *Server) handleAdminReleasePull(w http.ResponseWriter, r *http.Request) 
 			break
 		}
 		if !okPull {
-			fail(w, 502, "拉取安装包失败："+lastErr.Error())
-			return
+			return nil, fmt.Errorf("拉取安装包失败：%v", lastErr)
 		}
 	}
 
 	st, err := os.Stat(dest)
 	if err != nil {
-		fail(w, 500, "读不到安装包")
-		return
+		return nil, fmt.Errorf("读不到安装包")
 	}
 	sha := fileSha16(dest)
 	notes := strings.Join(m.Notes, "\n")
@@ -547,14 +541,125 @@ func (s *Server) handleAdminReleasePull(w http.ResponseWriter, r *http.Request) 
 	}
 
 	s.saveRelease(m.Version, notes, sha, key, st.Size())
-	s.store.SetSetting("release_date", time.Now().Format("2006-01-02 15:04"))
-	ok(w, map[string]interface{}{
+	return map[string]interface{}{
 		"version": m.Version,
 		"size":    st.Size(),
 		"sha":     sha,
 		"key":     key,
 		"pulled":  need,
+	}, nil
+}
+
+// POST /admin/api/release/pull  检查并且发布
+func (s *Server) handleAdminReleasePull(w http.ResponseWriter, r *http.Request) {
+	if !pullMu.TryLock() {
+		fail(w, 409, "正在处理上一次的拉取，稍等")
+		return
+	}
+	defer pullMu.Unlock()
+
+	res, err := s.publishLatestLocked()
+	s.markChecked(err)
+	if err != nil {
+		fail(w, 502, err.Error())
+		return
+	}
+	ok(w, res)
+}
+
+// POST /admin/api/release/check  只看看有没有新版本，不动线上
+func (s *Server) handleAdminReleaseCheck(w http.ResponseWriter, r *http.Request) {
+	m := fetchManifest(s.mirrorList())
+	if m == nil {
+		fail(w, 502, "连不上 GitHub，稍后再试")
+		return
+	}
+	cur := s.store.GetSetting("release_version")
+	note := cur
+	if note == "" {
+		note = "还没发布"
+	}
+	s.store.SetSetting("release_last_check", time.Now().Format("2006-01-02 15:04"))
+	s.store.SetSetting("release_last_note", "手动检查：线上 "+note+"，最新 "+m.Version)
+	ok(w, map[string]interface{}{
+		"remote":  m.Version,
+		"current": cur,
+		"has_new": m.Version != cur,
+		"notes":   m.Notes,
 	})
+}
+
+// 记录一次检查结果，后台能看到上次什么时候查的
+func (s *Server) markChecked(err error) {
+	s.store.SetSetting("release_last_check", time.Now().Format("2006-01-02 15:04"))
+	if err != nil {
+		s.store.SetSetting("release_last_note", "失败："+err.Error())
+		return
+	}
+	s.store.SetSetting("release_last_note", "已发布 "+s.store.GetSetting("release_version"))
+}
+
+// ---------- 每天自动查一次 ----------
+
+func (s *Server) autoCheckHours() int {
+	raw := strings.TrimSpace(s.store.GetSetting("release_auto_hours"))
+	v, err := strconv.Atoi(raw)
+	if err != nil || v < 1 || v > 720 {
+		return 24
+	}
+	return v
+}
+
+// 启动后先等一分钟（别跟开机抢带宽），之后按间隔循环
+func (s *Server) startAutoReleaseCheck() {
+	go func() {
+		time.Sleep(90 * time.Second)
+		for {
+			s.autoCheckOnce()
+			time.Sleep(time.Duration(s.autoCheckHours()) * time.Hour)
+		}
+	}()
+}
+
+func (s *Server) autoCheckOnce() {
+	if s.store.GetSetting("release_auto_off") == "1" {
+		return
+	}
+	if !pullMu.TryLock() {
+		return
+	}
+	defer pullMu.Unlock()
+
+	m := fetchManifest(s.mirrorList())
+	if m == nil {
+		log.Printf("[自动检查] 连不上 GitHub，下次再试")
+		s.store.SetSetting("release_last_check", time.Now().Format("2006-01-02 15:04"))
+		s.store.SetSetting("release_last_note", "自动检查失败：连不上 GitHub")
+		return
+	}
+
+	cur := s.store.GetSetting("release_version")
+	if m.Version == cur {
+		s.store.SetSetting("release_last_check", time.Now().Format("2006-01-02 15:04"))
+		s.store.SetSetting("release_last_note", "自动检查：已是最新 "+cur)
+		// 版本没变，但对象存储里还没这份（比如刚配好），顺手补推
+		if s.store.GetSetting("release_key") == "" && apkObj != nil && apkObj.IsOn() {
+			if key, err := s.pushApkToObjectStore(s.releaseApkPath(), cur); err == nil {
+				s.store.SetSetting("release_key", key)
+				s.store.SetSetting("release_last_note", "自动补推对象存储 "+key)
+			}
+		}
+		return
+	}
+
+	log.Printf("[自动检查] 发现新版本 %s（线上 %s），开始发布", m.Version, cur)
+	res, err := s.publishLatestLocked()
+	s.markChecked(err)
+	if err != nil {
+		log.Printf("[自动检查] 发布失败：%v", err)
+		return
+	}
+	log.Printf("[自动检查] 已发布 %v", res["version"])
 }
 
 func fileSha16(path string) string {
@@ -645,4 +750,26 @@ func (s *Server) handleAdminReleaseRepush(w http.ResponseWriter, r *http.Request
 		return
 	}
 	ok(w, map[string]interface{}{"key": key, "version": rel.Version})
+}
+
+// POST /admin/api/release/auto  开关与检查间隔
+func (s *Server) handleAdminSetAutoCheck(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Off   bool `json:"off"`
+		Hours int  `json:"hours"`
+	}
+	if err := decode(r, &req); err != nil {
+		fail(w, 400, "请求格式错误")
+		return
+	}
+	if req.Hours < 1 || req.Hours > 720 {
+		req.Hours = 24
+	}
+	if req.Off {
+		s.store.SetSetting("release_auto_off", "1")
+	} else {
+		s.store.SetSetting("release_auto_off", "0")
+	}
+	s.store.SetSetting("release_auto_hours", strconv.Itoa(req.Hours))
+	ok(w, map[string]interface{}{"off": req.Off, "hours": req.Hours})
 }

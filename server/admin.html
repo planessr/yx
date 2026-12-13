@@ -428,6 +428,19 @@
     </div>
     <!-- 版本发布 -->
     <div id="tab-release" class="hidden">
+      <div class="panel">
+        <h2>自动检查</h2>
+        <div class="hint">到点自己去 GitHub 看有没有新提交，有就下载、推对象存储、发布，全程不用管。</div>
+        <div id="autoState" style="color:var(--dim);font-size:13px;line-height:2;margin-bottom:14px"></div>
+        <div class="row" style="margin-bottom:14px">
+          <label style="display:flex;align-items:center;gap:8px;font-size:13px;color:var(--dim)">
+            <input type="checkbox" id="autoOn" style="width:16px;height:16px" onchange="saveAuto()"> 开启自动检查
+          </label>
+          <div style="width:170px"><label>每隔（小时）</label><input id="autoHours" placeholder="24" onchange="saveAuto()"></div>
+          <button class="ghost" onclick="checkNow(this)">立即检查</button>
+          <span id="autoMsg" style="font-size:12px;color:var(--dim)"></span>
+        </div>
+      </div>
   <div class="panel">
     <h2>分发存储</h2>
     <div class="hint">安装包专用的对象存储，和「对象存储」页里消息图片、文件用的那套<b>完全分开</b>，各填各的。配好之后手机从 CDN 拉包，不占这台机器的带宽；不配就由服务器直发。</div>
@@ -733,6 +746,47 @@ async function testReleaseStorage(){
   }
 }
 
+/* ---------- 自动检查 ---------- */
+function renderAuto(d){
+  const on = !d.auto_off;
+  document.getElementById('autoOn').checked = on;
+  document.getElementById('autoHours').value = d.auto_hours || 24;
+  const st = document.getElementById('autoState');
+  st.innerHTML = `状态：<b style="color:${on ? 'var(--accent)' : 'var(--dim)'}">${on ? '已开启，每 ' + (d.auto_hours||24) + ' 小时查一次' : '已关闭'}</b><br>
+    上次检查：${esc(d.last_check || '还没查过')}<br>
+    结果：${esc(d.last_note || '—')}`;
+}
+
+async function saveAuto(){
+  const body = {
+    off: !document.getElementById('autoOn').checked,
+    hours: parseInt(document.getElementById('autoHours').value) || 24,
+  };
+  try{
+    await api('/release/auto', {method:'POST', body});
+    toast(body.off ? '已关闭自动检查' : '已开启，每 ' + body.hours + ' 小时查一次', 'ok');
+    loadRelease();
+  }catch(e){ toast(e.message, 'err'); }
+}
+
+async function checkNow(btn){
+  btn.disabled = true;
+  const m = document.getElementById('autoMsg');
+  m.textContent = '正在问 GitHub…';
+  try{
+    const d = await api('/release/check', {method:'POST'});
+    if(d.has_new){
+      m.textContent = '发现新版本 ' + d.remote + '，点下面「从 GitHub 拉最新包」发布';
+      m.style.color = 'var(--accent)';
+    }else{
+      m.textContent = '已是最新 ' + d.current;
+      m.style.color = 'var(--dim)';
+    }
+    loadRelease();
+  }catch(e){ m.textContent = e.message; m.style.color = 'var(--danger)'; }
+  finally{ btn.disabled = false; }
+}
+
 /* ---------- 版本发布 ---------- */
 async function loadRelease(){
   try{
@@ -741,6 +795,7 @@ async function loadRelease(){
     const box = document.getElementById('relNow');
     if(!r){
       box.innerHTML = '还没发布过托管版本，客户端目前走 GitHub 那条路。';
+      renderAuto(d);
       return;
     }
     box.innerHTML = `版本：<b style="color:var(--accent);font-size:15px">${esc(r.version)}</b><br>
@@ -749,6 +804,7 @@ async function loadRelease(){
       校验：<code style="font-size:12px">${esc(r.sha||'—')}</code><br>
       分发：${r.key ? '对象存储 <code style="font-size:12px">'+esc(r.key)+'</code>' : '<span style="color:var(--warn)">服务器直发（对象存储没推送成功）</span>'}`;
     document.getElementById('relVersion').value = r.version || '';
+    renderAuto(d);
     document.getElementById('relNotes').value = (r.notes||[]).join('\n');
   }catch(e){}
 }
