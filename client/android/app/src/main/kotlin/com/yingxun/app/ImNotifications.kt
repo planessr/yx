@@ -225,6 +225,8 @@ object ImNotifications {
 
         try {
             nm.notify(notifId(chatId), builder.build())
+            // 小米系机型上渠道里的自定义铃声会被系统吞掉，这里自己补一声
+            SoundPlayer.playMessage(ctx, messageSound(ctx))
         } catch (_: SecurityException) {
             // 用户没给通知权限，静默失败即可
         }

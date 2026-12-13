@@ -1,0 +1,113 @@
+package com.yingxun.app
+
+import android.content.Context
+import android.media.AudioAttributes
+import android.media.MediaPlayer
+
+/**
+ * 兜底播放器。
+ *
+ * 通知渠道里的声音是靠 URI 交给系统去播的，`android.resource://` 这种写法在 MIUI / HyperOS
+ * 上经常被静默丢弃：渠道读出来"有铃声、级别 4"，实际一点声都没有。模拟器（原生 AOSP）正常，
+ * 一到小米就哑，表现完全一致。
+ *
+ * 所以小米系机型上由我们自己用 MediaPlayer 播一遍：音频来自同一份 res/raw，
+ * 走 AudioAttributes.USAGE_NOTIFICATION，受通知音量控制，不打断正在放的音乐。
+ */
+object SoundPlayer {
+
+    private var msg: MediaPlayer? = null
+    private var ring: MediaPlayer? = null
+
+    /** 只有这几家在通知渠道上不可靠，其它 ROM 交给系统播，避免双响 */
+    private val needsManual: Boolean by lazy {
+        val m = (android.os.Build.MANUFACTURER ?: "").lowercase()
+        val b = (android.os.Build.BRAND ?: "").lowercase()
+        listOf("xiaomi", "redmi", "poco").any { m.contains(it) || b.contains(it) }
+    }
+
+    private fun notificationsOn(ctx: Context): Boolean {
+        return try {
+            val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE)
+                as android.app.NotificationManager
+            nm.areNotificationsEnabled()
+        } catch (_: Exception) {
+            true
+        }
+    }
+
+    private fun build(ctx: Context, resId: Int, usage: Int, loop: Boolean): MediaPlayer? {
+        if (resId == 0) return null
+        var afd: android.content.res.AssetFileDescriptor? = null
+        return try {
+            afd = ctx.resources.openRawResourceFd(resId)
+            if (afd == null) return null
+            val p = MediaPlayer()
+            p.setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(usage)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                    .build()
+            )
+            p.setDataSource(afd.fileDescriptor, afd.startOffset, afd.length)
+            p.isLooping = loop
+            p.prepare()
+            p.start()
+            p
+        } catch (_: Exception) {
+            null
+        } finally {
+            try {
+                afd?.close()
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    /** 收到新消息时"叮"一声 */
+    fun playMessage(ctx: Context, sound: String) {
+        if (!needsManual || !notificationsOn(ctx)) return
+        val res = when (sound) {
+            "drop" -> R.raw.msg_drop
+            "wood" -> R.raw.msg_wood
+            "pop" -> R.raw.msg_pop
+            else -> R.raw.msg_bell
+        }
+        try {
+            msg?.release()
+        } catch (_: Exception) {
+        }
+        msg = build(ctx, res, AudioAttributes.USAGE_NOTIFICATION, false)?.apply {
+            setOnCompletionListener {
+                try {
+                    it.release()
+                } catch (_: Exception) {
+                }
+            }
+        }
+    }
+
+    /** 来电响铃，循环直到接通或挂断 */
+    fun startRing(ctx: Context, ringtone: String) {
+        if (!needsManual || !notificationsOn(ctx)) return
+        val res = when (ringtone) {
+            "uke" -> R.raw.ring_uke
+            "edm" -> R.raw.ring_edm
+            else -> R.raw.ring_wood
+        }
+        stopRing()
+        ring = build(ctx, res, AudioAttributes.USAGE_NOTIFICATION_RINGTONE, true)
+    }
+
+    fun stopRing() {
+        try {
+            ring?.stop()
+        } catch (_: Exception) {
+        }
+        try {
+            ring?.release()
+        } catch (_: Exception) {
+        }
+        ring = null
+    }
+}

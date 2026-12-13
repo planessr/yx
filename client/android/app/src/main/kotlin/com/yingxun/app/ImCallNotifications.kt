@@ -187,6 +187,8 @@ object ImCallNotifications {
 
         try {
             nm.notify(CALL_NOTIFICATION_ID, n)
+            // 同上：MIUI/HyperOS 不认 android.resource:// 的渠道铃声，自己循环播
+            SoundPlayer.startRing(ctx, ringtone(ctx))
         } catch (_: SecurityException) {
         }
         ImBus.emit(
@@ -202,5 +204,6 @@ object ImCallNotifications {
     fun cancelCall(ctx: Context) {
         val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         nm.cancel(CALL_NOTIFICATION_ID)
+        SoundPlayer.stopRing()
     }
 }
