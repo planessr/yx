@@ -2,15 +2,16 @@ package main
 
 import (
 	"crypto/sha256"
-	"encoding/json"
-	"strconv"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"io"
 	"log"
 	"net/http"
 	"os"
 	"path/filepath"
+	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -260,6 +261,7 @@ func (s *Server) releaseInfoText() string {
 	}
 	return fmt.Sprintf("%s · %.1f MB", rel.Version, float64(rel.Size)/1024/1024)
 }
+
 // ---------- 推对象存储：让手机从 CDN 拉，不占这台机器的带宽 ----------
 
 // 安装包专用的那套对象存储。
@@ -452,7 +454,85 @@ func (s *Server) pushApkToObjectStore(path, version string) (string, error) {
 		return "", fmt.Errorf("对象存储返回 %d：%s", resp.StatusCode, strings.TrimSpace(string(body)))
 	}
 	log.Printf("[发布] 已推送对象存储：%s", key)
+	// 推完顺手把太老的包清掉，桶里只留最近几个，不然每发一版就多 17MB 一直堆着
+	pruneOldApkObjects(key)
 	return key, nil
+}
+
+// 桶里的安装包只留最近 keep 个（含当前这个），更老的删掉。
+// 保守处理：列表拉不到、或者对象没带修改时间，就跳过本次清理，宁可不删。
+func pruneOldApkObjects(keepKey string) {
+	const keep = 3
+	if apkObj == nil || !apkObj.IsOn() {
+		return
+	}
+	var all []ObjItem
+	marker := ""
+	for page := 0; page < 20; page++ {
+		items, next, err := apkObj.List("apk/", marker, 200)
+		if err != nil {
+			log.Printf("[发布] 列桶失败，这次不清理旧包：%v", err)
+			return
+		}
+		for _, it := range items {
+			if strings.HasPrefix(it.Key, "apk/") && strings.HasSuffix(it.Key, ".apk") {
+				all = append(all, it)
+			}
+		}
+		if next == "" || len(items) == 0 {
+			break
+		}
+		marker = next
+	}
+	if len(all) <= keep {
+		return
+	}
+	for _, it := range all {
+		if it.Modified.IsZero() {
+			log.Printf("[发布] 桶里的对象没带修改时间，为安全起见跳过一次清理")
+			return
+		}
+	}
+	sort.Slice(all, func(i, j int) bool { return all[i].Modified.After(all[j].Modified) })
+
+	// 当前在用的那个无论如何保住，再按时间留够数量
+	keepSet := map[string]bool{}
+	if keepKey != "" {
+		keepSet[keepKey] = true
+	}
+	for _, it := range all {
+		if len(keepSet) >= keep {
+			break
+		}
+		keepSet[it.Key] = true
+	}
+
+	client := &http.Client{Timeout: 30 * time.Second}
+	deleted := 0
+	for _, it := range all {
+		if keepSet[it.Key] {
+			continue
+		}
+		req, err := http.NewRequest("DELETE", apkObj.DeleteURL(it.Key), nil)
+		if err != nil {
+			continue
+		}
+		resp, err := client.Do(req)
+		if err != nil {
+			log.Printf("[发布] 删旧包失败 %s：%v", it.Key, err)
+			continue
+		}
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 2048))
+		resp.Body.Close()
+		if resp.StatusCode >= 200 && resp.StatusCode < 300 {
+			deleted++
+		} else {
+			log.Printf("[发布] 删旧包返回 %d：%s", resp.StatusCode, it.Key)
+		}
+	}
+	if deleted > 0 {
+		log.Printf("[发布] 已清理 %d 个旧安装包，桶里只留最近 %d 个", deleted, keep)
+	}
 }
 
 // 客户端要下包时给一个现签的地址，45 分钟够下完了
