@@ -338,9 +338,12 @@
           <span class="foldbtn" id="cleanChev">展开</span>
         </div>
         <div id="cleanHistBody" class="foldbox hidden">
+          <div class="row" style="justify-content:flex-end;margin-bottom:8px">
+            <button class="ghost" onclick="delCleanLog(0)">清空全部记录</button>
+          </div>
           <div style="overflow-x:auto">
             <table class="cards">
-              <thead><tr><th>时间</th><th>方式</th><th>范围</th><th>删除消息</th><th>空会话</th><th>释放空间</th></tr></thead>
+              <thead><tr><th>时间</th><th>方式</th><th>范围</th><th>删除消息</th><th>空会话</th><th>释放空间</th><th>操作</th></tr></thead>
               <tbody id="cleanRows"></tbody>
             </table>
           </div>
@@ -1632,8 +1635,11 @@ async function loadCleanup(){
         <td data-label="删除消息">${h.deleted_messages}</td>
         <td data-label="空会话">${h.deleted_chats}</td>
         <td data-label="释放空间">${bytes(h.freed_bytes)}</td>
+        <td data-label="操作"><div class="acts">
+          <button class="tiny btn-danger" onclick="delCleanLog(${h.id||0})">删除</button>
+        </div></td>
       </tr>`;
-    }).join('') || '<tr><td colspan="6" style="text-align:center;color:var(--dim);padding:20px">还没有清理记录</td></tr>';
+    }).join('') || '<tr><td colspan="7" style="text-align:center;color:var(--dim);padding:20px">还没有清理记录</td></tr>';
   }catch(e){ toast(e.message,'err'); }
 }
 
@@ -1732,6 +1738,17 @@ function closeChats(){
 }
 
 /** 允许查看没打开时，浮层里只留开关 */
+/** 删一条清理记录；id=0 表示清空全部 */
+async function delCleanLog(id){
+  const tip = id ? '删除这条清理记录？' : '清空全部清理记录？';
+  if(!confirm(tip + '\n只删日志，已经删掉的消息不会回来，也不会多删任何东西。')) return;
+  try{
+    const r = await api('/cleanup/history/delete', {method:'POST', body: id ? {id} : {all:true}});
+    toast(id ? '已删除这条记录' : `已清空 ${r.deleted||0} 条记录`, 'ok');
+    loadCleanup();
+  }catch(e){ toast(e.message,'err'); }
+}
+
 let cleanHistOpen = false;
 function toggleCleanHist(){
   cleanHistOpen = !cleanHistOpen;

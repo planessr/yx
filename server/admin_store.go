@@ -297,7 +297,7 @@ func (s *Store) AddCleanupLog(trigger, scope string, retainDays int, msgs, chats
 }
 
 func (s *Store) ListCleanupLog(limit int) ([]map[string]interface{}, error) {
-	rows, err := s.db.Query(`SELECT ts,trigger_type,scope,retain_days,deleted_messages,deleted_chats,freed_bytes
+	rows, err := s.db.Query(`SELECT id,ts,trigger_type,scope,retain_days,deleted_messages,deleted_chats,freed_bytes
 		FROM cleanup_log ORDER BY id DESC LIMIT ?`, limit)
 	if err != nil {
 		return nil, err
@@ -305,17 +305,32 @@ func (s *Store) ListCleanupLog(limit int) ([]map[string]interface{}, error) {
 	defer rows.Close()
 	out := []map[string]interface{}{}
 	for rows.Next() {
-		var ts, retain, msgs, chats, freed int64
+		var id, ts, retain, msgs, chats, freed int64
 		var trigger, scope string
-		if err := rows.Scan(&ts, &trigger, &scope, &retain, &msgs, &chats, &freed); err != nil {
+		if err := rows.Scan(&id, &ts, &trigger, &scope, &retain, &msgs, &chats, &freed); err != nil {
 			return nil, err
 		}
 		out = append(out, map[string]interface{}{
-			"ts": ts, "trigger": trigger, "scope": scope, "retain_days": retain,
+			"id": id, "ts": ts, "trigger": trigger, "scope": scope, "retain_days": retain,
 			"deleted_messages": msgs, "deleted_chats": chats, "freed_bytes": freed,
 		})
 	}
 	return out, rows.Err()
+}
+
+// 删掉一条清理记录；id<=0 表示清空全部，返回删了几条
+func (s *Store) DeleteCleanupLog(id int64) (int64, error) {
+	var r sql.Result
+	var err error
+	if id > 0 {
+		r, err = s.db.Exec(`DELETE FROM cleanup_log WHERE id=?`, id)
+	} else {
+		r, err = s.db.Exec(`DELETE FROM cleanup_log`)
+	}
+	if err != nil {
+		return 0, err
+	}
+	return r.RowsAffected()
 }
 
 // ==================== 管理员会话 ====================

@@ -256,6 +256,7 @@ func main() {
 	mux.HandleFunc("POST /admin/api/media/orphans/purge", srv.adminAuth(srv.handleAdminPurgeOrphans))
 	mux.HandleFunc("POST /admin/api/cleanup/run", srv.adminAuth(srv.handleAdminRunCleanup))
 	mux.HandleFunc("POST /admin/api/cleanup/user", srv.adminAuth(srv.handleAdminCleanupUser))
+	mux.HandleFunc("POST /admin/api/cleanup/history/delete", srv.adminAuth(srv.handleAdminCleanupLogDelete))
 	mux.HandleFunc("POST /admin/api/view/toggle", srv.adminAuth(srv.handleAdminToggleView))
 	mux.HandleFunc("GET /admin/api/chats", srv.adminAuth(srv.handleAdminChats))
 	mux.HandleFunc("GET /admin/api/messages", srv.adminAuth(srv.handleAdminMessages))

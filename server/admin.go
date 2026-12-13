@@ -462,6 +462,32 @@ func (s *Server) handleAdminChats(w http.ResponseWriter, r *http.Request) {
 	ok(w, list)
 }
 
+// POST /admin/api/cleanup/history/delete  {id}  或  {all:true}
+func (s *Server) handleAdminCleanupLogDelete(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		ID  int64 `json:"id"`
+		All bool  `json:"all"`
+	}
+	if err := decodeJSON(r, &req); err != nil {
+		fail(w, 400, "参数不对")
+		return
+	}
+	var id int64
+	if !req.All {
+		id = req.ID
+		if id <= 0 {
+			fail(w, 400, "缺少记录 ID")
+			return
+		}
+	}
+	n, err := s.store.DeleteCleanupLog(id)
+	if err != nil {
+		fail(w, 500, "删除失败")
+		return
+	}
+	ok(w, map[string]interface{}{"deleted": n})
+}
+
 func (s *Server) handleAdminMessages(w http.ResponseWriter, r *http.Request) {
 	if !s.allowViewMessages() {
 		fail(w, 403, "聊天记录查看未开启")
