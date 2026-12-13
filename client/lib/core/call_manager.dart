@@ -640,6 +640,8 @@ class CallManager extends ChangeNotifier {
 
   void _finish(String reason) {
     endReason = reason;
+    // 先把原生铃声掐了：拒接、挂断、对方取消、超时，全走这里
+    NativeBridge.stopCallRing(callId);
     if (state == CallState.idle) return;
     state = CallState.ended;
     _stopMedia();

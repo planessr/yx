@@ -141,6 +141,12 @@ class MainActivity : FlutterActivity() {
                         }
                     }
 
+                    "stopCallRing" -> {
+                        val cid = call.argument<String>("callId").orEmpty()
+                        ImCallNotifications.cancelCall(this, cid.ifBlank { null })
+                        result.success(true)
+                    }
+
                     "diagAudio" -> result.success(diagAudio())
 
                     "hasNotificationPermission" -> result.success(hasNotificationPermission())

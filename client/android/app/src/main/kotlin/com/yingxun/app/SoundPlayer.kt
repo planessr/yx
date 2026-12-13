@@ -18,6 +18,8 @@ object SoundPlayer {
 
     private var msg: MediaPlayer? = null
     private var ring: MediaPlayer? = null
+    private var ringGuard: Runnable? = null
+    private val handler = android.os.Handler(android.os.Looper.getMainLooper())
 
     /** 只有这几家在通知渠道上不可靠，其它 ROM 交给系统播，避免双响 */
     private val needsManual: Boolean by lazy {
@@ -97,9 +99,18 @@ object SoundPlayer {
         }
         stopRing()
         ring = build(ctx, res, AudioAttributes.USAGE_NOTIFICATION_RINGTONE, true)
+        // 兜底：任何原因没收到"挂断"，60 秒后也必须闭嘴
+        ringGuard = Runnable {
+            try {
+                ring?.stop()
+            } catch (_: Exception) {
+            }
+        }.also { handler.postDelayed(it, 60000) }
     }
 
     fun stopRing() {
+        ringGuard?.let { handler.removeCallbacks(it) }
+        ringGuard = null
         try {
             ring?.stop()
         } catch (_: Exception) {

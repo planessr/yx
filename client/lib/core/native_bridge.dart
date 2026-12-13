@@ -61,6 +61,15 @@ class NativeBridge {
     }
   }
 
+  /// 通话结束必须让原生把铃声停掉：来电铃声是原生 MediaPlayer 起的，
+  /// Dart 这边结束通话不会自己碰它，漏一次就一直响。
+  static Future<void> stopCallRing([String? callId]) async {
+    if (!supported) return;
+    try {
+      await _channel.invokeMethod('stopCallRing', {'callId': callId ?? ''});
+    } catch (_) {}
+  }
+
   /// 系统真实的声音状态：通知音量、铃声模式、勿扰、渠道是否哑
   static Future<Map<String, dynamic>?> diagAudio() async {
     if (!supported) return null;

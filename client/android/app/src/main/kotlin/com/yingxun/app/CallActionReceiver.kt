@@ -30,7 +30,7 @@ class CallActionReceiver : BroadcastReceiver() {
         } catch (_: Throwable) {
         }
 
-        ImCallNotifications.cancelCall(ctx)
+        ImCallNotifications.cancelCall(ctx, callId)
         ImBus.emit(mapOf("type" to "call_action", "action" to "reject", "call_id" to callId))
     }
 }

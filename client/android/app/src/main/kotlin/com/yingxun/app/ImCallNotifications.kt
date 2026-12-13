@@ -122,6 +122,7 @@ object ImCallNotifications {
     }
 
     fun showIncoming(ctx: Context, callId: String, fromName: String, fromId: Long) {
+        if (deadCalls.contains(callId)) return
         if (callId.isEmpty()) return
         val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
 
@@ -201,7 +202,14 @@ object ImCallNotifications {
         )
     }
 
-    fun cancelCall(ctx: Context) {
+    /** 已经处理过的通话：服务端偶尔会重推 call_incoming，不能让它把铃声又拉起来 */
+    private val deadCalls = java.util.Collections.synchronizedSet(mutableSetOf<String>())
+
+    fun cancelCall(ctx: Context, callId: String? = null) {
+        if (!callId.isNullOrBlank()) {
+            deadCalls.add(callId)
+            if (deadCalls.size > 32) deadCalls.clear()
+        }
         val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         nm.cancel(CALL_NOTIFICATION_ID)
         SoundPlayer.stopRing()
