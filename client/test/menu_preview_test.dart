@@ -45,7 +45,7 @@ final _actions = <MenuAction>[
   MenuAction(icon: Icons.reply_rounded, label: '引用', onTap: () {}),
   MenuAction(icon: Icons.copy_rounded, label: '复制', onTap: () {}),
   MenuAction(icon: Icons.download_rounded, label: '保存', onTap: () {}),
-  MenuAction(icon: Icons.link_rounded, label: '直链', onTap: () {}),
+  MenuAction(icon: Icons.ios_share_rounded, label: '分享', onTap: () {}),
   MenuAction(icon: Icons.forward_rounded, label: '转发', onTap: () {}),
   MenuAction(
     icon: Icons.delete_outline_rounded,

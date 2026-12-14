@@ -45,6 +45,13 @@ class _ChatPageState extends State<ChatPage> {
 
   /// 长按弹出的小菜单（浮层），同一时刻只允许一个
   OverlayEntry? _menuEntry;
+
+  /// 长按自己计时：不跟内层的手势竞技场抢，列表重建也不会把长按弄丢
+  Timer? _pressTimer;
+  Offset? _pressAt;
+  int _pressPointer = -1;
+  bool _pressFired = false;
+  DateTime? _suppressTap;
   final _scroll = ScrollController();
   Timer? _typingTimer;
   bool _typingSent = false;
@@ -87,16 +94,21 @@ class _ChatPageState extends State<ChatPage> {
   AudioRecorder? _recorder;
   bool _recording = false;
   int _recSecs = 0;
+
   /// 语音模式（键盘 ↔ 按住说话）
   bool _voiceMode = false;
+
   /// emoji 面板展开
   bool _emojiOpen = false;
+
   /// 按住说话的整个过程（含中途切成转文字）
   bool _holding = false;
   // 右上角那张资料卡是否展开
   bool _showInfo = false;
+
   /// 我有没有拉黑对方（决定按钮显示「拉黑对方」还是「解除拉黑」）
   bool _blockedByMe = false;
+
   /// 上滑选中的动作：'' 发送 / 'cancel' 取消 / 'text' 转文字
   String _recAction = '';
   double _recStartY = 0;
@@ -190,15 +202,20 @@ class _ChatPageState extends State<ChatPage> {
     _input.clear();
     setState(() => _quoted = null);
     _typingSent = false;
-    widget.app.sendText(widget.chat.id, text, replyTo: quotedId).then((_) {
-      WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToBottom());
-    }).catchError((e) {
-      if (!mounted) return;
-      // 发不出去（被拉黑、已经不是好友）：内容还回去，顺便说清原因
-      _input.text = text;
-      _input.selection = TextSelection.collapsed(offset: text.length);
-      _toast(widget.app.errText(e));
-    });
+    widget.app
+        .sendText(widget.chat.id, text, replyTo: quotedId)
+        .then((_) {
+          WidgetsBinding.instance.addPostFrameCallback(
+            (_) => _scrollToBottom(),
+          );
+        })
+        .catchError((e) {
+          if (!mounted) return;
+          // 发不出去（被拉黑、已经不是好友）：内容还回去，顺便说清原因
+          _input.text = text;
+          _input.selection = TextSelection.collapsed(offset: text.length);
+          _toast(widget.app.errText(e));
+        });
   }
 
   /// 「萤讯团队」公告频道：谁都能看，只有管理员能说话
@@ -259,11 +276,11 @@ class _ChatPageState extends State<ChatPage> {
                         _isTeam
                             ? '公告频道'
                             : typing
-                                ? '正在输入…'
-                                : lastSeenText(
-                                    peer?.lastSeen ?? 0,
-                                    peer?.online ?? false,
-                                  ),
+                            ? '正在输入…'
+                            : lastSeenText(
+                                peer?.lastSeen ?? 0,
+                                peer?.online ?? false,
+                              ),
                         style: TextStyle(
                           fontSize: 12,
                           color: typing
@@ -285,9 +302,9 @@ class _ChatPageState extends State<ChatPage> {
                 ),
               if (!_isTeam)
                 IconButton(
-                  icon: Icon(_showInfo
-                      ? Icons.close_rounded
-                      : Icons.more_vert_rounded),
+                  icon: Icon(
+                    _showInfo ? Icons.close_rounded : Icons.more_vert_rounded,
+                  ),
                   onPressed: () {
                     final open = !_showInfo;
                     setState(() => _showInfo = open);
@@ -299,81 +316,87 @@ class _ChatPageState extends State<ChatPage> {
           body: Stack(
             children: [
               Column(
-            children: [
-              if (!app.realtimeConnected)
-                Container(
-                  width: double.infinity,
-                  color: Yx.dark(context)
-                      ? kBrand.withValues(alpha: 0.12)
-                      : const Color(0xFFEFF7D9),
-                  padding: const EdgeInsets.symmetric(
-                    vertical: 6,
-                    horizontal: 14,
-                  ),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Icon(
-                        Icons.cloud_sync_rounded,
-                        size: 13,
-                        color: Yx.accent(context),
+                children: [
+                  if (!app.realtimeConnected)
+                    Container(
+                      width: double.infinity,
+                      color: Yx.dark(context)
+                          ? kBrand.withValues(alpha: 0.12)
+                          : const Color(0xFFEFF7D9),
+                      padding: const EdgeInsets.symmetric(
+                        vertical: 6,
+                        horizontal: 14,
                       ),
-                      const SizedBox(width: 6),
-                      Text(
-                        '正在连接，消息恢复后自动补齐',
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: Yx.accent(context),
-                        ),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Icon(
+                            Icons.cloud_sync_rounded,
+                            size: 13,
+                            color: Yx.accent(context),
+                          ),
+                          const SizedBox(width: 6),
+                          Text(
+                            '正在连接，消息恢复后自动补齐',
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: Yx.accent(context),
+                            ),
+                          ),
+                        ],
                       ),
-                    ],
-                  ),
-                ),
-              Expanded(
-                child: list.isEmpty
-                    ? _emptyState(chat)
-                    : ListView.builder(
-                        controller: _scroll,
-                        padding: const EdgeInsets.symmetric(
-                          vertical: 14,
-                          horizontal: 12,
-                        ),
-                        itemCount: list.length + 1,
-                        itemBuilder: (context, i) {
-                          if (i == 0) {
-                            return Padding(
-                              padding: const EdgeInsets.only(bottom: 12),
-                              child: Center(
-                                child: Text(
-                                  chat.peer == null
-                                      ? ''
-                                      : '与 ${chat.title} 的对话',
-                                  style: const TextStyle(
-                                    fontSize: 11,
-                                    color: Color(0xFF9AA3AF),
-                                  ),
-                                ),
+                    ),
+                  Expanded(
+                    // 手指一动就取消长按计时，正常滑动翻记录不受影响
+                    child: Listener(
+                      onPointerMove: _pressMove,
+                      onPointerUp: (_) => _pressCancel(),
+                      onPointerCancel: (_) => _pressCancel(),
+                      child: list.isEmpty
+                          ? _emptyState(chat)
+                          : ListView.builder(
+                              controller: _scroll,
+                              padding: const EdgeInsets.symmetric(
+                                vertical: 14,
+                                horizontal: 12,
                               ),
-                            );
-                          }
-                          final m = list[i - 1];
-                          final prev = i >= 2 ? list[i - 2] : null;
-                          final showDay = needDayDivider(
-                            prev?.createdAt ?? 0,
-                            m.createdAt,
-                          );
-                          return Column(
-                            children: [
-                              if (showDay) _dayDivider(m.createdAt),
-                              _bubble(m, chat),
-                            ],
-                          );
-                        },
-                      ),
+                              itemCount: list.length + 1,
+                              itemBuilder: (context, i) {
+                                if (i == 0) {
+                                  return Padding(
+                                    padding: const EdgeInsets.only(bottom: 12),
+                                    child: Center(
+                                      child: Text(
+                                        chat.peer == null
+                                            ? ''
+                                            : '与 ${chat.title} 的对话',
+                                        style: const TextStyle(
+                                          fontSize: 11,
+                                          color: Color(0xFF9AA3AF),
+                                        ),
+                                      ),
+                                    ),
+                                  );
+                                }
+                                final m = list[i - 1];
+                                final prev = i >= 2 ? list[i - 2] : null;
+                                final showDay = needDayDivider(
+                                  prev?.createdAt ?? 0,
+                                  m.createdAt,
+                                );
+                                return Column(
+                                  children: [
+                                    if (showDay) _dayDivider(m.createdAt),
+                                    _bubble(m, chat),
+                                  ],
+                                );
+                              },
+                            ),
+                    ),
+                  ),
+                  _composer(),
+                ],
               ),
-              _composer(),
-            ],
-          ),
               if (_holding) _recOverlay(),
               // 点外面收回资料卡
               if (_showInfo)
@@ -468,8 +491,7 @@ class _ChatPageState extends State<ChatPage> {
   Widget _callTile(Message m) {
     final meId = widget.app.me?.id ?? 0;
     final rec = CallRecord.parse(m.text);
-    final label =
-        rec?.line(meId: meId, callerId: m.senderId) ?? '语音通话';
+    final label = rec?.line(meId: meId, callerId: m.senderId) ?? '语音通话';
     final dim = Yx.dim(context);
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 6),
@@ -491,10 +513,7 @@ class _ChatPageState extends State<ChatPage> {
               children: [
                 Icon(Icons.phone_in_talk_outlined, size: 13, color: dim),
                 const SizedBox(width: 5),
-                Text(
-                  label,
-                  style: TextStyle(fontSize: 11.5, color: dim),
-                ),
+                Text(label, style: TextStyle(fontSize: 11.5, color: dim)),
               ],
             ),
           ),
@@ -508,8 +527,7 @@ class _ChatPageState extends State<ChatPage> {
     final mine = m.senderId == widget.app.me?.id;
     final peerRead = widget.app.peerLastRead[chat.id] ?? 0;
     final read = mine && m.id != 0 && m.id <= peerRead;
-    final isMedia =
-        m.type == 'image' || m.type == 'video' || m.type == 'file';
+    final isMedia = m.type == 'image' || m.type == 'video' || m.type == 'file';
     final isVoice = m.type == 'audio';
 
     final peer = chat.peer;
@@ -522,13 +540,13 @@ class _ChatPageState extends State<ChatPage> {
             avatar: widget.app.me?.avatar ?? '',
           )
         : _isTeam
-            ? TeamAvatar(size: avatarSize + 4)
-            : UserAvatar(
-                name: peer?.nickname ?? chat.title,
-                id: peer?.id ?? chat.id,
-                size: avatarSize,
-                avatar: peer?.avatar ?? '',
-              );
+        ? TeamAvatar(size: avatarSize + 4)
+        : UserAvatar(
+            name: peer?.nickname ?? chat.title,
+            id: peer?.id ?? chat.id,
+            size: avatarSize,
+            avatar: peer?.avatar ?? '',
+          );
 
     return Row(
       mainAxisAlignment: mine ? MainAxisAlignment.end : MainAxisAlignment.start,
@@ -541,81 +559,81 @@ class _ChatPageState extends State<ChatPage> {
               maxWidth: MediaQuery.of(context).size.width * 0.70,
             ),
             child: Builder(
-              builder: (bubbleCtx) => GestureDetector(
-              key: ValueKey('bubble-${m.id}-${m.clientMsgId}'),
-              behavior: HitTestBehavior.opaque,
-              onLongPress: () => _showMessageMenu(m, bubbleCtx),
-              child: Container(
-                margin: const EdgeInsets.only(bottom: 6),
-                padding: isMedia
-                    ? const EdgeInsets.all(4)
-                    : isVoice
-                    ? const EdgeInsets.fromLTRB(10, 8, 10, 6)
-                    : const EdgeInsets.fromLTRB(12, 8, 10, 6),
-                decoration: BoxDecoration(
-                  color: mine ? Yx.bubbleIn(context) : kBrand,
-                  borderRadius: BorderRadius.only(
-                    topLeft: const Radius.circular(18),
-                    topRight: const Radius.circular(18),
-                    bottomLeft: Radius.circular(mine ? 18 : 5),
-                    bottomRight: Radius.circular(mine ? 5 : 18),
-                  ),
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withValues(alpha: 0.03),
-                      blurRadius: 3,
-                      offset: const Offset(0, 1),
+              builder: (bubbleCtx) => Listener(
+                key: ValueKey('bubble-${m.id}-${m.clientMsgId}'),
+                behavior: HitTestBehavior.translucent,
+                onPointerDown: (e) => _pressDown(m, bubbleCtx, e),
+                child: Container(
+                  margin: const EdgeInsets.only(bottom: 6),
+                  padding: isMedia
+                      ? const EdgeInsets.all(4)
+                      : isVoice
+                      ? const EdgeInsets.fromLTRB(10, 8, 10, 6)
+                      : const EdgeInsets.fromLTRB(12, 8, 10, 6),
+                  decoration: BoxDecoration(
+                    color: mine ? Yx.bubbleIn(context) : kBrand,
+                    borderRadius: BorderRadius.only(
+                      topLeft: const Radius.circular(18),
+                      topRight: const Radius.circular(18),
+                      bottomLeft: Radius.circular(mine ? 18 : 5),
+                      bottomRight: Radius.circular(mine ? 5 : 18),
                     ),
-                  ],
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    if (m.replyTo > 0) _quoteBlock(m, mine),
-                    if (isMedia)
-                      _mediaContent(m, mine, bubbleCtx)
-                    else if (isVoice)
-                      _voiceContent(m, mine)
-                    else
-                      Text(
-                        m.text,
-                        style: TextStyle(
-                          fontSize: 15.5,
-                          height: 1.35,
-                          color: mine ? Yx.fg(context) : kBrandInk,
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.black.withValues(alpha: 0.03),
+                        blurRadius: 3,
+                        offset: const Offset(0, 1),
+                      ),
+                    ],
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (m.replyTo > 0) _quoteBlock(m, mine),
+                      if (isMedia)
+                        _mediaContent(m, mine, bubbleCtx)
+                      else if (isVoice)
+                        _voiceContent(m, mine)
+                      else
+                        Text(
+                          m.text,
+                          style: TextStyle(
+                            fontSize: 15.5,
+                            height: 1.35,
+                            color: mine ? Yx.fg(context) : kBrandInk,
+                          ),
+                        ),
+                      Padding(
+                        padding: isMedia
+                            ? const EdgeInsets.fromLTRB(6, 2, 6, 2)
+                            : EdgeInsets.zero,
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              m.editedAt > 0
+                                  ? '${bubbleTime(m.createdAt)} · 已编辑'
+                                  : bubbleTime(m.createdAt),
+                              style: TextStyle(
+                                fontSize: 10.5,
+                                color: mine
+                                    ? const Color(0xFF9AA3AF)
+                                    : kBrandInk.withValues(alpha: 0.62),
+                              ),
+                            ),
+                            if (mine) ...[
+                              const SizedBox(width: 4),
+                              _statusIcon(m, read),
+                            ],
+                          ],
                         ),
                       ),
-                    Padding(
-                      padding: isMedia
-                          ? const EdgeInsets.fromLTRB(6, 2, 6, 2)
-                          : EdgeInsets.zero,
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(
-                            m.editedAt > 0
-                                ? '${bubbleTime(m.createdAt)} · 已编辑'
-                                : bubbleTime(m.createdAt),
-                            style: TextStyle(
-                              fontSize: 10.5,
-                              color: mine
-                                  ? const Color(0xFF9AA3AF)
-                                  : kBrandInk.withValues(alpha: 0.62),
-                            ),
-                          ),
-                          if (mine) ...[
-                            const SizedBox(width: 4),
-                            _statusIcon(m, read),
-                          ],
-                        ],
-                      ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
             ),
-              ),
           ),
         ),
         if (mine) ...[const SizedBox(width: 6), avatar],
@@ -632,7 +650,12 @@ class _ChatPageState extends State<ChatPage> {
     final fg = mine ? Yx.fg(context) : kBrandInk;
 
     return GestureDetector(
-      onTap: sending ? null : () => _playAudio(m),
+      onTap: sending
+          ? null
+          : () {
+              if (_tapBlocked()) return;
+              _playAudio(m);
+            },
       behavior: HitTestBehavior.opaque,
       child: SizedBox(
         width: width.clamp(90.0, 210.0),
@@ -741,7 +764,10 @@ class _ChatPageState extends State<ChatPage> {
 
       // 只留点击放大；长按统一交给气泡外层那一个手势，避免内外两个长按在真机上抢事件
       return GestureDetector(
-        onTap: () => _openFullImage(m, local),
+        onTap: () {
+          if (_tapBlocked()) return;
+          _openFullImage(m, local);
+        },
         child: ClipRRect(
           borderRadius: BorderRadius.circular(12),
           child: Stack(
@@ -823,9 +849,11 @@ class _ChatPageState extends State<ChatPage> {
             final why = widget.app.lastError;
             // 「文件已过期」本身就够清楚了，别在前面再挂一句「下载失败：」
             final expired = why != null && why.startsWith('文件已过期');
-            _toast(why == null || why.isEmpty
-                ? '下载失败，稍后再试'
-                : (expired ? why : '下载失败：$why'));
+            _toast(
+              why == null || why.isEmpty
+                  ? '下载失败，稍后再试'
+                  : (expired ? why : '下载失败：$why'),
+            );
             return;
           }
         }
@@ -836,7 +864,10 @@ class _ChatPageState extends State<ChatPage> {
 
       // 长按统一交给气泡外层
       return GestureDetector(
-        onTap: openIt,
+        onTap: () {
+          if (_tapBlocked()) return;
+          openIt();
+        },
         child: ClipRRect(
           borderRadius: BorderRadius.circular(12),
           child: Container(
@@ -884,12 +915,18 @@ class _ChatPageState extends State<ChatPage> {
                 ),
                 if (downloading) ...[
                   const SizedBox(width: 10),
-                  _ring(widget.app.downloadProgress[media.id], 34,
-                      onLight: _ringOnLight(mine)),
+                  _ring(
+                    widget.app.downloadProgress[media.id],
+                    34,
+                    onLight: _ringOnLight(mine),
+                  ),
                 ] else if (sending) ...[
                   const SizedBox(width: 10),
-                  _ring(widget.app.uploadProgress[m.clientMsgId], 34,
-                      onLight: _ringOnLight(mine)),
+                  _ring(
+                    widget.app.uploadProgress[m.clientMsgId],
+                    34,
+                    onLight: _ringOnLight(mine),
+                  ),
                 ],
               ],
             ),
@@ -902,7 +939,10 @@ class _ChatPageState extends State<ChatPage> {
     final dur = m.media?.duration ?? 0;
     // 长按统一交给气泡外层
     return GestureDetector(
-      onTap: () => _openVideo(m, local),
+      onTap: () {
+        if (_tapBlocked()) return;
+        _openVideo(m, local);
+      },
       child: ClipRRect(
         borderRadius: BorderRadius.circular(12),
         child: SizedBox(
@@ -1007,7 +1047,8 @@ class _ChatPageState extends State<ChatPage> {
     if (!mounted) return;
     Navigator.of(context).push(
       MaterialPageRoute(
-        builder: (_) => ImageViewerPage(filePath: path!, heroTag: 'img_${m.id}'),
+        builder: (_) =>
+            ImageViewerPage(filePath: path!, heroTag: 'img_${m.id}'),
       ),
     );
   }
@@ -1034,9 +1075,9 @@ class _ChatPageState extends State<ChatPage> {
       }
     }
     if (!mounted) return;
-    Navigator.of(context).push(
-      MaterialPageRoute(builder: (_) => VideoPlayerPage(filePath: path!)),
-    );
+    Navigator.of(
+      context,
+    ).push(MaterialPageRoute(builder: (_) => VideoPlayerPage(filePath: path!)));
   }
 
   Widget _mediaPlaceholder() {
@@ -1104,8 +1145,11 @@ class _ChatPageState extends State<ChatPage> {
                   ),
                 )
               else
-                const Icon(Icons.download_rounded,
-                    color: Color(0xFF4A5563), size: 18),
+                const Icon(
+                  Icons.download_rounded,
+                  color: Color(0xFF4A5563),
+                  size: 18,
+                ),
             ],
           );
         },
@@ -1560,10 +1604,10 @@ class _ChatPageState extends State<ChatPage> {
         child: Text(
           _holding
               ? (_recAction == 'cancel'
-                  ? '松开 取消'
-                  : _recAction == 'text'
-                      ? '松开 转文字'
-                      : '松开发送')
+                    ? '松开 取消'
+                    : _recAction == 'text'
+                    ? '松开 转文字'
+                    : '松开发送')
               : '按住 说话',
           style: TextStyle(
             fontSize: 15,
@@ -1706,7 +1750,9 @@ class _ChatPageState extends State<ChatPage> {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Icon(
-                      _recognizing ? Icons.graphic_eq_rounded : Icons.mic_rounded,
+                      _recognizing
+                          ? Icons.graphic_eq_rounded
+                          : Icons.mic_rounded,
                       color: kBrand,
                       size: 34,
                     ),
@@ -1720,9 +1766,12 @@ class _ChatPageState extends State<ChatPage> {
                       _recAction == 'cancel'
                           ? '松手取消这条语音'
                           : _recAction == 'text'
-                              ? '松手转成文字'
-                              : '上滑可取消或转文字',
-                      style: const TextStyle(color: Colors.white70, fontSize: 12),
+                          ? '松手转成文字'
+                          : '上滑可取消或转文字',
+                      style: const TextStyle(
+                        color: Colors.white70,
+                        fontSize: 12,
+                      ),
                     ),
                   ],
                 ),
@@ -1776,15 +1825,96 @@ class _ChatPageState extends State<ChatPage> {
   // ---------------- emoji 面板 ----------------
 
   static const List<String> _emojis = [
-    '😀','😃','😄','😁','😆','😅','😂','🤣','😊','😇',
-    '🙂','🙃','😉','😌','😍','🥰','😘','😗','😙','😚',
-    '😋','😛','😝','😜','🤪','🤨','🧐','🤓','😎','🥳',
-    '😏','😒','😞','😔','😟','😕','🙁','☹️','😣','😖',
-    '😫','😩','🥺','😢','😭','😤','😠','😡','🤬','🤯',
-    '😳','🥵','🥶','😱','😨','😰','😥','😓','🤗','🤔',
-    '👍','👎','👌','✌️','🤞','🤝','👏','🙏','💪','👋',
-    '❤️','🧡','💛','💚','💙','💜','🖤','💔','💯','🎉',
-    '🔥','✨','⭐','🌙','☀️','🌈','🍀','🌸','🎁','🍺',
+    '😀',
+    '😃',
+    '😄',
+    '😁',
+    '😆',
+    '😅',
+    '😂',
+    '🤣',
+    '😊',
+    '😇',
+    '🙂',
+    '🙃',
+    '😉',
+    '😌',
+    '😍',
+    '🥰',
+    '😘',
+    '😗',
+    '😙',
+    '😚',
+    '😋',
+    '😛',
+    '😝',
+    '😜',
+    '🤪',
+    '🤨',
+    '🧐',
+    '🤓',
+    '😎',
+    '🥳',
+    '😏',
+    '😒',
+    '😞',
+    '😔',
+    '😟',
+    '😕',
+    '🙁',
+    '☹️',
+    '😣',
+    '😖',
+    '😫',
+    '😩',
+    '🥺',
+    '😢',
+    '😭',
+    '😤',
+    '😠',
+    '😡',
+    '🤬',
+    '🤯',
+    '😳',
+    '🥵',
+    '🥶',
+    '😱',
+    '😨',
+    '😰',
+    '😥',
+    '😓',
+    '🤗',
+    '🤔',
+    '👍',
+    '👎',
+    '👌',
+    '✌️',
+    '🤞',
+    '🤝',
+    '👏',
+    '🙏',
+    '💪',
+    '👋',
+    '❤️',
+    '🧡',
+    '💛',
+    '💚',
+    '💙',
+    '💜',
+    '🖤',
+    '💔',
+    '💯',
+    '🎉',
+    '🔥',
+    '✨',
+    '⭐',
+    '🌙',
+    '☀️',
+    '🌈',
+    '🍀',
+    '🌸',
+    '🎁',
+    '🍺',
   ];
 
   Widget _emojiPanel() {
@@ -1805,13 +1935,12 @@ class _ChatPageState extends State<ChatPage> {
             onTap: () {
               final t = _input.text;
               _input.text = t + e;
-              _input.selection =
-                  TextSelection.collapsed(offset: _input.text.length);
+              _input.selection = TextSelection.collapsed(
+                offset: _input.text.length,
+              );
               setState(() {});
             },
-            child: Center(
-              child: Text(e, style: const TextStyle(fontSize: 24)),
-            ),
+            child: Center(child: Text(e, style: const TextStyle(fontSize: 24))),
           );
         },
       ),
@@ -1850,8 +1979,15 @@ class _ChatPageState extends State<ChatPage> {
             width: 40,
             height: 40,
             alignment: Alignment.center,
-            decoration: const BoxDecoration(color: kBrand, shape: BoxShape.circle),
-            child: const Icon(Icons.arrow_upward_rounded, color: kBrandInk, size: 21),
+            decoration: const BoxDecoration(
+              color: kBrand,
+              shape: BoxShape.circle,
+            ),
+            child: const Icon(
+              Icons.arrow_upward_rounded,
+              color: kBrandInk,
+              size: 21,
+            ),
           ),
         );
       },
@@ -1993,6 +2129,46 @@ class _ChatPageState extends State<ChatPage> {
   // ---------------- 长按消息 ----------------
 
   /// 长按消息：在气泡旁边弹出一个小菜单（毛玻璃、横向、圆角）
+  /// 手指按下：380ms 内没移动、没抬起，就弹菜单
+  void _pressDown(Message m, BuildContext anchorCtx, PointerDownEvent e) {
+    _pressTimer?.cancel();
+    _pressAt = e.position;
+    _pressPointer = e.pointer;
+    _pressFired = false;
+    _pressTimer = Timer(const Duration(milliseconds: 380), () {
+      if (!mounted || _pressFired) return;
+      _pressFired = true;
+      _suppressTap = DateTime.now();
+      _showMessageMenu(m, anchorCtx);
+    });
+  }
+
+  void _pressCancel() {
+    _pressTimer?.cancel();
+    _pressTimer = null;
+    _pressAt = null;
+    _pressPointer = -1;
+  }
+
+  void _pressMove(PointerMoveEvent e) {
+    if (_pressAt == null || e.pointer != _pressPointer) return;
+    if ((e.position - _pressAt!).distance > 12) _pressCancel();
+  }
+
+  /// 长按刚弹完菜单，紧接着的手指抬起不算点击；
+  /// 菜单开着的时候点一下，就是关掉菜单
+  bool _tapBlocked() {
+    final s = _suppressTap;
+    if (s != null && DateTime.now().difference(s).inMilliseconds < 400) {
+      return true;
+    }
+    if (_menuEntry != null) {
+      _closeMenu();
+      return true;
+    }
+    return false;
+  }
+
   void _showMessageMenu(Message m, BuildContext anchorCtx) {
     if (m.id == 0) {
       _toast('还在发送中');
@@ -2174,7 +2350,8 @@ class _ChatPageState extends State<ChatPage> {
   }
 
   Message? _findMessage(int id) {
-    for (final x in (widget.app.messages[widget.chat.id] ?? const <Message>[])) {
+    for (final x
+        in (widget.app.messages[widget.chat.id] ?? const <Message>[])) {
       if (x.id == id) return x;
     }
     return null;
@@ -2221,7 +2398,11 @@ class _ChatPageState extends State<ChatPage> {
             onTap: () => setState(() => _quoted = null),
             child: Padding(
               padding: const EdgeInsets.all(6),
-              child: Icon(Icons.close_rounded, size: 16, color: Yx.dim(context)),
+              child: Icon(
+                Icons.close_rounded,
+                size: 16,
+                color: Yx.dim(context),
+              ),
             ),
           ),
         ],
@@ -2407,7 +2588,9 @@ class _ChatPageState extends State<ChatPage> {
     final meta = m.media == null ? null : widget.app.mediaMetaOf(m.media!.id);
     final mn = (meta?['name'] as String?) ?? '';
     if (mn.isNotEmpty) return mn;
-    final raw = ((meta?['ext'] as String?) ?? '').replaceAll('.', '').toLowerCase();
+    final raw = ((meta?['ext'] as String?) ?? '')
+        .replaceAll('.', '')
+        .toLowerCase();
     final ext = raw.isEmpty ? 'bin' : raw;
     final stamp = DateTime.now();
     final tag =
@@ -2906,8 +3089,11 @@ class _ChatPageState extends State<ChatPage> {
             _infoAction(
               icon: _blockedByMe ? Icons.lock_open_rounded : Icons.block,
               text: _blockedByMe ? '解除拉黑' : '拉黑对方',
-              color: _blockedByMe ? Yx.accent(context) : const Color(0xFFE5484D),
-              onTap: () => _blockedByMe ? _confirmUnblock(chat) : _confirmBlock(chat),
+              color: _blockedByMe
+                  ? Yx.accent(context)
+                  : const Color(0xFFE5484D),
+              onTap: () =>
+                  _blockedByMe ? _confirmUnblock(chat) : _confirmBlock(chat),
             ),
           ],
         ),
@@ -2965,10 +3151,8 @@ class _ChatPageState extends State<ChatPage> {
           ),
           FilledButton(
             style: FilledButton.styleFrom(
-              backgroundColor:
-                  danger ? const Color(0xFFE5484D) : kBrand,
-              foregroundColor:
-                  danger ? Colors.white : const Color(0xFF0E1621),
+              backgroundColor: danger ? const Color(0xFFE5484D) : kBrand,
+              foregroundColor: danger ? Colors.white : const Color(0xFF0E1621),
             ),
             onPressed: () => Navigator.pop(c, true),
             child: Text(okText),
@@ -3145,10 +3329,16 @@ class _PaperPainter extends CustomPainter {
       ..color = const Color(0xFFB7C2CE).withValues(alpha: 0.55)
       ..strokeWidth = 1.4
       ..strokeCap = StrokeCap.round;
-    canvas.drawLine(Offset(9, size.height * 0.30),
-        Offset(size.width - 9, size.height * 0.30), line);
-    canvas.drawLine(Offset(9, size.height * 0.42),
-        Offset(size.width - 15, size.height * 0.42), line);
+    canvas.drawLine(
+      Offset(9, size.height * 0.30),
+      Offset(size.width - 9, size.height * 0.30),
+      line,
+    );
+    canvas.drawLine(
+      Offset(9, size.height * 0.42),
+      Offset(size.width - 15, size.height * 0.42),
+      line,
+    );
   }
 
   @override
