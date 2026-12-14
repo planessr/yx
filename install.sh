@@ -128,11 +128,21 @@ remote_size() {
   return 1
 }
 
-# 多线路同时下，谁先完整下完用谁，其余的立刻掐掉
+# 把字节数说成人话
+human_size() {
+  local n="${1:-0}"
+  if [ "$n" -ge 1048576 ]; then echo "$((n / 1048576)).$(((n % 1048576) * 10 / 1048576)) MB"
+  elif [ "$n" -ge 1024 ]; then echo "$((n / 1024)) KB"
+  else echo "$n B"; fi
+}
+
+# 多线路同时下，谁先完整下完用谁，其余的立刻掐掉。
+# 以前这里一条进度都不打，十几兆卡住的时候人只能干瞪眼，
+# 所以现在：每 3 秒报一次已下多少，25 秒一点没动就换线，最多等 8 分钟。
 dl_race() {
   local rel="$1" out="$2"; shift 2
   local -a srcs=("$@")
-  local i=0 p f url want="" beg got
+  local i=0 p f url want="" got best lastbest=0 beg lastchange tick
   local -a pids=() files=()
   want=$(remote_size "$rel" 2>/dev/null || true)
   rm -f "$out".part*
@@ -141,12 +151,15 @@ dl_race() {
     f="$out.part$i"
     url="${p}https://github.com/${REPO}/releases/latest/download/${rel}"
     info "并发线路 $i/${#srcs[@]}：$([ -z "$p" ] && echo 'GitHub 直连' || echo "$p")"
-    curl -fL --connect-timeout 8 --max-time 900 -o "$f" "$url" >/dev/null 2>&1 &
+    curl -fL --connect-timeout 8 --max-time 480 -o "$f" "$url" >/dev/null 2>&1 &
     pids+=($!)
     files+=("$f")
   done
   beg=$SECONDS
-  while [ $((SECONDS - beg)) -lt 900 ]; do
+  lastchange=$SECONDS
+  tick=$SECONDS
+  while [ $((SECONDS - beg)) -lt 480 ]; do
+    best=0
     for i in "${!pids[@]}"; do
       if ! kill -0 "${pids[$i]}" 2>/dev/null; then
         if [ -s "${files[$i]}" ]; then
@@ -156,12 +169,42 @@ dl_race() {
             for p in "${pids[@]}"; do kill "$p" 2>/dev/null; done
             wait 2>/dev/null
             rm -f "$out".part*
+            echo
             ok "第 $i 条线路先下完（$(du -h "$out" | cut -f1)），其余已停"
             return 0
           fi
         fi
       fi
+      if [ -s "${files[$i]}" ]; then
+        got=$(stat -c%s "${files[$i]}" 2>/dev/null || echo 0)
+        [ "$got" -gt "$best" ] 2>/dev/null && best=$got
+      fi
     done
+
+    # 有进展就重置"卡住"计时
+    if [ "$best" -gt "$lastbest" ] 2>/dev/null; then
+      lastbest=$best
+      lastchange=$SECONDS
+    fi
+
+    # 每 3 秒报一次进度，手机上也能看出到底在不在动
+    if [ $((SECONDS - tick)) -ge 3 ]; then
+      tick=$SECONDS
+      if [ -n "$want" ] && [ "$want" -gt 0 ] 2>/dev/null; then
+        printf '  %s / %s（%d%%）· 已用 %d 秒\n' \
+          "$(human_size "$best")" "$(human_size "$want")" \
+          "$((best * 100 / want))" "$((SECONDS - beg))"
+      else
+        printf '  %s · 已用 %d 秒\n' "$(human_size "$best")" "$((SECONDS - beg))"
+      fi
+    fi
+
+    # 25 秒一个字节都没涨：这条线路废了，别陪着干等 8 分钟
+    if [ $((SECONDS - lastchange)) -ge 25 ]; then
+      echo
+      warn "25 秒没有进展，换成一条一条试"
+      break
+    fi
     sleep 0.3
   done
   for p in "${pids[@]}"; do kill "$p" 2>/dev/null; done
@@ -229,9 +272,11 @@ dl_release() { # dl_release <文件名> <保存到>
       info "下载 $rel · 第 $i/$total 条线路（$p）"
     fi
     if command -v curl >/dev/null 2>&1; then
-      curl -fL --connect-timeout 10 --max-time 900 --retry 1 -o "$out" "$url" 2>/dev/null
+      # -# 是进度条：一条一条试的时候能看出下了多少
+      curl -fL -# --connect-timeout 10 --max-time 300 -o "$out" "$url" || true
+      echo
     else
-      wget -q --timeout=20 --tries=1 -O "$out" "$url" 2>/dev/null
+      wget -q --timeout=20 --tries=1 --show-progress -O "$out" "$url" 2>/dev/null
     fi
     if [ -s "$out" ]; then return 0; fi
     rm -f "$out"
