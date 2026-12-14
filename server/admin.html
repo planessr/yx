@@ -629,10 +629,20 @@
           <div class="r"><b>通话中转</b><span id="turnState">读取中…</span></div>
           <div class="r"><b>中转地址</b><span id="turnHost" style="font-size:12px">—</span></div>
         </div>
-        <div class="hint" style="margin-top:8px">开着走服务器中转，打不通直连的电话也能通；关掉只走点对点直连，省带宽。新打的电话生效。</div>
+        <div class="hint" style="margin-top:8px">开着走服务器中转，打不通直连的电话也能通；关掉只走点对点直连，省带宽。新打的电话生效。中转服地址和账号由服务端自动从本机 coturn 读取，升级后端不会丢，不用再跑脚本。</div>
         <div class="row" style="margin-top:12px">
           <button class="ghost" onclick="testSysNet(this)">重新检测</button>
           <button class="ghost" id="turnBtn" onclick="toggleTurn(this)" style="margin-left:10px">切换中转</button>
+          <button class="ghost" onclick="loadTurn(true)" style="margin-left:10px">重新读取中转</button>
+        </div>
+        <div class="hint" style="margin-top:12px">中转服装在别的机器上、本机读不到 coturn 配置时，在下面直接填。填一次就存在数据库里，升级后端不会丢。</div>
+        <div class="row" style="margin-top:10px">
+          <div class="grow"><label>中转地址</label><input id="turnUrlInput" placeholder="turn:1.2.3.4:3478?transport=udp" spellcheck="false"></div>
+        </div>
+        <div class="row" style="margin-top:10px">
+          <div class="grow"><label>账号</label><input id="turnUserInput" spellcheck="false"></div>
+          <div class="grow"><label>密码</label><input id="turnPassInput" type="password"></div>
+          <button class="ghost" onclick="saveTurnManual(this)">保存</button>
         </div>
       </div>
 
@@ -1030,29 +1040,52 @@ async function saveSysAuto(){
   }catch(e){ toast(e.message,'err'); }
 }
 
-async function loadTurn(){
+async function loadTurn(showToast){
   const st = document.getElementById('turnState');
   const host = document.getElementById('turnHost');
   const btn = document.getElementById('turnBtn');
   if(!st) return;
   try{
     const d = await api('/sys/turn');
-    host.textContent = d.urls ? d.urls : '未配置';
     if(!d.configured){
+      host.textContent = '未配置';
       st.textContent = '未配置';
       st.style.color = 'var(--dim)';
       btn.classList.add('hidden');
+      if(showToast) toast(d.hint || '这台机器上没找到中转配置', 'err');
       return;
     }
+    // 地址后面带一句来源，排查时一眼看出是从哪儿读来的
+    host.textContent = d.urls + (d.source ? '　（来自' + d.source + '，' + (d.credential || '') + '）' : '');
     btn.classList.remove('hidden');
-    st.textContent = d.enabled ? '已开启' : '已关闭';
-    st.style.color = d.enabled ? 'var(--brand)' : 'var(--dim)';
+    if(d.running === false){
+      st.textContent = d.enabled ? '已开启（中转未运行）' : '已关闭（中转未运行）';
+      st.style.color = '#e0a03a';
+    }else{
+      st.textContent = d.enabled ? '已开启' : '已关闭';
+      st.style.color = d.enabled ? 'var(--brand)' : 'var(--dim)';
+    }
     btn.textContent = d.enabled ? '关闭中转' : '开启中转';
     btn.dataset.on = d.enabled ? '1' : '0';
+    if(showToast) toast(d.running === false ? (d.hint || '中转服务没在运行') : '中转正常');
   }catch(e){
     st.textContent = '读取失败';
     st.style.color = 'var(--dim)';
   }
+}
+
+async function saveTurnManual(btn){
+  const url = (document.getElementById('turnUrlInput').value || '').trim();
+  const user = (document.getElementById('turnUserInput').value || '').trim();
+  const pass = document.getElementById('turnPassInput').value || '';
+  if(!url){ toast('先填中转地址', 'err'); return; }
+  btn.disabled = true;
+  try{
+    await api('/sys/turn', {method:'POST', body:{url, user, pass}});
+    toast('已保存，新打的电话生效');
+    loadTurn();
+  }catch(e){ toast(e.message, 'err'); }
+  finally{ btn.disabled = false; }
 }
 
 async function toggleTurn(btn){

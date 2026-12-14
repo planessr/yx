@@ -140,7 +140,9 @@ func main() {
 	mux.HandleFunc("POST /api/v1/chats/{id}/read", srv.authMiddleware(srv.handleRead))
 
 	// 连麦配置：走不走自建中转服由这里决定
-	mux.HandleFunc("GET /api/v1/ice", srv.authMiddleware(srv.handleICE))
+	mux.HandleFunc("GET /api/v1/ice", srv.authMiddleware(func(w http.ResponseWriter, r *http.Request) {
+		srv.handleICE(w, r, uid(r))
+	}))
 	// 通话进度上报（只写日志，方便排查接不通）
 	mux.HandleFunc("POST /api/v1/call/diag", srv.authMiddleware(func(w http.ResponseWriter, r *http.Request) {
 		srv.handleCallDiag(w, r, uid(r))

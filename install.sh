@@ -293,13 +293,20 @@ write_env() {
   local port="$1"
   mkdir -p "$CONF_DIR"
   if [ -f "$ENV_FILE" ]; then
-    # 保留已有的密钥，只改端口
-    if grep -q '^JWT_SECRET=' "$ENV_FILE"; then
-      sed -i "s|^ADDR=.*|ADDR=:$port|" "$ENV_FILE"
-      patch_env
-      ok "已更新端口为 $port（登录状态保持不变）"
-      return
+    # 已有配置文件就地补，绝不整份重写：
+    # 重写会把 TURN_URL / TURN_USER / TURN_PASS 这类手工加的东西一起抹掉，
+    # 表现就是「升完级电话打不通，得再跑一遍 turn.sh」。
+    sed -i "s|^ADDR=.*|ADDR=:$port|" "$ENV_FILE"
+    grep -q '^ADDR=' "$ENV_FILE" || echo "ADDR=:$port" >> "$ENV_FILE"
+    if ! grep -q '^JWT_SECRET=' "$ENV_FILE"; then
+      local s2; s2=$(head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n')
+      echo "JWT_SECRET=$s2" >> "$ENV_FILE"
+      warn "配置文件里缺登录密钥，已补上（需要重新登录一次）"
     fi
+    grep -q '^DB_PATH=' "$ENV_FILE" || echo "DB_PATH=$DATA_DIR/yingxun.db" >> "$ENV_FILE"
+    patch_env
+    ok "已更新端口为 $port（登录状态、通话中转配置都保持不变）"
+    return
   fi
   local secret; secret=$(head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n')
   cat > "$ENV_FILE" <<EOF
@@ -479,6 +486,7 @@ do_install() {
     rm -f "$vtmp"
     ok "服务已启动，健康检查通过"
     open_firewall "$port"
+    ensure_turn_alive
 
     # 没配过中转服就顺手配上，跨城通话才能稳
     if ! grep -q '^TURN_URL=' "$ENV_FILE" 2>/dev/null; then
@@ -720,6 +728,22 @@ EOF
   echo
   info "如果云厂商有安全组，还要在控制台放行："
   echo "    TCP 3478、UDP 3478、UDP 49152-65535"
+}
+
+# 升级、重启之后把通话中转顺手拉起来：配置在、服务没跑，就重启一次，
+# 免得每次更新完都要人再跑一遍 turn.sh
+ensure_turn_alive() {
+  [ -f /etc/turnserver.conf ] || return 0
+  command -v systemctl >/dev/null 2>&1 || return 0
+  systemctl is-active --quiet coturn 2>/dev/null && return 0
+  systemctl enable coturn >/dev/null 2>&1
+  systemctl restart coturn >/dev/null 2>&1
+  sleep 1
+  if systemctl is-active --quiet coturn; then
+    ok "通话中转服务已自动拉起"
+  else
+    warn "通话中转没起来，执行 journalctl -u coturn -n 50 看原因"
+  fi
 }
 
 # ---------- 菜单 ----------
