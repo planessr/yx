@@ -195,7 +195,8 @@ func (s *Server) handleAdminSetStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if req.Status == "banned" {
-		// 立刻踢掉他的所有连接
+		// 立刻踢掉他的所有连接，并把登录会话作废（防止他拿旧 token 再连上来）
+		s.newSession(req.ID)
 		s.hub.KickUser(req.ID, "账号已被管理员封禁")
 	}
 	ok(w, map[string]interface{}{"id": req.ID, "status": req.Status})
@@ -223,6 +224,7 @@ func (s *Server) handleAdminResetPassword(w http.ResponseWriter, r *http.Request
 		fail(w, 500, "重置失败")
 		return
 	}
+	s.newSession(req.ID)
 	s.hub.KickUser(req.ID, "密码已被管理员重置，请重新登录")
 	ok(w, map[string]bool{"done": true})
 }
@@ -244,6 +246,7 @@ func (s *Server) handleAdminDeleteUser(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, "不能删除管理员账号")
 		return
 	}
+	s.newSession(req.ID)
 	s.hub.KickUser(req.ID, "账号已被管理员删除")
 	if err := s.store.DeleteUserCascade(req.ID); err != nil {
 		fail(w, 500, "删除失败："+err.Error())
