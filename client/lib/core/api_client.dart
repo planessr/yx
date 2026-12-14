@@ -413,17 +413,18 @@ class ApiClient {
         final j = jsonDecode(body);
         if (j is Map) msg = (j['error'] ?? '').toString();
       } catch (_) {}
+      // 403 基本就是云存储那边认不出这份文件了（密钥换过、链接过期、桶权限变了），
+      // 对用户来说只有一句话有意义：这个文件下不了了，让发的人重发一次。
+      const expired = '文件已过期，让发的人重发一次';
       switch (res.statusCode) {
-        case 410:
-          return '文件已被清理';
         case 403:
-          return msg.isNotEmpty ? msg : '没有权限下载这个文件';
         case 404:
-          return '服务端找不到这个文件';
+        case 410:
+          return expired;
         case 502:
         case 503:
         case 504:
-          return msg.isNotEmpty ? msg : '服务器取不到这个文件（存储端异常）';
+          return msg.isNotEmpty ? msg : '服务器取不到这个文件，稍后再试';
       }
       return msg.isNotEmpty
           ? '服务端返回 HTTP ${res.statusCode}：$msg'

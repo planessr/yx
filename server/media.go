@@ -440,10 +440,10 @@ func (s *Server) relayObjectMedia(w http.ResponseWriter, r *http.Request, m *Med
 		log.Printf("[附件] 对象存储返回 %d #%d %s：%s", resp.StatusCode, m.ID,
 			m.Path, strings.TrimSpace(string(head)))
 		switch resp.StatusCode {
-		case 403:
-			fail(w, 502, "存储端拒绝访问（签名或权限不对）")
-		case 404:
-			fail(w, 410, "文件已被清理")
+		case 403, 404:
+			// 对象存储认不出这份文件了：密钥轮换过、链接过期、桶权限改过都可能。
+			// 这种文件确实救不回来，统一按「已过期」回，客户端直接提示重发。
+			fail(w, 410, "文件已过期")
 		default:
 			fail(w, 502, fmt.Sprintf("存储端返回 %d，稍后再试", resp.StatusCode))
 		}
