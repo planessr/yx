@@ -14,6 +14,10 @@ class PresignTicket {
   PresignTicket({required this.id, required this.uploadUrl});
 }
 
+/// 附件是否走「手机直传对象存储」。默认关闭，统一走服务端本地存储：
+/// 直传省服务器上行，但下载要依赖存储端连得上，之前就出过 502。
+const bool kDirectUpload = false;
+
 class ApiException implements Exception {
   final String message;
 
@@ -293,6 +297,12 @@ class ApiClient {
     int chatId, {
     String role = '',
   }) async {
+    // 暂时一律走服务端自己的存储。
+    // 手机直传对象存储时上传是通的，但下载要依赖存储端能连得上，
+    // 之前就出过「点开文件就 502」：服务器取不回对象，客户端跟着跳
+    // 也不过是把失败往后拖一层。附件量不大，稳比省带宽重要。
+    // 等对象存储这条链路确认通了，把这里改回 true 就能恢复直传。
+    if (!kDirectUpload) return null;
     final resp = await http.post(
       _uri('/api/v1/media/presign'),
       headers: {
@@ -364,30 +374,60 @@ class ApiClient {
     return (d['size'] as num?)?.toInt() ?? 0;
   }
 
-  /// 下载中转文件到本地，返回保存路径。
-  /// 服务端只认会话成员，所以必须带登录凭证。
+  /// 下载附件到本地，返回保存路径。
+  /// 两条路都试一遍：先要服务端直接给对象存储的地址（手机自己的网络一般
+  /// 能连上，服务器机房不一定能出网），拿不到再让服务端把内容转发过来。
   Future<String> downloadMedia(int mediaId, String savePath,
       {void Function(double)? onProgress}) async {
-    final uri = _uri('/api/v1/media/$mediaId');
-    final req = http.Request('GET', uri);
-    if (token != null) req.headers['Authorization'] = 'Bearer $token';
+    final routes = <String>[
+      '/api/v1/media/$mediaId?direct=1',
+      '/api/v1/media/$mediaId',
+    ];
+    var lastWhy = '';
+    for (final r in routes) {
+      final why = await _downloadOnce(r, savePath, onProgress);
+      if (why == null) return savePath;
+      lastWhy = why;
+      // 文件本身没了、或者明确没权限，换条路也没用，别再耗一遍流量
+      if (why.contains('已被清理') || why.contains('找不到这个文件')) break;
+    }
+    throw ApiException(lastWhy.isEmpty ? '下载失败，稍后再试' : lastWhy);
+  }
+
+  /// 下一条路。成功返回 null，失败返回原因（直接拿去给用户看）。
+  Future<String?> _downloadOnce(
+      String path, String savePath, void Function(double)? onProgress) async {
     http.StreamedResponse res;
     try {
+      final req = http.Request('GET', _uri(path));
+      if (token != null) req.headers['Authorization'] = 'Bearer $token';
       res = await http.Client().send(req).timeout(const Duration(minutes: 10));
     } catch (e) {
-      throw ApiException('连不上服务器，检查一下网络');
+      return '连不上服务器，检查一下网络';
     }
-    if (res.statusCode == 410) {
-      throw ApiException('文件已被清理');
-    }
-    if (res.statusCode == 403) {
-      throw ApiException('没有权限下载这个文件');
-    }
-    if (res.statusCode == 404) {
-      throw ApiException('服务端找不到这个文件');
-    }
-    if (res.statusCode != 200) {
-      throw ApiException('服务端返回 HTTP ${res.statusCode}');
+    if (res.statusCode != 200 && res.statusCode != 206) {
+      // 服务端会带一句中文原因，直接透出来，别只报个数字
+      var msg = '';
+      try {
+        final body = await res.stream.bytesToString();
+        final j = jsonDecode(body);
+        if (j is Map) msg = (j['error'] ?? '').toString();
+      } catch (_) {}
+      switch (res.statusCode) {
+        case 410:
+          return '文件已被清理';
+        case 403:
+          return msg.isNotEmpty ? msg : '没有权限下载这个文件';
+        case 404:
+          return '服务端找不到这个文件';
+        case 502:
+        case 503:
+        case 504:
+          return msg.isNotEmpty ? msg : '服务器取不到这个文件（存储端异常）';
+      }
+      return msg.isNotEmpty
+          ? '服务端返回 HTTP ${res.statusCode}：$msg'
+          : '服务端返回 HTTP ${res.statusCode}';
     }
     final total = res.contentLength ?? 0;
     final file = File(savePath);
@@ -406,9 +446,9 @@ class ApiClient {
       await sink.close();
     }
     if (total > 0 && got != total) {
-      throw ApiException('只收到 $got/$total 字节，网络断了');
+      return '只收到 $got/$total 字节，网络断了';
     }
-    return savePath;
+    return null;
   }
 
   /// 附件的元信息：类型、扩展名、原始文件名、大小。

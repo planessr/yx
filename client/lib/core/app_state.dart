@@ -91,7 +91,10 @@ class AppState extends ChangeNotifier {
   /// 老消息里没存名字，靠这个接口补，气泡上才知道是什么文件。
   final Map<int, Map<String, dynamic>> mediaMetaCache = {};
 
-  bool isDownloading(int mediaId) => downloadProgress.containsKey(mediaId);
+  /// 只要开始拉了就算「在下载」，不能在收到第一块数据之后才算，
+  /// 否则服务端没给长度（没有 Content-Length）时界面永远不显示进度。
+  bool isDownloading(int mediaId) =>
+      _mediaFetching.contains(mediaId) || downloadProgress.containsKey(mediaId);
 
   Map<String, dynamic>? mediaMetaOf(int mediaId) => mediaMetaCache[mediaId];
 
@@ -250,6 +253,10 @@ class AppState extends ChangeNotifier {
       final f = File(path);
       final ok = await f.exists() && (media.size <= 0 || await f.length() == media.size);
       if (!ok) {
+        // 先把进度归零挂上去：点下去立刻就能看到圈在转，
+        // 不至于「点了没反应，过一会儿文件突然出现」。
+        downloadProgress[media.id] = 0;
+        notifyListeners();
         var lastTick = 0;
         await api.downloadMedia(media.id, path,
             onProgress: (p) {

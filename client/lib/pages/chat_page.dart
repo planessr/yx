@@ -45,6 +45,9 @@ class _ChatPageState extends State<ChatPage> {
   /// 是否贴着底部。用户往上翻就先别拽他
   bool _pinned = true;
 
+  /// 正在等缓存、准备打开的消息，避免连点两次开两个页面
+  final Set<int> _opening = {};
+
   @override
   void initState() {
     super.initState();
@@ -657,6 +660,11 @@ class _ChatPageState extends State<ChatPage> {
     final progress = widget.app.uploadProgress[m.clientMsgId];
     final local = widget.app.mediaPathOf(m.media);
     final gone = widget.app.mediaGone(m.media);
+    // 下载（缓存）中的进度：图片、视频、文件都用它画圈，看得见就不慌了
+    final dlId = m.media?.id ?? 0;
+    final downloading =
+        !sending && local == null && dlId > 0 && widget.app.isDownloading(dlId);
+    final dlProg = dlId > 0 ? widget.app.downloadProgress[dlId] : null;
 
     // 聊天列表里只用缩略图，原图等用户点开再下，省流量也省服务器
     final thumb = widget.app.thumbPathOf(m.media);
@@ -711,6 +719,7 @@ class _ChatPageState extends State<ChatPage> {
             alignment: Alignment.center,
             children: [
               img,
+              if (downloading) _downloadOverlay(dlProg),
               if (sending) _uploadOverlay(progress),
               if (m.status == MsgStatus.failed)
                 Container(
@@ -897,29 +906,10 @@ class _ChatPageState extends State<ChatPage> {
                 ),
               if (thumb != null)
                 Container(color: Colors.black.withValues(alpha: 0.18)),
-              if (!sending && (local != null || thumb != null))
-                Container(
-                  width: 48,
-                  height: 48,
-                  decoration: BoxDecoration(
-                    color: Colors.white.withValues(alpha: 0.9),
-                    shape: BoxShape.circle,
-                  ),
-                  child: const Icon(
-                    Icons.play_arrow_rounded,
-                    size: 30,
-                    color: Color(0xFF14181F),
-                  ),
-                ),
-              if (!sending && local == null && !gone && thumb == null)
-                const SizedBox(
-                  width: 26,
-                  height: 26,
-                  child: CircularProgressIndicator(
-                    strokeWidth: 2.4,
-                    color: Colors.white70,
-                  ),
-                ),
+              // 同一个位置既当播放键，也当缓存进度：正在拉原视频就画环，
+              // 拉完自动变回播放键，不用点了之后干等
+              if (!sending && !gone)
+                _playBadge(progress: downloading ? (dlProg ?? 0) : null),
               if (gone && thumb == null)
                 const Text(
                   '文件已过期',
@@ -962,29 +952,24 @@ class _ChatPageState extends State<ChatPage> {
     );
   }
 
-  /// 点开图片：原图还没下就现取一次，过期了只能看缩略图
+  /// 点开图片：原图还没下就现取一次，气泡上画进度环，取到自动打开
   Future<void> _openFullImage(Message m, String? local) async {
     var path = local;
     if (path == null) {
+      if (_opening.contains(m.id)) return;
       if (widget.app.mediaGone(m.media)) {
         _toast('原图已过期，只能看缩略图了');
         return;
       }
-      widget.app.ensureMedia(m);
-      _toast('正在取原图…');
-      for (var i = 0; i < 50; i++) {
-        await Future.delayed(const Duration(milliseconds: 400));
-        path = widget.app.mediaPathOf(m.media);
-        if (path != null) break;
-        if (widget.app.mediaGone(m.media)) {
-          _toast('原图已过期，只能看缩略图了');
-          return;
-        }
+      _opening.add(m.id);
+      path = await widget.app.ensureMedia(m, retry: true);
+      _opening.remove(m.id);
+      if (!mounted) return;
+      if (path == null) {
+        final why = widget.app.lastError;
+        _toast(why == null || why.isEmpty ? '原图没取下来，稍后再点' : '原图没取下来：$why');
+        return;
       }
-    }
-    if (path == null) {
-      _toast('网络不太好，稍后再点一次');
-      return;
     }
     if (!mounted) return;
     Navigator.of(context).push(
@@ -994,29 +979,26 @@ class _ChatPageState extends State<ChatPage> {
     );
   }
 
-  /// 点开视频：同样点开才取原视频
+  /// 点开视频：原视频还没缓存就现取，播放键位置变成进度环，
+  /// 取到之后自己开播，用户不用再点第二次。
   Future<void> _openVideo(Message m, String? local) async {
     var path = local;
     if (path == null) {
+      if (_opening.contains(m.id)) return;
       if (widget.app.mediaGone(m.media)) {
         _toast('视频已过期，只能看封面了');
         return;
       }
-      widget.app.ensureMedia(m);
-      _toast('正在取视频…');
-      for (var i = 0; i < 250; i++) {
-        await Future.delayed(const Duration(milliseconds: 400));
-        path = widget.app.mediaPathOf(m.media);
-        if (path != null) break;
-        if (widget.app.mediaGone(m.media)) {
-          _toast('视频已过期，只能看封面了');
-          return;
-        }
+      _opening.add(m.id);
+      // 已经在缓存的话这里直接等同一份结果，不会重复请求
+      path = await widget.app.ensureMedia(m, retry: true);
+      _opening.remove(m.id);
+      if (!mounted) return;
+      if (path == null) {
+        final why = widget.app.lastError;
+        _toast(why == null || why.isEmpty ? '视频没取下来，稍后再点' : '视频没取下来：$why');
+        return;
       }
-    }
-    if (path == null) {
-      _toast('网络不太好，稍后再点一次');
-      return;
     }
     if (!mounted) return;
     Navigator.of(context).push(
@@ -1078,15 +1060,19 @@ class _ChatPageState extends State<ChatPage> {
                   value: v > 0.001 ? v : null,
                 ),
               ),
-              Text(
-                '${(v * 100).round()}%',
-                style: const TextStyle(
-                  fontSize: 11.5,
-                  fontWeight: FontWeight.w700,
-                  color: Color(0xFF4A5563),
-                  height: 1,
-                ),
-              ),
+              if (v > 0.01)
+                Text(
+                  '${(v * 100).round()}%',
+                  style: const TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w700,
+                    color: Color(0xFF4A5563),
+                    height: 1,
+                  ),
+                )
+              else
+                const Icon(Icons.download_rounded,
+                    color: Color(0xFF4A5563), size: 18),
             ],
           );
         },
@@ -1147,15 +1133,19 @@ class _ChatPageState extends State<ChatPage> {
                   value: v > 0.001 ? v : null,
                 ),
               ),
-              Text(
-                '${(v * 100).round()}%',
-                style: TextStyle(
-                  color: fg,
-                  fontSize: size < 46 ? 9.5 : 13,
-                  fontWeight: FontWeight.w700,
-                  height: 1,
-                ),
-              ),
+              if (v > 0.01)
+                Text(
+                  '${(v * 100).round()}%',
+                  style: TextStyle(
+                    color: fg,
+                    fontSize: size < 46 ? 9.5 : 13,
+                    fontWeight: FontWeight.w700,
+                    height: 1,
+                  ),
+                )
+              else
+                // 还没收到第一块数据，只有圈在转，别急着显示 0%
+                Icon(Icons.download_rounded, color: fg, size: size * 0.42),
             ],
           );
         },
@@ -1169,6 +1159,46 @@ class _ChatPageState extends State<ChatPage> {
       color: Colors.black.withValues(alpha: 0.52),
       alignment: Alignment.center,
       child: _ring(progress, dense ? 44 : 52),
+    );
+  }
+
+  /// 下载（缓存）遮挡：图片、视频在拉原文件时压暗并转圈
+  Widget _downloadOverlay(double? progress, {double size = 46}) {
+    return Positioned.fill(
+      child: Container(
+        color: Colors.black.withValues(alpha: 0.38),
+        alignment: Alignment.center,
+        child: _ring(progress, size),
+      ),
+    );
+  }
+
+  /// 视频中间的圆钮：静止时是播放键，缓存中同一位置变成进度环
+  Widget _playBadge({double? progress}) {
+    final busy = progress != null;
+    final size = busy ? 52.0 : 48.0;
+    return Container(
+      width: size,
+      height: size,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: Colors.white.withValues(alpha: 0.92),
+        shape: BoxShape.circle,
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.22),
+            blurRadius: 12,
+            offset: const Offset(0, 2),
+          ),
+        ],
+      ),
+      child: busy
+          ? _ring(progress, 42, onLight: true)
+          : const Icon(
+              Icons.play_arrow_rounded,
+              size: 30,
+              color: Color(0xFF14181F),
+            ),
     );
   }
 

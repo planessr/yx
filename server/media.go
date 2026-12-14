@@ -309,11 +309,15 @@ func (s *Server) handleGetMedia(w http.ResponseWriter, r *http.Request, me int64
 		}
 	}
 
-	// 放在对象存储上的，由服务端把内容转发给客户端。
-	// 不直接 302 跳过去：客户端跟着跳到公网地址时，一旦那个域名是 http、
-	// 或者证书/签名有点毛病，就变成"下载失败"，用户还看不出原因。
-	// 自己转发还能带出 Content-Length，客户端才有真实进度。
+	// 放在对象存储上的附件：
+	// 客户端点名 direct=1 时给它预签名地址自己跳过去——手机自己的网络通常
+	// 能连对象存储，服务器机房不一定能出网，硬转发反而会 502。
+	// 不给这个参数时仍由服务端转发，给老客户端和命令行探针兜底。
 	if (m.Storage == "cos" || m.Storage == "s3") && obj != nil && obj.IsOn() {
+		if r.URL.Query().Get("direct") == "1" {
+			http.Redirect(w, r, obj.DownloadURL(m.Path, 30*time.Minute), http.StatusFound)
+			return
+		}
 		s.relayObjectMedia(w, r, m)
 		return
 	}
@@ -431,8 +435,18 @@ func (s *Server) relayObjectMedia(w http.ResponseWriter, r *http.Request, m *Med
 		return
 	}
 	if resp.StatusCode >= 300 && resp.StatusCode != http.StatusPartialContent {
-		log.Printf("[附件] 对象存储返回 %d #%d", resp.StatusCode, m.ID)
-		fail(w, 502, "从存储端取文件失败")
+		// 把上游状态和一小段返回体贴进日志，排查时不用再猜
+		head, _ := io.ReadAll(io.LimitReader(resp.Body, 300))
+		log.Printf("[附件] 对象存储返回 %d #%d %s：%s", resp.StatusCode, m.ID,
+			m.Path, strings.TrimSpace(string(head)))
+		switch resp.StatusCode {
+		case 403:
+			fail(w, 502, "存储端拒绝访问（签名或权限不对）")
+		case 404:
+			fail(w, 410, "文件已被清理")
+		default:
+			fail(w, 502, fmt.Sprintf("存储端返回 %d，稍后再试", resp.StatusCode))
+		}
 		return
 	}
 
