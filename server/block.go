@@ -147,14 +147,19 @@ func (s *Server) handleClearChat(w http.ResponseWriter, r *http.Request, me int6
 	}
 	_ = decodeJSON(r, &req)
 	if req.Both {
-		if err := s.store.ClearChatForAll(chatID); err != nil {
-			fail(w, 500, "清空失败")
-			return
-		}
-		// 让会话里所有人（包括我）立刻把界面上的旧消息刷掉
-		s.hub.BroadcastChat(chatID, Event{Type: "chat_cleared", Data: map[string]interface{}{
+		// 真的删：先通知双方把界面清掉，再把消息、附件、对象存储里的对象一起删
+		s.hub.BroadcastChat(chatID, Event{Type: "chat_deleted", Data: map[string]interface{}{
 			"chat_id": chatID,
 		}}, 0)
+		msgs, files := s.purgeChat(chatID)
+		ok(w, map[string]interface{}{
+			"ok":       true,
+			"both":     true,
+			"deleted":  true,
+			"messages": msgs,
+			"files":    files,
+		})
+		return
 	} else {
 		if err := s.store.ClearChat(chatID, me); err != nil {
 			fail(w, 500, "清空失败")

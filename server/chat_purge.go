@@ -1,0 +1,41 @@
+package main
+
+import "log"
+
+// 彻底删掉一条会话：消息、附件记录、对象存储里的对象、会话本身，一个都不留。
+// 对象删不掉时保留那条记录，交给后台的孤儿清理再试，避免「记录没了、桶里还占着」。
+func (s *Server) purgeChat(chatID int64) (msgs int, files int) {
+	rows, err := s.store.db.Query(`SELECT id,path,storage,kind,size,uploader_id,chat_id,message_id,
+		created_at,delivered_at,deleted_at FROM media_files
+		WHERE chat_id=? OR message_id IN (SELECT id FROM messages WHERE chat_id=?)`,
+		chatID, chatID)
+	if err != nil {
+		log.Printf("[删除会话] 查附件失败 #%d：%v", chatID, err)
+	} else {
+		list, _ := scanMediaFiles(rows)
+		rows.Close()
+		for _, f := range list {
+			if !s.removeMediaFile(f) {
+				continue
+			}
+			_, _ = s.store.db.Exec(`DELETE FROM media_files WHERE id=?`, f.ID)
+			files++
+		}
+	}
+
+	if res, err := s.store.db.Exec(`DELETE FROM messages WHERE chat_id=?`, chatID); err == nil {
+		n, _ := res.RowsAffected()
+		msgs = int(n)
+	}
+	_, _ = s.store.db.Exec(`DELETE FROM chat_members WHERE chat_id=?`, chatID)
+	_, _ = s.store.db.Exec(`DELETE FROM chats WHERE id=?`, chatID)
+	log.Printf("[删除会话] #%d：消息 %d 条、附件 %d 个，会话已移除", chatID, msgs, files)
+	return msgs, files
+}
+
+// 重新登录时，把「萤讯团队」这类公告频道重新放回列表：
+// 只退出 App 不会触发这里，只有真的重新登录才会。
+func (s *Store) ShowBroadcastChats(userID int64) {
+	_, _ = s.db.Exec(`UPDATE chat_members SET hidden_at=0
+		WHERE user_id=? AND chat_id IN (SELECT id FROM chats WHERE type='broadcast')`, userID)
+}

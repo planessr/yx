@@ -115,6 +115,8 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	}
 	sid := s.newSession(u.ID)
 	tok, _ := signToken(u.ID, sid)
+	// 上次把「萤讯团队」从列表里删掉的，重新登录才回来
+	s.store.ShowBroadcastChats(u.ID)
 	u.Online = s.hub.Online(u.ID)
 	ok(w, map[string]interface{}{"token": tok, "user": u})
 }

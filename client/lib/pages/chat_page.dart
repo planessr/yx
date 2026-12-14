@@ -542,6 +542,7 @@ class _ChatPageState extends State<ChatPage> {
             ),
             child: Builder(
               builder: (bubbleCtx) => GestureDetector(
+              key: ValueKey('bubble-${m.id}-${m.clientMsgId}'),
               behavior: HitTestBehavior.opaque,
               onLongPress: () => _showMessageMenu(m, bubbleCtx),
               child: Container(
@@ -738,9 +739,9 @@ class _ChatPageState extends State<ChatPage> {
         );
       }
 
+      // 只留点击放大；长按统一交给气泡外层那一个手势，避免内外两个长按在真机上抢事件
       return GestureDetector(
         onTap: () => _openFullImage(m, local),
-        onLongPress: () => _showMessageMenu(m, bubbleCtx),
         child: ClipRRect(
           borderRadius: BorderRadius.circular(12),
           child: Stack(
@@ -833,9 +834,9 @@ class _ChatPageState extends State<ChatPage> {
         if (!ok) _toast('手机上打不开这种文件，长按可以保存');
       }
 
+      // 长按统一交给气泡外层
       return GestureDetector(
         onTap: openIt,
-        onLongPress: () => _showMessageMenu(m, bubbleCtx),
         child: ClipRRect(
           borderRadius: BorderRadius.circular(12),
           child: Container(
@@ -899,9 +900,9 @@ class _ChatPageState extends State<ChatPage> {
 
     // 视频
     final dur = m.media?.duration ?? 0;
+    // 长按统一交给气泡外层
     return GestureDetector(
       onTap: () => _openVideo(m, local),
-      onLongPress: () => _showMessageMenu(m, bubbleCtx),
       child: ClipRRect(
         borderRadius: BorderRadius.circular(12),
         child: SizedBox(
@@ -2978,12 +2979,15 @@ class _ChatPageState extends State<ChatPage> {
     return ok == true;
   }
 
-  /// 删除对话：只从自己手机的列表里移走，云端一条不动
+  /// 删除对话：普通会话是真的删（含对象存储），公告频道只是从列表里收起
   Future<void> _confirmClear(Chat chat) async {
+    final team = chat.type == 'broadcast';
     final ok = await _confirm(
-      title: '确认删除该对话吗？',
-      content: '',
-      okText: '删除',
+      title: team ? '把这个频道从列表里收起来？' : '确认删除该对话吗？',
+      content: team
+          ? '频道里的记录不会删。下次登录，或者管理员发新消息，它会自己回来。'
+          : '对话和里面的文字、图片、视频、文件都会彻底删除，对方那边也会消失，删了找不回来。',
+      okText: team ? '收起来' : '彻底删除',
       danger: true,
     );
     if (!ok) return;

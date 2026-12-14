@@ -122,6 +122,9 @@ class FrostedActionMenu extends StatelessWidget {
                 height: 1.1,
                 color: color,
                 fontWeight: FontWeight.w500,
+                // 关掉继承来的上下划线，不然每个字底下会多一条横线
+                decoration: TextDecoration.none,
+                decorationColor: Colors.transparent,
               ),
             ),
           ],

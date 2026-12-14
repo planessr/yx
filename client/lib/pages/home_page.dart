@@ -456,16 +456,22 @@ Future<void> _togglePin(
   }
 }
 
-/// 左滑删除：先问一句，确认后只从本机列表移走
+/// 左滑删除：普通会话彻底删（对方那边也消失），公告频道只从列表里收起
 Future<void> _askDeleteChat(
   BuildContext context,
   AppState app,
   dynamic chat,
 ) async {
+  final team = chat.type == 'broadcast';
   final ok = await showDialog<bool>(
     context: context,
     builder: (c) => AlertDialog(
-      title: const Text('确认删除该对话吗？'),
+      title: Text(team ? '把这个频道从列表里收起来？' : '确认删除该对话吗？'),
+      content: Text(
+        team
+            ? '频道里的记录不会删。下次登录，或者管理员发新消息，它会自己回来。'
+            : '对话和里面的文字、图片、视频、文件都会彻底删除，对方那边也会消失，删了找不回来。',
+      ),
       actions: [
         TextButton(
           onPressed: () => Navigator.pop(c, false),

@@ -659,12 +659,15 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// 从对话列表里移除：只动自己手机上的这份列表和缓存，
-  /// 云端一条都不删。对方发来新消息、或者重新登录，这条对话会自己回来。
+  /// 删除对话。
+  /// 普通会话：服务端把消息、附件、对象存储里的对象全删掉，两边都不再留着。
+  /// 公告频道：只是从我的列表里收起来，记录不动，重新登录或管理员发新消息会回来。
   Future<void> deleteChat(int chatId) async {
+    await api.clearChat(chatId, both: true);
     messages.remove(chatId);
     chats.removeWhere((c) => c.id == chatId);
     peerLastRead.remove(chatId);
+    removedChatIds.add(chatId);
     notifyListeners();
   }
 
@@ -1011,6 +1014,18 @@ class AppState extends ChangeNotifier {
         break;
       case 'friend_changed':
         loadFriends();
+        break;
+      case 'chat_deleted':
+        // 对方把整条对话彻底删了：我这边也从列表里去掉
+        final dd = (ev['data'] as Map<String, dynamic>?) ?? {};
+        final did = (dd['chat_id'] as num?)?.toInt() ?? 0;
+        if (did > 0) {
+          messages.remove(did);
+          chats.removeWhere((c) => c.id == did);
+          peerLastRead.remove(did);
+          removedChatIds.add(did);
+          notifyListeners();
+        }
         break;
       case 'chat_cleared':
         // 对方删了这条对话，我这边也一起清掉并从列表移除
