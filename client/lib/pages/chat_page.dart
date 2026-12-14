@@ -2177,7 +2177,6 @@ class _ChatPageState extends State<ChatPage> {
   /// 长按判定：手指在哪条消息的方块里，就是按住了哪条。
   /// 统一在列表层算，气泡里放什么控件（图片、播放器、文件卡）都挡不住
   void _pressDownAt(Offset global) {
-    if (_kPressDiag) _toast('按下 ↓');
     var hit = false;
     for (final entry in _bubbleAnchors.entries) {
       final box = entry.value.findRenderObject() as RenderBox?;
@@ -2187,11 +2186,9 @@ class _ChatPageState extends State<ChatPage> {
       final m = _bubbleMsgs[entry.key];
       if (m == null) continue;
       hit = true;
-      if (_kPressDiag) _toast('命中 ${m.type}#${m.id}');
       _startPress(m, entry.value, global);
       return;
     }
-    if (_kPressDiag && !hit) _toast('没命中气泡（共 ${_bubbleAnchors.length} 个）');
   }
 
   /// 手指按下：380ms 内没移动、没抬起，就弹菜单
@@ -2217,10 +2214,6 @@ class _ChatPageState extends State<ChatPage> {
   }
 
   void _pressCancel() {
-    if (_kPressDiag && !_pressFired && _pressClock != null) {
-      final ms = DateTime.now().difference(_pressClock!).inMilliseconds;
-      _toast('松手 ${ms}ms');
-    }
     _pressClock = null;
     _pressTimer?.cancel();
     _pressTimer = null;
@@ -2236,6 +2229,11 @@ class _ChatPageState extends State<ChatPage> {
   /// 长按刚弹完菜单，紧接着的手指抬起不算点击；
   /// 菜单开着的时候点一下，就是关掉菜单
   bool _tapBlocked() {
+    if (_pressFired) {
+      // 这次抬起是长按那只手的，只吞掉，不动刚弹出来的菜单
+      _pressFired = false;
+      return true;
+    }
     final s = _suppressTap;
     if (s != null && DateTime.now().difference(s).inMilliseconds < 400) {
       return true;
@@ -2248,6 +2246,16 @@ class _ChatPageState extends State<ChatPage> {
   }
 
   void _showMessageMenu(Message m, BuildContext anchorCtx) {
+    // 真机上任何异常都会让菜单静默消失，这里兜住并把原因显示出来
+    try {
+      _showMessageMenuInner(m, anchorCtx);
+    } catch (e, st) {
+      debugPrint('[菜单] 出错：$e\n$st');
+      _toast('菜单异常：$e');
+    }
+  }
+
+  void _showMessageMenuInner(Message m, BuildContext anchorCtx) {
     if (m.id == 0) {
       _toast('还在发送中');
       return;
@@ -2375,6 +2383,11 @@ class _ChatPageState extends State<ChatPage> {
     arrowX = arrowX.clamp(18.0, menuW - 18.0);
 
     final dark = Yx.dark(context);
+    if (_kPressDiag) {
+      _toast(
+        '菜单① 定位 ${rect?.top.toStringAsFixed(0)} 宽 ${menuW.toStringAsFixed(0)}',
+      );
+    }
 
     _menuEntry = OverlayEntry(
       builder: (ctx) => Stack(
@@ -2401,7 +2414,14 @@ class _ChatPageState extends State<ChatPage> {
         ],
       ),
     );
-    Overlay.of(context).insert(_menuEntry!);
+    try {
+      // 用根 overlay：toast 就是插在这里的，能显示 toast 就能显示菜单
+      Overlay.of(context, rootOverlay: true).insert(_menuEntry!);
+      if (_kPressDiag) _toast('菜单② 已插入');
+    } catch (e) {
+      _menuEntry = null;
+      _toast('菜单插入失败：$e');
+    }
   }
 
   void _closeMenu() {
