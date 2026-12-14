@@ -159,58 +159,337 @@ func (s *Server) downloadServerBinary() (string, error) {
 	return "", lastErr
 }
 
-// 后台点「立即更新」走的这一条
+// ---------- 更新日志：出了问题能直接看，不用登服务器翻 journal ----------
+
+func updateLogPath() string {
+	return filepath.Join("data", "update", "apply.log")
+}
+
+func appendUpdateLog(format string, a ...interface{}) {
+	if err := os.MkdirAll(filepath.Join("data", "update"), 0o755); err != nil {
+		return
+	}
+	f, err := os.OpenFile(updateLogPath(), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
+	if err != nil {
+		return
+	}
+	defer f.Close()
+	fmt.Fprintf(f, "%s  %s\n", time.Now().Format("2006-01-02 15:04:05"), fmt.Sprintf(format, a...))
+}
+
+// 启动时记一笔：到底哪个程序在跑、版本是多少。
+// 「点了更新又变回旧版本」这类问题，看这个文件一眼就清楚。
+func logBootIdentity() {
+	exe, _ := os.Executable()
+	if real, err := filepath.EvalSymlinks(exe); err == nil {
+		exe = real
+	}
+	appendUpdateLog("启动：版本=%s 程序=%s 参数=%v", appVersion, exe, os.Args[1:])
+	expectFile := filepath.Join("data", "update", "expected")
+	if b, err := os.ReadFile(expectFile); err == nil {
+		want := strings.TrimSpace(string(b))
+		if want != "" && want != appVersion {
+			appendUpdateLog("注意：上次替换到 %s，但这次跑起来的是 %s —— 说明启动的不是刚替换的那个文件",
+				want, appVersion)
+		}
+	}
+}
+
+// ---------- 下载（带进度） ----------
+
+func (s *Server) downloadServerBinaryProgressed(j *Job) (string, error) {
+	if err := os.MkdirAll(s.updateDir(), 0o755); err != nil {
+		return "", err
+	}
+	dst := filepath.Join(s.updateDir(), "yingxun-server.new")
+	asset := serverAssetName()
+	ts := strconv.FormatInt(time.Now().Unix(), 10)
+
+	var lastErr error = fmt.Errorf("没有可用的下载源")
+	for _, prefix := range s.serverSources() {
+		_ = os.Remove(dst)
+		url := prefix + ghReleaseBase + asset + "?t=" + ts
+		log.Printf("[自更新] 开始下载 %s", url)
+		j.message("从 " + shortHost(url) + " 下载")
+
+		client := &http.Client{Timeout: 15 * time.Minute}
+		resp, err := client.Get(url)
+		if err != nil {
+			lastErr = err
+			continue
+		}
+		if resp.StatusCode != 200 {
+			resp.Body.Close()
+			lastErr = fmt.Errorf("HTTP %d", resp.StatusCode)
+			continue
+		}
+		if resp.ContentLength > 0 {
+			j.total(resp.ContentLength)
+		}
+		f, err := os.Create(dst)
+		if err != nil {
+			resp.Body.Close()
+			return "", err
+		}
+		buf := make([]byte, 64<<10)
+		var got int64
+		for {
+			n, rerr := resp.Body.Read(buf)
+			if n > 0 {
+				if _, werr := f.Write(buf[:n]); werr != nil {
+					f.Close()
+					resp.Body.Close()
+					return "", werr
+				}
+				got += int64(n)
+				j.add(int64(n))
+				if got > maxServerBytes {
+					break
+				}
+			}
+			if rerr != nil {
+				break
+			}
+		}
+		f.Close()
+		resp.Body.Close()
+		if got < 3<<20 {
+			lastErr = fmt.Errorf("文件不完整（%d 字节）", got)
+			continue
+		}
+		if !isELF(dst) {
+			lastErr = fmt.Errorf("下下来的不是可执行文件")
+			continue
+		}
+		if err := os.Chmod(dst, 0o755); err != nil {
+			return "", err
+		}
+		return dst, nil
+	}
+	_ = os.Remove(dst)
+	return "", lastErr
+}
+
+// 只留域名，日志和界面里别一长串
+func shortHost(u string) string {
+	s := u
+	if i := strings.Index(s, "//"); i >= 0 {
+		s = s[i+2:]
+	}
+	if i := strings.Index(s, "/"); i >= 0 {
+		s = s[:i]
+	}
+	if s == "" {
+		return "GitHub"
+	}
+	return s
+}
+
+// ---------- 后台点「立即更新」 ----------
+
+// POST /admin/api/sys/apply   只负责开个头，具体在后台跑，前台看进度
 func (s *Server) handleAdminSysApply(w http.ResponseWriter, r *http.Request) {
+	if !beginJob("server", "准备更新") {
+		fail(w, 409, "上一个更新还在跑，等它结束")
+		return
+	}
+	go s.runServerUpdate()
+	ok(w, map[string]interface{}{"started": true})
+}
+
+// GET /admin/api/sys/apply   当前更新进度
+func (s *Server) handleAdminSysApplyProgress(w http.ResponseWriter, r *http.Request) {
+	ok(w, jobView("server"))
+}
+
+// GET /admin/api/sys/update-log  最近这次更新的过程记录
+func (s *Server) handleAdminUpdateLog(w http.ResponseWriter, r *http.Request) {
+	b, err := os.ReadFile(updateLogPath())
+	if err != nil {
+		ok(w, map[string]interface{}{"lines": []string{}})
+		return
+	}
+	lines := strings.Split(strings.TrimRight(string(b), "\n"), "\n")
+	if len(lines) > 200 {
+		lines = lines[len(lines)-200:]
+	}
+	ok(w, map[string]interface{}{"lines": lines})
+}
+
+// systemd 单元里 ExecStart 指向哪个文件。
+// 有些机器上装的路径和正在跑的路径不是同一个，只替换前者就会出现
+// "提示更新成功，重启后又变回旧版本"的鬼打墙。
+func systemdExecPaths() []string {
+	var out []string
+	files := []string{
+		"/etc/systemd/system/yingxun.service",
+		"/etc/systemd/system/yingxun-server.service",
+		"/lib/systemd/system/yingxun.service",
+	}
+	for _, p := range files {
+		b, err := os.ReadFile(p)
+		if err != nil {
+			continue
+		}
+		for _, line := range strings.Split(string(b), "\n") {
+			line = strings.TrimSpace(line)
+			if !strings.HasPrefix(line, "ExecStart=") {
+				continue
+			}
+			v := strings.TrimSpace(strings.TrimPrefix(line, "ExecStart="))
+			if f := strings.Fields(v); len(f) > 0 && f[0] != "" {
+				out = append(out, f[0])
+			}
+		}
+	}
+	return out
+}
+
+// 把新程序复制到另一个路径（换 inode 的方式，正在跑的文件也能覆盖）
+func copyBinaryTo(src, dst string) error {
+	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+		return err
+	}
+	in, err := os.Open(src)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	tmp := dst + ".yxnew"
+	out, err := os.Create(tmp)
+	if err != nil {
+		return err
+	}
+	if _, err := io.Copy(out, in); err != nil {
+		out.Close()
+		_ = os.Remove(tmp)
+		return err
+	}
+	if err := out.Close(); err != nil {
+		_ = os.Remove(tmp)
+		return err
+	}
+	if err := os.Chmod(tmp, 0o755); err != nil {
+		_ = os.Remove(tmp)
+		return err
+	}
+	return os.Rename(tmp, dst)
+}
+
+func (s *Server) runServerUpdate() {
+	j := jobOf("server")
+	defer func() {
+		if rec := recover(); rec != nil {
+			j.fail(fmt.Errorf("更新过程出错：%v", rec))
+			appendUpdateLog("崩溃：%v", rec)
+		}
+	}()
+
 	exe, err := os.Executable()
 	if err != nil {
-		fail(w, 500, "拿不到程序路径："+err.Error())
+		j.fail(fmt.Errorf("拿不到程序路径：%v", err))
 		return
 	}
 	if real, err := filepath.EvalSymlinks(exe); err == nil {
 		exe = real
 	}
+	appendUpdateLog("开始更新：当前版本=%s 程序=%s", appVersion, exe)
 
+	j.set("check", "正在检查最新版本…")
+	j.percent(3)
 	latest, verr := s.fetchLatestServerVersion()
 	if verr != nil {
 		latest = sysLatestVersion()
 	}
 	if latest == "" {
-		fail(w, 502, "先检查一次更新，拿不到最新版本号")
+		j.fail(fmt.Errorf("拿不到最新版本号，先点一次「检查更新」"))
+		appendUpdateLog("检查版本失败：%v", verr)
+		return
+	}
+	j.version(latest)
+	if latest == appVersion {
+		j.done("已经是最新版本 " + latest)
+		appendUpdateLog("已经是最新版本 %s", latest)
 		return
 	}
 
-	newPath, err := s.downloadServerBinary()
+	j.set("download", "正在下载新版本…")
+	j.percent(5)
+	newPath, err := s.downloadServerBinaryProgressed(j)
 	if err != nil {
-		fail(w, 502, "下载失败："+err.Error())
+		j.fail(fmt.Errorf("下载失败：%v", err))
+		appendUpdateLog("下载失败：%v", err)
 		return
 	}
+	st, _ := os.Stat(newPath)
+	appendUpdateLog("下载完成：%s 字节", sizeText(st))
+	j.message("下载完成，正在校验")
+	j.percent(90)
 
-	// 先挪走旧的，再把新的放进来，任何一步失败都退回去
+	j.set("install", "正在替换程序…")
+
+	// 系统里登记启动的文件如果和当前进程不是同一个，两个都得换，
+	// 否则重启之后跑的还是老程序
+	for _, sp := range systemdExecPaths() {
+		if sp == exe {
+			continue
+		}
+		j.message("同时更新 " + sp)
+		if err := copyBinaryTo(newPath, sp); err != nil {
+			appendUpdateLog("系统登记的启动文件 %s 写不进去：%v（这次只换了 %s）", sp, err, exe)
+		} else {
+			appendUpdateLog("已同步写入系统登记的启动文件 %s", sp)
+		}
+	}
+
 	backup := exe + ".bak"
 	_ = os.Remove(backup)
 	if err := os.Rename(exe, backup); err != nil {
-		fail(w, 500, "没有权限替换程序文件（"+err.Error()+"），可能要用 root 运行")
+		j.fail(fmt.Errorf("没有权限替换程序文件（%v）", err))
+		appendUpdateLog("替换失败：%v", err)
 		return
 	}
 	if err := os.Rename(newPath, exe); err != nil {
 		_ = os.Rename(backup, exe)
-		fail(w, 500, "替换失败："+err.Error())
+		j.fail(fmt.Errorf("替换失败：%v", err))
+		appendUpdateLog("替换失败：%v", err)
 		return
 	}
+	_ = os.MkdirAll(filepath.Join("data", "update"), 0o755)
+	_ = os.WriteFile(filepath.Join("data", "update", "expected"), []byte(latest), 0o644)
+	appendUpdateLog("已替换程序文件，准备重启到 %s", latest)
+	j.percent(96)
 
-	ok(w, map[string]interface{}{"restarting": true, "version": latest})
+	j.set("restart", "正在重启服务…")
+	j.message("服务马上重启，页面会自动刷新")
+	j.done("已替换为 " + latest + "，正在重启")
 
 	go func() {
-		// 等这一条 HTTP 响应写出去再换进程
-		time.Sleep(900 * time.Millisecond)
-		log.Printf("[自更新] 替换完成，重启到 %s", latest)
+		time.Sleep(1200 * time.Millisecond)
+		log.Printf("[自更新] 重启到 %s", latest)
+		appendUpdateLog("执行重启（exec）")
 		args := append([]string{exe}, os.Args[1:]...)
 		if err := syscall.Exec(exe, args, os.Environ()); err != nil {
-			log.Printf("[自更新] 重启失败：%v，回滚到旧版本", err)
+			log.Printf("[自更新] 重启失败：%v，回滚", err)
+			appendUpdateLog("exec 失败：%v，回滚到旧版本", err)
 			_ = os.Remove(exe)
 			_ = os.Rename(backup, exe)
 		}
 	}()
+}
+
+func sizeText(fi os.FileInfo) string {
+	if fi == nil {
+		return "0"
+	}
+	n := fi.Size()
+	if n > 1<<20 {
+		return fmt.Sprintf("%.1f MB", float64(n)/(1<<20))
+	}
+	if n > 1<<10 {
+		return fmt.Sprintf("%.0f KB", float64(n)/(1<<10))
+	}
+	return fmt.Sprintf("%d B", n)
 }
 
 // ---------- 自动检查 ----------

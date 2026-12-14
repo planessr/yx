@@ -213,6 +213,20 @@
   .foldbtn{flex:none;font-size:12.5px;color:var(--accent);border:1px solid var(--line);
     border-radius:999px;padding:5px 14px}
   .foldbox{margin-top:12px;max-height:70vh;overflow:auto;-webkit-overflow-scrolling:touch}
+
+  /* 长任务进度：更新服务端、拉安装包时盖一层，能看清在下多少、到哪一步 */
+  .prog-ov{position:fixed;inset:0;background:rgba(6,10,16,.72);display:none;
+    align-items:center;justify-content:center;z-index:9999;padding:20px}
+  .prog-card{width:100%;max-width:420px;background:#121A24;border:1px solid #22303F;
+    border-radius:16px;padding:22px 20px;box-shadow:0 20px 60px rgba(0,0,0,.5)}
+  .prog-title{font-size:15px;font-weight:600;color:#E8EEF6;margin-bottom:14px}
+  .prog-bar{height:8px;border-radius:6px;background:#1E2A38;overflow:hidden}
+  .prog-fill{height:100%;width:2%;border-radius:6px;background:var(--accent,#C6F04D);
+    transition:width .35s ease}
+  .prog-line{margin-top:10px;font-size:13.5px;color:#E8EEF6;display:flex;
+    justify-content:space-between;gap:10px}
+  .prog-line b{color:var(--accent,#C6F04D);font-weight:600}
+  .prog-sub{margin-top:6px;font-size:12px;color:#8A99AB;line-height:1.6;word-break:break-all}
 </style>
 </head>
 <body>
@@ -627,6 +641,12 @@
           <button class="primary" id="sysApplyBtn" onclick="applyServerUpdate(this)" disabled>立即更新</button>
         </div>
         <div style="color:var(--dim);font-size:12px;margin-top:10px" id="sysVerMsg"></div>
+        <div class="row" style="margin-top:10px">
+          <button class="ghost" onclick="showUpdateLog()">更新日志</button>
+        </div>
+        <pre id="sysUpdateLog" style="display:none;margin-top:10px;max-height:220px;overflow:auto;
+          background:#0D141C;border:1px solid #22303F;border-radius:10px;padding:10px;
+          font-size:11.5px;line-height:1.6;color:#9FB0C0;white-space:pre-wrap"></pre>
         <div class="row" style="margin-top:16px;border-top:1px solid rgba(255,255,255,.06);padding-top:16px">
           <label class="chk"><input type="checkbox" id="sysAuto" onchange="saveSysAuto()"> 自动检查更新</label>
           <span style="color:var(--dim);font-size:13px">每</span>
@@ -1025,30 +1045,49 @@ async function applyServerUpdate(btn){
   if(!confirm('会下载新版本并重启服务端，正在用的连接会断几秒。继续？')) return;
   btn.disabled = true;
   const msg = document.getElementById('sysVerMsg');
-  msg.textContent = '正在下载，一二十兆，慢的话要等一两分钟…';
+  msg.textContent = '';
   sysLamp('warn','正在更新…','服务端马上重启');
+  progShow('正在更新服务端');
   try{
-    const d = await api('/sys/apply', {method:'POST'});
-    msg.textContent = '已换成 ' + d.version + '，正在重启…';
-    let back = false;
-    for(let i=0;i<40;i++){
-      await new Promise(r=>setTimeout(r,1500));
-      try{
-        const s = await api('/sys/state');
-        if(s.version === d.version){ back = true; break; }
-      }catch(e){ /* 重启中，很正常 */ }
+    const r = await api('/sys/apply', {method:'POST'});
+    let want = '';
+    if(r && r.version){
+      // 老版本服务端：它是一口气下完再回的，没有进度可分，只能等它重启
+      want = r.version;
+      progSet(90, '老版本服务端正在后台替换…', '这一步看不到百分比，等它重启就好');
+    }else{
+      const d = await pollJob('/sys/apply', j => {
+        progSet(j.percent || 0, jobLine(j), j.message || '');
+      });
+      if(!d || d.stage === 'error'){
+        throw new Error((d && d.error) || '更新中断了');
+      }
+      want = d.version || '';
     }
+    progSet(98, '正在重启服务…', want ? ('已替换为 ' + want) : '');
+    const back = await waitVersionRelaunch(want);
     if(back){
-      msg.textContent = '已更新到 ' + d.version;
-      toast('更新完成');
+      msg.textContent = '已更新到 ' + want;
+      toast('更新完成，已经是最新版本');
+      await sleep(900);
+      progHide();
       loadSys();
     }else{
-      msg.textContent = '已替换，服务端还在起，过一会儿刷新看版本号';
+      const log = await showUpdateLog();
+      const tail = (log || '').split('\n').filter(Boolean).slice(-2).join(' ｜ ');
+      progSet(99, '文件替换了，但跑起来的还是旧版本', tail || '看下面的「更新日志」');
+      msg.textContent = '文件替换了，跑起来的还是旧版本，看更新日志';
+      toast('更新没生效，看更新日志','err');
     }
   }catch(e){
+    progSet(100, '更新失败：' + e.message, '');
     msg.textContent = '更新失败：' + e.message;
-    btn.disabled = false;
+    toast(e.message || '更新失败','err');
+    await sleep(1800);
+    progHide();
     loadSys(true);
+  }finally{
+    btn.disabled = false;
   }
 }
 
@@ -1332,13 +1371,38 @@ async function loadRelease(){
 async function pullRelease(btn){
   btn.disabled = true;
   const m = document.getElementById('relPullMsg');
-  m.textContent = '正在拉取，大包要一两分钟…';
+  m.textContent = '';
+  progShow('正在从 GitHub 拉取最新安装包');
   try{
-    const d = await api('/release/pull', {method:'POST'});
-    toast('已发布 ' + d.version + (d.key ? ' · 已推对象存储' : ' · 服务器直发'), 'ok');
+    const r = await api('/release/pull', {method:'POST'});
+    let label = '';
+    if(r && r.version){
+      // 老版本服务端，同步返回，没有过程可看
+      label = '已发布 ' + r.version;
+      progSet(100, label, '');
+    }else{
+      const d = await pollJob('/release/pull', j => {
+        progSet(j.percent || 0, jobLine(j), j.message || '');
+      });
+      if(!d || d.stage === 'error'){
+        throw new Error((d && d.error) || '拉取中断了');
+      }
+      label = d.label || '已发布';
+      progSet(100, label, '');
+    }
+    await sleep(900);
+    progHide();
+    toast(label, 'ok');
     loadRelease();
-  }catch(e){ toast(e.message, 'err'); }
-  finally{ btn.disabled = false; m.textContent = ''; }
+  }catch(e){
+    progSet(100, '拉取失败：' + e.message, '');
+    await sleep(1600);
+    progHide();
+    toast(e.message || '拉取失败', 'err');
+  }finally{
+    btn.disabled = false;
+    m.textContent = '';
+  }
 }
 
 function publishRelease(btn){
@@ -2026,6 +2090,114 @@ document.addEventListener('keydown', e=>{ if(e.key === 'Escape') closeChats(); }
   }catch(e){}
   showLogin();
 })();
+
+/* ---------- 长任务进度（服务端更新 / 拉安装包共用） ---------- */
+function progShow(title){
+  let ov = document.getElementById('progOv');
+  if(!ov){
+    ov = document.createElement('div');
+    ov.id = 'progOv';
+    ov.className = 'prog-ov';
+    ov.innerHTML = '<div class="prog-card">'
+      + '<div class="prog-title" id="progTitle"></div>'
+      + '<div class="prog-bar"><div class="prog-fill" id="progFill"></div></div>'
+      + '<div class="prog-line"><span id="progLine">准备中…</span><b id="progPct">0%</b></div>'
+      + '<div class="prog-sub" id="progSub"></div></div>';
+    document.body.appendChild(ov);
+  }
+  document.getElementById('progTitle').textContent = title || '正在处理';
+  progSet(0, '准备中…', '');
+  ov.style.display = 'flex';
+}
+
+function progSet(pct, line, sub){
+  const f = document.getElementById('progFill');
+  const t = document.getElementById('progLine');
+  const p = document.getElementById('progPct');
+  const b = document.getElementById('progSub');
+  if(f) f.style.width = Math.max(2, Math.min(100, pct|0)) + '%';
+  if(p) p.textContent = Math.max(0, Math.min(100, pct|0)) + '%';
+  if(t && line != null) t.textContent = line;
+  if(b && sub != null) b.textContent = sub;
+}
+
+function progHide(){
+  const ov = document.getElementById('progOv');
+  if(ov) ov.style.display = 'none';
+}
+
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+function bytesText(n){
+  if(!n || n < 0) return '';
+  if(n >= 1<<20) return (n/(1<<20)).toFixed(1) + ' MB';
+  if(n >= 1<<10) return (n/(1<<10)).toFixed(0) + ' KB';
+  return n + ' B';
+}
+
+const stageText = {start:'准备中', check:'检查版本', download:'下载中',
+  manifest:'读取版本信息', push:'推送存储', verify:'校验文件',
+  install:'安装替换', restart:'重启服务', done:'完成', error:'出错'};
+
+function jobLine(d){
+  const st = stageText[d.stage] || '处理中';
+  let extra = '';
+  if(d.total > 0 && d.done > 0) extra = '　' + bytesText(d.done) + ' / ' + bytesText(d.total);
+  else if(d.done > 0) extra = '　' + bytesText(d.done);
+  return st + extra;
+}
+
+/* 轮询进度；服务端重启时接口会断，断了就当"正在重启"继续等 */
+async function pollJob(url, onTick){
+  let last = null, fails = 0;
+  for(let i = 0; i < 1200; i++){
+    let d = null;
+    try { d = await api(url); fails = 0; } catch(e) { d = null; fails++; }
+    if(d){
+      last = d;
+      if(onTick) onTick(d);
+      if(d.stage === 'error') return d;
+      if(d.stage === 'done' && !d.running) return d;
+    }else if(fails >= 3 && last){
+      // 连续拿不到进度：多半是服务正在重启，接口暂时不通。
+      // 把最后一次状态当成"正在重启"交回去，交给后面等版本号。
+      return Object.assign({}, last, {stage: 'restart', running: false});
+    }
+    await sleep(700);
+  }
+  return last;
+}
+
+/* 等重启完：版本号变了才算真的更新成功 */
+async function waitVersionRelaunch(want){
+  for(let i = 0; i < 90; i++){
+    await sleep(1000);
+    try{
+      const s = await api('/sys/state');
+      if(s.version === want){
+        progSet(100, '已更新到 ' + want, '服务已重启');
+        return true;
+      }
+      progSet(99, '正在重启服务…（' + (i+1) + 's）', '已替换为 ' + want + '，当前还在跑 ' + s.version);
+    }catch(e){
+      progSet(98, '正在重启服务…（' + (i+1) + 's）', '服务暂时断开，稍等就会回来');
+    }
+  }
+  return false;
+}
+
+async function showUpdateLog(){
+  try{
+    const d = await api('/sys/update-log');
+    const lines = (d.lines || []).join('\n');
+    const box = document.getElementById('sysUpdateLog');
+    if(box){
+      box.style.display = 'block';
+      box.textContent = lines || '（还没有记录）';
+    }
+    return lines;
+  }catch(e){ return ''; }
+}
 </script>
 <!-- 聊天记录查看器：独立悬浮层，不占页签内容 -->
 <div id="chatSheet" class="chatsheet-wrap">

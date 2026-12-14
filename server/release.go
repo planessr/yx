@@ -560,6 +560,13 @@ func (s *Server) saveRelease(version, notes, apkSha, key string, size int64) {
 
 // 拉最新包并发布。调用方负责 pullMu
 func (s *Server) publishLatestLocked() (map[string]interface{}, error) {
+	return s.publishLatestWithJob(nil)
+}
+
+func (s *Server) publishLatestWithJob(j *Job) (map[string]interface{}, error) {
+	if j != nil {
+		j.set("manifest", "正在读取版本信息…")
+	}
 	m := fetchManifest(s.mirrorList())
 	if m == nil {
 		return nil, fmt.Errorf("连不上 GitHub，拿不到版本信息")
@@ -591,7 +598,11 @@ func (s *Server) publishLatestLocked() (map[string]interface{}, error) {
 		var lastErr error
 		okPull := false
 		for _, u := range srcs {
-			if err := fetchToFile(client, u, dest); err != nil {
+			if j != nil {
+				j.set("download", "正在下载安装包…")
+				j.message("从 " + shortHost(u) + " 下载")
+			}
+			if err := fetchToFileProgress(client, u, dest, j); err != nil {
 				lastErr = err
 				continue
 			}
@@ -610,6 +621,10 @@ func (s *Server) publishLatestLocked() (map[string]interface{}, error) {
 	sha := fileSha16(dest)
 	notes := strings.Join(m.Notes, "\n")
 
+	if j != nil {
+		j.set("push", "正在推到对象存储…")
+		j.percent(92)
+	}
 	key := ""
 	if apkObj != nil && apkObj.IsOn() {
 		k, err := s.pushApkToObjectStore(dest, m.Version)
@@ -630,21 +645,45 @@ func (s *Server) publishLatestLocked() (map[string]interface{}, error) {
 	}, nil
 }
 
-// POST /admin/api/release/pull  检查并且发布
+// POST /admin/api/release/pull  从 GitHub 拉最新安装包并发布（后台跑，前台看进度）
 func (s *Server) handleAdminReleasePull(w http.ResponseWriter, r *http.Request) {
 	if !pullMu.TryLock() {
 		fail(w, 409, "正在处理上一次的拉取，稍等")
 		return
 	}
-	defer pullMu.Unlock()
-
-	res, err := s.publishLatestLocked()
-	s.markChecked(err)
-	if err != nil {
-		fail(w, 502, err.Error())
+	if !beginJob("release", "准备拉取") {
+		pullMu.Unlock()
+		fail(w, 409, "上一次拉取还没结束")
 		return
 	}
-	ok(w, res)
+	go func() {
+		defer pullMu.Unlock()
+		j := jobOf("release")
+		j.percent(5)
+		res, err := s.publishLatestWithJob(j)
+		s.markChecked(err)
+		if err != nil {
+			j.fail(err)
+			appendUpdateLog("拉取安装包失败：%v", err)
+			return
+		}
+		if v, ok2 := res["version"].(string); ok2 {
+			j.version(v)
+		}
+		msg := "已发布 " + fmt.Sprint(res["version"])
+		if res["key"] != nil && fmt.Sprint(res["key"]) != "" {
+			msg += " · 已推对象存储"
+		} else {
+			msg += " · 服务器直发"
+		}
+		j.done(msg)
+	}()
+	ok(w, map[string]interface{}{"started": true})
+}
+
+// GET /admin/api/release/pull  当前拉取进度
+func (s *Server) handleAdminReleasePullProgress(w http.ResponseWriter, r *http.Request) {
+	ok(w, jobView("release"))
 }
 
 // POST /admin/api/release/check  只看看有没有新版本，不动线上

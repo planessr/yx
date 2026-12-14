@@ -20,6 +20,8 @@ import (
 var appVersion = "0.1.0"
 
 func main() {
+	// 一启动就记下"我是谁、我是什么版本、我从哪个文件跑起来的"
+	logBootIdentity()
 	addr := env("ADDR", ":8080")
 	dbPath := env("DB_PATH", "data/yunxin.db")
 
@@ -236,6 +238,8 @@ func main() {
 	mux.HandleFunc("POST /admin/api/sys/check", srv.adminAuth(srv.handleAdminSysCheck))
 	mux.HandleFunc("POST /admin/api/sys/auto", srv.adminAuth(srv.handleAdminSysAuto))
 	mux.HandleFunc("POST /admin/api/sys/apply", srv.adminAuth(srv.handleAdminSysApply))
+	mux.HandleFunc("GET /admin/api/sys/apply", srv.adminAuth(srv.handleAdminSysApplyProgress))
+	mux.HandleFunc("GET /admin/api/sys/update-log", srv.adminAuth(srv.handleAdminUpdateLog))
 	mux.HandleFunc("GET /admin/api/sys/net", srv.adminAuth(srv.handleAdminSysNet))
 	mux.HandleFunc("POST /admin/api/sys/path", srv.adminAuth(srv.handleAdminSetPath))
 	mux.HandleFunc("POST /admin/api/sys/account", srv.adminAuth(srv.handleAdminAccount))
@@ -269,6 +273,7 @@ func main() {
 	mux.HandleFunc("POST /admin/api/release/check", srv.adminAuth(srv.handleAdminReleaseCheck))
 	mux.HandleFunc("POST /admin/api/release/repush", srv.adminAuth(srv.handleAdminReleaseRepush))
 	mux.HandleFunc("POST /admin/api/release/pull", srv.adminAuth(srv.handleAdminReleasePull))
+	mux.HandleFunc("GET /admin/api/release/pull", srv.adminAuth(srv.handleAdminReleasePullProgress))
 	mux.HandleFunc("POST /admin/api/release/upload", srv.adminAuth(srv.handleAdminReleaseUpload))
 	mux.HandleFunc("POST /admin/api/release/meta", srv.adminAuth(srv.handleAdminReleaseMeta))
 	mux.HandleFunc("POST /admin/api/release/clear", srv.adminAuth(srv.handleAdminReleaseClear))

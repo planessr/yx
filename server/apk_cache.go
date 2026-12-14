@@ -110,6 +110,61 @@ func (s *Server) warmApkAsync(name, version string) {
 	}()
 }
 
+// 带进度的下载：给后台「拉取安装包」用，能看到下到百分之多少
+func fetchToFileProgress(c *http.Client, url, dest string, j *Job) error {
+	resp, err := c.Get(url)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("状态 %d", resp.StatusCode)
+	}
+	if j != nil && resp.ContentLength > 0 {
+		j.total(resp.ContentLength)
+	}
+	if resp.ContentLength > 0 && resp.ContentLength < 1024*1024 {
+		return fmt.Errorf("内容太小 %d", resp.ContentLength)
+	}
+	if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
+		return err
+	}
+	tmp := dest + ".part"
+	f, err := os.Create(tmp)
+	if err != nil {
+		return err
+	}
+	buf := make([]byte, 64<<10)
+	var n int64
+	for {
+		r, rerr := resp.Body.Read(buf)
+		if r > 0 {
+			if _, werr := f.Write(buf[:r]); werr != nil {
+				f.Close()
+				os.Remove(tmp)
+				return werr
+			}
+			n += int64(r)
+			if j != nil {
+				j.add(int64(r))
+			}
+		}
+		if rerr != nil {
+			break
+		}
+	}
+	closeErr := f.Close()
+	if err := closeErr; err != nil {
+		_ = os.Remove(tmp)
+		return err
+	}
+	if n < 1024*1024 {
+		_ = os.Remove(tmp)
+		return fmt.Errorf("内容太小 %d", n)
+	}
+	return os.Rename(tmp, dest)
+}
+
 func fetchToFile(c *http.Client, url, dest string) error {
 	resp, err := c.Get(url)
 	if err != nil {
