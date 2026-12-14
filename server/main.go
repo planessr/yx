@@ -217,6 +217,11 @@ func main() {
 	mux.HandleFunc("GET /api/v1/media/{id}/meta", srv.authMiddleware(func(w http.ResponseWriter, r *http.Request) {
 		srv.handleMediaMeta(w, r, uid(r))
 	}))
+	mux.HandleFunc("POST /api/v1/media/{id}/share", srv.authMiddleware(func(w http.ResponseWriter, r *http.Request) {
+		srv.handleShareMedia(w, r, uid(r))
+	}))
+	// 分享直链：浏览器里没有登录态，靠链接自带的签名放行
+	mux.HandleFunc("GET /s/{token}", srv.handleShareOpen)
 	mux.HandleFunc("GET /api/v1/media/{id}", srv.authMiddleware(func(w http.ResponseWriter, r *http.Request) {
 		srv.handleGetMedia(w, r, uid(r))
 	}))

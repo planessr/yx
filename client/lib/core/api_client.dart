@@ -190,6 +190,13 @@ class ApiClient {
   }
 
   /// 关系状态：有没有好友、我拉黑了他没有、他拉黑了我没有
+  /// 生成附件直链：对方复制到浏览器就能下载，不用装 App、不用登录
+  Future<String> shareMedia(int mediaId) async {
+    final data = await _request('POST', '/api/v1/media/$mediaId/share');
+    final d = data as Map<String, dynamic>;
+    return (d['url'] ?? '').toString();
+  }
+
   Future<Map<String, dynamic>> friendRelation(int userId) async {
     final data = await _request('GET', '/api/v1/friends/relation?user_id=$userId');
     return data as Map<String, dynamic>;

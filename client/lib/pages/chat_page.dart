@@ -2049,6 +2049,19 @@ class _ChatPageState extends State<ChatPage> {
                     await _saveMedia(m);
                   },
                 ),
+              if (m.type == 'image' || m.type == 'video' || m.type == 'file')
+                ListTile(
+                  leading: const Icon(Icons.link_rounded, size: 21),
+                  title: const Text('分享直链', style: TextStyle(fontSize: 15)),
+                  subtitle: const Text(
+                    '浏览器打开就能下载，不用登录',
+                    style: TextStyle(fontSize: 11.5),
+                  ),
+                  onTap: () {
+                    Navigator.pop(ctx);
+                    _shareMediaLink(m);
+                  },
+                ),
               ListTile(
                 leading: const Icon(Icons.forward_rounded, size: 21),
                 title: const Text('转发', style: TextStyle(fontSize: 15)),
@@ -2189,6 +2202,30 @@ class _ChatPageState extends State<ChatPage> {
       await widget.app.deleteMessage(widget.chat.id, m.id);
     } catch (e) {
       _toast('删不掉，网络可能断了');
+    }
+  }
+
+  /// 长按附件 → 分享直链：把链接和一句招呼一起复制好，直接粘贴就能发
+  Future<void> _shareMediaLink(Message m) async {
+    final id = m.media?.id ?? 0;
+    if (id == 0) {
+      _toast('这个文件还没传完，等一下再分享');
+      return;
+    }
+    try {
+      final url = await widget.app.api.shareMedia(id);
+      if (url.isEmpty) {
+        _toast('生成链接失败，稍后再试');
+        return;
+      }
+      const head = '「萤讯 App」「总有属于自己的光，在等你！」复制下方链接浏览器打开！';
+      final text = '$head\n分享链接：$url';
+      await Clipboard.setData(ClipboardData(text: text));
+      if (!mounted) return;
+      _toast('链接已复制，粘贴发给对方就能下载');
+    } catch (e) {
+      if (!mounted) return;
+      _toast('生成链接失败：${widget.app.errText(e)}');
     }
   }
 
