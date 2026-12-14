@@ -10,7 +10,7 @@ import 'package:yunxin_client/widgets/quoted_bubble.dart';
 
 /// 只用于出效果图，不参与业务逻辑
 Future<void> _loadFonts() async {
-  const cjk = '/tmp/wqy.ttf';
+  const cjk = 'test/_font.ttf';
   const latin = '/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf';
   const icons =
       '/home/user/sdk/flutter/bin/cache/artifacts/material_fonts/MaterialIcons-Regular.otf';
