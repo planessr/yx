@@ -2470,8 +2470,9 @@ class _ChatPageState extends State<ChatPage> {
     try {
       size = await f.length();
     } catch (_) {}
-    if (size > 30 * 1024 * 1024) {
-      _toast('图片不能超过 30MB');
+    final imgMax = widget.app.limImage * 1024 * 1024;
+    if (size > imgMax) {
+      _toast('图片不能超过 ${widget.app.limImage}MB');
       return;
     }
 
@@ -2531,13 +2532,13 @@ class _ChatPageState extends State<ChatPage> {
         } catch (_) {}
       }
     }
-    if (size > 30 * 1024 * 1024) {
+    if (size > widget.app.limVideo * 1024 * 1024) {
       if (packed != null) {
         try {
           await packed.delete();
         } catch (_) {}
       }
-      _toast('视频压缩后还是超过 30MB，拍短一点吧');
+      _toast('视频压缩后还是超过 ${widget.app.limVideo}MB，拍短一点吧');
       return;
     }
     try {
@@ -2572,8 +2573,8 @@ class _ChatPageState extends State<ChatPage> {
     try {
       size = await f.length();
     } catch (_) {}
-    if (size > 30 * 1024 * 1024) {
-      _toast('文件不能超过 30MB');
+    if (size > widget.app.limFile * 1024 * 1024) {
+      _toast('文件不能超过 ${widget.app.limFile}MB');
       return;
     }
     try {

@@ -756,6 +756,9 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// 附件大小上限（MB）：登录后向服务端问一次，后台改了下次登录就生效
+  int limImage = 20, limVideo = 50, limAudio = 8, limFile = 20;
+
   /// 刚登录成功的时间点：退出前的旧连接可能还会收到一条「被顶下线」，
   /// 那是自己把自己顶了，不能弹「账号已在另一台设备登录」吓人
   DateTime? _loginAt = DateTime.now();

@@ -117,6 +117,10 @@ func main() {
 
 	mux.HandleFunc("GET /download/{name}", srv.handleDownloadApk)
 	mux.HandleFunc("GET /api/v1/version", srv.handleVersion)
+	// 客户端上传前先问一句能传多大，别自己写死
+	mux.HandleFunc("GET /api/v1/limits", func(w http.ResponseWriter, r *http.Request) {
+		ok(w, srv.store.UploadLimits())
+	})
 
 	mux.HandleFunc("POST /api/v1/auth/register", srv.handleRegister)
 	mux.HandleFunc("POST /api/v1/auth/login", srv.handleLogin)
@@ -237,6 +241,8 @@ func main() {
 	mux.HandleFunc("POST /admin/api/sys/account", srv.adminAuth(srv.handleAdminAccount))
 	mux.HandleFunc("POST /admin/api/media/to-object", srv.adminAuth(srv.handleAdminMigrateMedia))
 	mux.HandleFunc("GET /admin/api/media/probe", srv.adminAuth(srv.handleAdminProbeMedia))
+	mux.HandleFunc("GET /admin/api/media/limits", srv.adminAuth(srv.handleAdminGetLimits))
+	mux.HandleFunc("POST /admin/api/media/limits", srv.adminAuth(srv.handleAdminSetLimits))
 	mux.HandleFunc("GET /admin/api/sys/turn", srv.adminAuth(srv.handleAdminGetTurn))
 	mux.HandleFunc("POST /admin/api/sys/turn", srv.adminAuth(srv.handleAdminSetTurn))
 	mux.HandleFunc("POST /admin/api/sys/turn/repair", srv.adminAuth(srv.handleAdminRepairTurn))

@@ -282,6 +282,24 @@
       </div>
     </div>
 
+      <div class="panel">
+        <h2>附件大小上限</h2>
+        <div class="hint">手机发附件前会先问这里的数字。改完立刻生效，不用重启服务，也不用更新 App。</div>
+        <div class="row" style="margin-top:12px">
+          <div class="grow"><label>图片（MB）</label><input id="limImage" type="number" min="1" max="2048" spellcheck="false"></div>
+          <div class="grow"><label>视频（MB）</label><input id="limVideo" type="number" min="1" max="2048" spellcheck="false"></div>
+        </div>
+        <div class="row" style="margin-top:10px">
+          <div class="grow"><label>语音（MB）</label><input id="limAudio" type="number" min="1" max="2048" spellcheck="false"></div>
+          <div class="grow"><label>文件（MB）</label><input id="limFile" type="number" min="1" max="2048" spellcheck="false"></div>
+        </div>
+        <div class="row" style="margin-top:12px">
+          <button class="primary" onclick="saveLimits(this)">保存上限</button>
+          <button class="ghost" onclick="loadLimits()" style="margin-left:10px">重新读取</button>
+        </div>
+        <div class="hint" style="margin-top:10px" id="limTip"></div>
+      </div>
+
     <!-- 清理 -->
     <!-- 聊天记录 -->
     <div id="tab-chats" class="hidden">
@@ -372,6 +390,7 @@
           <button class="ghost" onclick="purgeMedia('all')">清空全部附件文件</button>
           <button class="ghost" onclick="scanOrphans()">扫描桶里的孤儿文件</button>
           <button class="ghost" onclick="migrateToObject(this)">本机附件搬到对象存储</button>
+          <button class="ghost" onclick="probeMedia(this)">附件诊断</button>
         </div>
         <div class="hint" style="margin-top:12px">
           「无用附件」指没挂到消息上的、或消息已经删掉的文件，安全；「全部附件」会把所有人还在用的图片视频都删掉，慎点。
@@ -1532,6 +1551,51 @@ async function purgeMessage(){
     const d = await api('/message/delete', {method:'POST', body: JSON.stringify({message_id:id})});
     toast('已删除 ' + d.deleted_messages + ' 条消息、' + d.deleted_files + ' 个附件', 'ok');
   }catch(e){ toast(e.message || '删除失败', 'err'); }
+}
+
+async function loadLimits(){
+  try{
+    const d = await api('/media/limits');
+    const set=(id,v)=>{const el=document.getElementById(id); if(el) el.value = v;};
+    set('limImage', d.image); set('limVideo', d.video);
+    set('limAudio', d.audio); set('limFile', d.file);
+    const tip=document.getElementById('limTip');
+    if(tip) tip.textContent = '当前：图片 ' + d.image + 'MB、视频 ' + d.video + 'MB、语音 ' + d.audio + 'MB、文件 ' + d.file + 'MB';
+  }catch(e){}
+}
+
+async function saveLimits(btn){
+  const g=id=>parseInt((document.getElementById(id)||{}).value||'0',10);
+  const body={image:g('limImage'), video:g('limVideo'), audio:g('limAudio'), file:g('limFile')};
+  for(const k in body){ if(!body[k] || body[k]<1 || body[k]>2048){ toast('每一项填 1 到 2048 之间的整数', 'err'); return; } }
+  btn.disabled = true;
+  try{
+    const d = await api('/media/limits', {method:'POST', body});
+    toast('已保存，手机上立刻生效', 'ok');
+    const tip=document.getElementById('limTip');
+    if(tip) tip.textContent = '当前：图片 ' + d.image + 'MB、视频 ' + d.video + 'MB、语音 ' + d.audio + 'MB、文件 ' + d.file + 'MB';
+  }catch(e){ toast(e.message||'保存失败', 'err'); }
+  finally{ btn.disabled = false; }
+}
+
+// 附件诊断：最近这几份附件在存储那边到底能不能读出来
+async function probeMedia(btn){
+  btn.disabled = true;
+  try{
+    const d = await api('/media/probe');
+    const rows = (d.items||[]).map(it=>{
+      const bad = (it.head && it.head!==200) || (it.get && it.get!==200 && it.get!==206) || it.error;
+      const detail = it.error || ('HEAD ' + (it.head||'-') + ' / GET ' + (it.get||'-'));
+      const body = (it.head_body || it.get_body || '').slice(0, 120);
+      return '<div class="r"><b>#' + it.id + ' ' + esc(String(it.storage)) + '</b><span style="font-size:12px">'
+        + esc(it.path) + '　' + (bad?'<span style="color:#E5484D">'+esc(detail)+'</span>':esc(detail))
+        + (body ? '<br><span style="color:var(--dim)">' + esc(body) + '</span>' : '') + '</span></div>';
+    }).join('');
+    const box = document.getElementById('orphanBox');
+    if(box){ box.style.display='block'; box.innerHTML = rows || '<div class="hint">没有附件</div>'; }
+    toast('已列出最近 ' + (d.items||[]).length + ' 份附件的存储状态', 'ok');
+  }catch(e){ toast(e.message||'诊断失败','err'); }
+  finally{ btn.disabled = false; }
 }
 
 async function migrateToObject(btn){

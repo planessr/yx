@@ -70,11 +70,15 @@ func isAllowedExt(ext string) bool {
 
 // 上传文件：POST /api/v1/upload  (multipart/form-data，字段名 file)
 func (s *Server) handleUpload(w http.ResponseWriter, r *http.Request, me int64) {
-	// 先卡住总大小，超出直接断开，不落盘
-	r.Body = http.MaxBytesReader(w, r.Body, maxVideoBytes+1<<20)
+	// 先卡住总大小，超出直接断开，不落盘。按后台设置里最大的那档来兜
+	hard := s.store.UploadLimitBytes("video")
+	if v := s.store.UploadLimitBytes("file"); v > hard {
+		hard = v
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, hard+1<<20)
 
 	if err := r.ParseMultipartForm(8 << 20); err != nil {
-		fail(w, 413, "文件太大，图片不超过 20MB，视频不超过 200MB")
+		fail(w, 413, "文件太大，超出了后台设置的上限")
 		return
 	}
 	file, header, err := r.FormFile("file")
@@ -91,26 +95,10 @@ func (s *Server) handleUpload(w http.ResponseWriter, r *http.Request, me int64) 
 		return
 	}
 
-	limit := int64(maxImageBytes)
-	switch kind {
-	case "video":
-		limit = maxVideoBytes
-	case "audio":
-		limit = maxAudioBytes
-	case "file":
-		limit = maxFileBytes
-	}
+	// 上限由后台设置决定，没设置就用默认值
+	limit := s.store.UploadLimitBytes(kind)
 	if header.Size > limit {
-		switch kind {
-		case "video":
-			fail(w, 413, "视频不能超过 50MB")
-		case "audio":
-			fail(w, 413, "语音太长")
-		case "file":
-			fail(w, 413, "文件不能超过 20MB")
-		default:
-			fail(w, 413, "图片不能超过 20MB")
-		}
+		fail(w, 413, limitMessage(kind, limit>>20))
 		return
 	}
 

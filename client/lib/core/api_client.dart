@@ -176,6 +176,19 @@ class ApiClient {
     await _request('POST', '/api/v1/friends/block', body: {'user_id': userId});
   }
 
+  /// 附件大小上限（MB），后台可改，客户端别写死
+  Future<Map<String, int>> limits() async {
+    final data = await _request('GET', '/api/v1/limits');
+    final m = data as Map<String, dynamic>;
+    int g(String k, int d) => (m[k] as num?)?.toInt() ?? d;
+    return {
+      'image': g('image', 20),
+      'video': g('video', 50),
+      'audio': g('audio', 8),
+      'file': g('file', 20),
+    };
+  }
+
   /// 关系状态：有没有好友、我拉黑了他没有、他拉黑了我没有
   Future<Map<String, dynamic>> friendRelation(int userId) async {
     final data = await _request('GET', '/api/v1/friends/relation?user_id=$userId');

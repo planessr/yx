@@ -88,7 +88,7 @@ func (s *Server) handleReplaceMedia(w http.ResponseWriter, r *http.Request, me i
 		fail(w, 403, "附件不属于你")
 		return
 	}
-	if f.Size > maxVideoBytes {
+	if f.Size > s.store.UploadLimitBytes(normKind(f.Kind)) {
 		fail(w, 413, "附件过大")
 		return
 	}
