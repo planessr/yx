@@ -401,6 +401,14 @@ func (s *Server) handleAckMedia(w http.ResponseWriter, r *http.Request, me int64
 }
 
 func contentTypeOf(name string) string {
+	low := strings.ToLower(name)
+	// 安装包在桶里存成 xxx.apk.zip，交给手机时仍是安装包
+	if strings.HasSuffix(low, ".apk.zip") {
+		return "application/vnd.android.package-archive"
+	}
+	if strings.HasSuffix(low, ".ipa.zip") {
+		return "application/octet-stream"
+	}
 	switch strings.ToLower(filepath.Ext(name)) {
 	case ".jpg", ".jpeg":
 		return "image/jpeg"

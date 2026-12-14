@@ -50,7 +50,14 @@ func (s *Server) handleMediaPresign(w http.ResponseWriter, r *http.Request, me i
 		return
 	}
 
-	key := cosKey(storagePrefix(), ext)
+	// 腾讯云 COS 默认禁止直接下载 .apk/.ipa（DownloadForbidden），
+	// 所以安装包进桶时改名成 xxx.apk.zip，下载时再按安装包交给手机。
+	// 服务器自己转发下载不受影响，手机拿到的仍是正常的 apk。
+	keyExt := ext
+	if ext == ".apk" || ext == ".ipa" {
+		keyExt = ext + ".zip"
+	}
+	key := cosKey(storagePrefix(), keyExt)
 	id, err := s.store.CreateMediaFile(key, storageKind(), kind, req.Size, me, req.Role)
 	if err != nil {
 		fail(w, 500, "创建失败")
