@@ -291,6 +291,18 @@ func (s *Server) handleFriendRemove(w http.ResponseWriter, r *http.Request, me i
 		fail(w, 500, "删除失败")
 		return
 	}
+	// 删好友顺手把对话一起删掉，而且两边都删：
+	// 只在一边留个空壳，看着像没删干净
+	if chatID, ok2 := s.store.FindDirectChat(me, req.UserID); ok2 {
+		_ = s.store.ClearChatForAll(chatID)
+		s.hub.BroadcastChat(chatID, Event{Type: "chat_cleared", Data: map[string]interface{}{
+			"chat_id": chatID,
+		}}, 0)
+		s.hub.BroadcastChat(chatID, Event{Type: "chat_removed", Data: map[string]interface{}{
+			"chat_id":  chatID,
+			"by_friend": true,
+		}}, 0)
+	}
 	s.notifyFriendChange(me, req.UserID)
 	ok(w, map[string]interface{}{"ok": true})
 }

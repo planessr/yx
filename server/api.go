@@ -280,8 +280,13 @@ func (s *Server) handleSendMessage(w http.ResponseWriter, r *http.Request) {
 	}
 	// 私聊里：被拉黑就别再发；不是好友也不发（删好友、拉黑都会断在这里）
 	if peer, ok := s.store.DirectPeer(chatID, me); ok {
-		if s.store.IsBlocked(me, peer) {
-			fail(w, 403, "你们之间有一方把对方拉黑了，发不出去")
+		// 两个方向分开说：是我拉黑了他，还是他拉黑了我
+		if s.store.HasBlocked(me, peer) {
+			fail(w, 403, "你已把对方拉黑，请解除拉黑")
+			return
+		}
+		if s.store.HasBlocked(peer, me) {
+			fail(w, 403, "对方已将你拉黑")
 			return
 		}
 		if !s.store.IsFriend(me, peer) {

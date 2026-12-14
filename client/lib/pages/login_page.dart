@@ -246,7 +246,8 @@ class _LoginPageState extends State<LoginPage> {
 
 
 
-  /// 本机记住的账号：头像一排，点一下就用存着的凭证登录
+  /// 本机记住的账号：头像一排，点一下就用存着的凭证登录；
+  /// 不想留了就往左滑，滑块上写着「移除」，比长按好发现
   Widget _savedAccounts(bool dark) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -254,50 +255,86 @@ class _LoginPageState extends State<LoginPage> {
         for (final a in widget.app.savedAccounts)
           Padding(
             padding: const EdgeInsets.only(bottom: 10),
-            child: InkWell(
-              borderRadius: BorderRadius.circular(12),
-              onTap: _busy ? null : () => _enter(a),
-              onLongPress: () => _confirmForget(a),
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            child: Dismissible(
+              key: ValueKey('account_${a.id}'),
+              direction: DismissDirection.endToStart,
+              dismissThresholds: const {DismissDirection.endToStart: 0.32},
+              background: Container(
+                alignment: Alignment.centerRight,
+                padding: const EdgeInsets.only(right: 18),
                 decoration: BoxDecoration(
-                  color: dark ? const Color(0xFF1B2733) : const Color(0xFFF3F5F8),
+                  color: const Color(0xFFE05B5B),
                   borderRadius: BorderRadius.circular(12),
                 ),
-                child: Row(
+                child: const Row(
+                  mainAxisSize: MainAxisSize.min,
                   children: [
-                    _avatarOf(a, dark),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            a.shownName,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              color: Yx.fg(context),
-                              fontSize: 15.5,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                          const SizedBox(height: 2),
-                          Text(
-                            a.ready ? '点一下直接进入' : '需要重新输入密码',
-                            style: TextStyle(
-                              color: a.ready ? Yx.accent(context) : Yx.dim(context),
-                              fontSize: 12,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    Icon(Icons.chevron_right_rounded,
-                        color: dark ? Colors.white24 : Colors.black26),
+                    Icon(Icons.delete_outline_rounded,
+                        color: Colors.white, size: 20),
+                    SizedBox(width: 6),
+                    Text('移除',
+                        style: TextStyle(
+                            color: Colors.white,
+                            fontSize: 14,
+                            fontWeight: FontWeight.w600)),
                   ],
                 ),
               ),
+              confirmDismiss: (_) => _confirmForget(a),
+              onDismissed: (_) {},
+              child: InkWell(
+                borderRadius: BorderRadius.circular(12),
+                onTap: _busy ? null : () => _enter(a),
+                child: Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                  decoration: BoxDecoration(
+                    color: dark ? const Color(0xFF1B2733) : const Color(0xFFF3F5F8),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Row(
+                    children: [
+                      _avatarOf(a, dark),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              a.shownName,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: Yx.fg(context),
+                                fontSize: 15.5,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              a.ready ? '点一下直接进入' : '需要重新输入密码',
+                              style: TextStyle(
+                                color: a.ready ? Yx.accent(context) : Yx.dim(context),
+                                fontSize: 12,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      Icon(Icons.chevron_right_rounded,
+                          color: dark ? Colors.white24 : Colors.black26),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        if (widget.app.savedAccounts.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: 2),
+            child: Text(
+              '不想留的账号，向左滑动就能移除',
+              style: TextStyle(fontSize: 11.5, color: Yx.dim(context)),
             ),
           ),
       ],
@@ -347,7 +384,7 @@ class _LoginPageState extends State<LoginPage> {
     }
   }
 
-  Future<void> _confirmForget(SavedAccount a) async {
+  Future<bool> _confirmForget(SavedAccount a) async {
     final sure = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -366,6 +403,7 @@ class _LoginPageState extends State<LoginPage> {
       await widget.app.forgetAccount(a.id);
       if (mounted) setState(() {});
     }
+    return sure == true;
   }
 
   Widget _field({

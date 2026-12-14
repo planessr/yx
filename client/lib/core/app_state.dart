@@ -745,6 +745,8 @@ class AppState extends ChangeNotifier {
 
   Future<void> _afterAuth(Map<String, dynamic> data) async {
     api.token = data['token'] as String;
+    _loginAt = DateTime.now();
+    kickedReason = null;
     me = User.fromJson(data['user'] as Map<String, dynamic>);
     await _prefs?.setString(_kToken, api.token!);
     await LocalCache.saveMe(me!);
@@ -753,6 +755,10 @@ class AppState extends ChangeNotifier {
     await loadChats();
     notifyListeners();
   }
+
+  /// 刚登录成功的时间点：退出前的旧连接可能还会收到一条「被顶下线」，
+  /// 那是自己把自己顶了，不能弹「账号已在另一台设备登录」吓人
+  DateTime? _loginAt = DateTime.now();
 
   /// 把当前账号（含凭证）记到本机账号簿，下次点头像直接进
   Future<void> _rememberMe() async {
@@ -773,6 +779,8 @@ class AppState extends ChangeNotifier {
     api.token = a.token;
     try {
       final u = await api.me();
+      _loginAt = DateTime.now();
+      kickedReason = null;
       me = u;
       await _prefs?.setString(_kToken, a.token);
       await LocalCache.saveMe(u);
@@ -973,6 +981,10 @@ class AppState extends ChangeNotifier {
         }
         break;
       case 'kicked':
+        // 刚登录完这一刻收到的「被顶下线」，是上一轮自己那条旧连接留下的，
+        // 不是真有人在别处登录，直接丢掉
+        final since = _loginAt == null ? null : DateTime.now().difference(_loginAt!);
+        if (since != null && since.inSeconds < 20) break;
         // 账号在别的设备登录了，或者被管理员处理了：先弹原因，再退出
         final kd = (ev['data'] as Map<String, dynamic>?) ?? {};
         kickedReason = (kd['reason'] as String? ?? '').trim();
@@ -995,6 +1007,24 @@ class AppState extends ChangeNotifier {
           removedChatIds.add(cid);
           notifyListeners();
         }
+        break;
+      case 'chat_removed':
+        // 对方把我删了（或者我删了他）：这条对话在两边都不该再留着
+        final cd = (ev['data'] as Map<String, dynamic>?) ?? {};
+        final cid = (cd['chat_id'] as num?)?.toInt() ?? 0;
+        if (cid > 0) {
+          messages.remove(cid);
+          chats.removeWhere((c) => c.id == cid);
+          removedChatIds.add(cid);
+          notifyListeners();
+        }
+        break;
+      case 'chat_back':
+        // 解除拉黑：对话回到列表里
+        final cd = (ev['data'] as Map<String, dynamic>?) ?? {};
+        final cid = (cd['chat_id'] as num?)?.toInt() ?? 0;
+        if (cid > 0 && removedChatIds.remove(cid)) notifyListeners();
+        loadChats();
         break;
       case 'profile_changed':
         final pd = (ev['data'] as Map<String, dynamic>?) ?? {};
@@ -1273,12 +1303,35 @@ class AppState extends ChangeNotifier {
 
       notifyListeners();
     } catch (e) {
+      final why = _whyOf(e);
       final i = list.indexWhere((x) => x.clientMsgId == clientId);
-      if (i >= 0) list[i] = list[i].copyWith(status: MsgStatus.failed);
-      lastError = e.toString();
+      if (i >= 0) {
+        if (_isBlockedReason(why)) {
+          // 被拉黑这种压根发不出去，别在聊天里留一条红色气泡
+          list.removeAt(i);
+        } else {
+          list[i] = list[i].copyWith(status: MsgStatus.failed);
+        }
+      }
+      lastError = why;
       notifyListeners();
+      throw ApiException(why);
     }
   }
+
+  /// 服务端那句话直接拿来用，别套一层 "Exception:"
+  /// 给界面用：把异常翻成一句能直接弹给用户的话
+  String errText(Object e) => _whyOf(e);
+
+  static String _whyOf(Object e) {
+    if (e is ApiException) return e.message;
+    var t = e.toString();
+    if (t.startsWith('ApiException: ')) t = t.substring(14);
+    return t;
+  }
+
+  static bool _isBlockedReason(String why) =>
+      why.contains('拉黑') || why.contains('还不是好友');
 
   /// 生成一张小缩略图：图片压到 360px，视频取首帧
   Future<File?> _makeThumb(File src, String kind) async {
@@ -1474,9 +1527,18 @@ class AppState extends ChangeNotifier {
       }
 
     } catch (e) {
+      final why = _whyOf(e);
       final i = list.indexWhere((x) => x.clientMsgId == clientId);
-      if (i >= 0) list[i] = list[i].copyWith(status: MsgStatus.failed);
-      lastError = e.toString();
+      if (i >= 0) {
+        if (_isBlockedReason(why)) {
+          list.removeAt(i);
+        } else {
+          list[i] = list[i].copyWith(status: MsgStatus.failed);
+        }
+      }
+      lastError = why;
+      notifyListeners();
+      throw ApiException(why);
     } finally {
       uploadProgress.remove(clientId);
       // 压缩产生的临时文件用完就删

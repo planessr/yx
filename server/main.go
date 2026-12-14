@@ -167,6 +167,9 @@ func main() {
 	mux.HandleFunc("POST /api/v1/friends/block", srv.authMiddleware(func(w http.ResponseWriter, r *http.Request) {
 		srv.handleBlockUser(w, r, uid(r))
 	}))
+	mux.HandleFunc("GET /api/v1/friends/relation", srv.authMiddleware(func(w http.ResponseWriter, r *http.Request) {
+		srv.handleFriendRelation(w, r, uid(r))
+	}))
 	mux.HandleFunc("POST /api/v1/friends/unblock", srv.authMiddleware(func(w http.ResponseWriter, r *http.Request) {
 		srv.handleUnblockUser(w, r, uid(r))
 	}))
@@ -233,6 +236,7 @@ func main() {
 	mux.HandleFunc("POST /admin/api/sys/path", srv.adminAuth(srv.handleAdminSetPath))
 	mux.HandleFunc("POST /admin/api/sys/account", srv.adminAuth(srv.handleAdminAccount))
 	mux.HandleFunc("POST /admin/api/media/to-object", srv.adminAuth(srv.handleAdminMigrateMedia))
+	mux.HandleFunc("GET /admin/api/media/probe", srv.adminAuth(srv.handleAdminProbeMedia))
 	mux.HandleFunc("GET /admin/api/sys/turn", srv.adminAuth(srv.handleAdminGetTurn))
 	mux.HandleFunc("POST /admin/api/sys/turn", srv.adminAuth(srv.handleAdminSetTurn))
 	mux.HandleFunc("POST /admin/api/sys/turn/repair", srv.adminAuth(srv.handleAdminRepairTurn))

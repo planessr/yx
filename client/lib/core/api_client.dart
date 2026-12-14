@@ -176,6 +176,12 @@ class ApiClient {
     await _request('POST', '/api/v1/friends/block', body: {'user_id': userId});
   }
 
+  /// 关系状态：有没有好友、我拉黑了他没有、他拉黑了我没有
+  Future<Map<String, dynamic>> friendRelation(int userId) async {
+    final data = await _request('GET', '/api/v1/friends/relation?user_id=$userId');
+    return data as Map<String, dynamic>;
+  }
+
   Future<void> unblockUser(int userId) async {
     await _request('POST', '/api/v1/friends/unblock', body: {'user_id': userId});
   }

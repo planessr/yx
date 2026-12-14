@@ -87,6 +87,8 @@ class _ChatPageState extends State<ChatPage> {
   bool _holding = false;
   // 右上角那张资料卡是否展开
   bool _showInfo = false;
+  /// 我有没有拉黑对方（决定按钮显示「拉黑对方」还是「解除拉黑」）
+  bool _blockedByMe = false;
   /// 上滑选中的动作：'' 发送 / 'cancel' 取消 / 'text' 转文字
   String _recAction = '';
   double _recStartY = 0;
@@ -178,6 +180,12 @@ class _ChatPageState extends State<ChatPage> {
     _typingSent = false;
     widget.app.sendText(widget.chat.id, text).then((_) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToBottom());
+    }).catchError((e) {
+      if (!mounted) return;
+      // 发不出去（被拉黑、已经不是好友）：内容还回去，顺便说清原因
+      _input.text = text;
+      _input.selection = TextSelection.collapsed(offset: text.length);
+      _toast(widget.app.errText(e));
     });
   }
 
@@ -268,7 +276,11 @@ class _ChatPageState extends State<ChatPage> {
                   icon: Icon(_showInfo
                       ? Icons.close_rounded
                       : Icons.more_vert_rounded),
-                  onPressed: () => setState(() => _showInfo = !_showInfo),
+                  onPressed: () {
+                    final open = !_showInfo;
+                    setState(() => _showInfo = open);
+                    if (open) _loadRelation();
+                  },
                 ),
             ],
           ),
@@ -1902,15 +1914,19 @@ class _ChatPageState extends State<ChatPage> {
       _toast('太短了，按住多说一句');
       return;
     }
-    await widget.app.sendMedia(
-      widget.chat.id,
-      f,
-      kind: 'audio',
-      original: true,
-      duration: secs,
-    );
-    if (mounted) {
-      WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToBottom());
+    try {
+      await widget.app.sendMedia(
+        widget.chat.id,
+        f,
+        kind: 'audio',
+        original: true,
+        duration: secs,
+      );
+      if (mounted) {
+        WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToBottom());
+      }
+    } catch (e) {
+      if (mounted) _toast(widget.app.errText(e));
     }
   }
 
@@ -2464,15 +2480,19 @@ class _ChatPageState extends State<ChatPage> {
     _hideBusy();
     if (!mounted) return;
 
-    await widget.app.sendMedia(
-      widget.chat.id,
-      f,
-      isVideo: false,
-      original: false,
-      prepared: packed,
-    );
-    if (mounted) {
-      WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToBottom());
+    try {
+      await widget.app.sendMedia(
+        widget.chat.id,
+        f,
+        isVideo: false,
+        original: false,
+        prepared: packed,
+      );
+      if (mounted) {
+        WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToBottom());
+      }
+    } catch (e) {
+      if (mounted) _toast(widget.app.errText(e));
     }
   }
 
@@ -2520,15 +2540,19 @@ class _ChatPageState extends State<ChatPage> {
       _toast('视频压缩后还是超过 30MB，拍短一点吧');
       return;
     }
-    await widget.app.sendMedia(
-      widget.chat.id,
-      f,
-      kind: 'video',
-      original: true,
-      prepared: packed,
-    );
-    if (mounted) {
-      WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToBottom());
+    try {
+      await widget.app.sendMedia(
+        widget.chat.id,
+        f,
+        kind: 'video',
+        original: true,
+        prepared: packed,
+      );
+      if (mounted) {
+        WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToBottom());
+      }
+    } catch (e) {
+      if (mounted) _toast(widget.app.errText(e));
     }
   }
 
@@ -2552,15 +2576,19 @@ class _ChatPageState extends State<ChatPage> {
       _toast('文件不能超过 30MB');
       return;
     }
-    await widget.app.sendMedia(
-      widget.chat.id,
-      f,
-      kind: 'file',
-      original: true,
-      displayName: picked.name,
-    );
-    if (mounted) {
-      WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToBottom());
+    try {
+      await widget.app.sendMedia(
+        widget.chat.id,
+        f,
+        kind: 'file',
+        original: true,
+        displayName: picked.name,
+      );
+      if (mounted) {
+        WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToBottom());
+      }
+    } catch (e) {
+      if (mounted) _toast(widget.app.errText(e));
     }
   }
 
@@ -2702,10 +2730,10 @@ class _ChatPageState extends State<ChatPage> {
               onTap: () => _confirmRemoveFriend(chat),
             ),
             _infoAction(
-              icon: Icons.block,
-              text: '拉黑对方',
-              color: const Color(0xFFE5484D),
-              onTap: () => _confirmBlock(chat),
+              icon: _blockedByMe ? Icons.lock_open_rounded : Icons.block,
+              text: _blockedByMe ? '解除拉黑' : '拉黑对方',
+              color: _blockedByMe ? Yx.accent(context) : const Color(0xFFE5484D),
+              onTap: () => _blockedByMe ? _confirmUnblock(chat) : _confirmBlock(chat),
             ),
           ],
         ),
@@ -2800,7 +2828,7 @@ class _ChatPageState extends State<ChatPage> {
     if (peer == null) return;
     final ok = await _confirm(
       title: '删除好友',
-      content: '删除后你们互相发不了消息，也打不通电话。可以重新加回来。',
+      content: '删除后你们互相发不了消息、打不通电话，这段对话在两个人那边都会一起删掉。可以重新加回来。',
       okText: '删除',
       danger: true,
     );
@@ -2812,6 +2840,39 @@ class _ChatPageState extends State<ChatPage> {
       _toast('好友已删除');
     } catch (e) {
       _toast('删除失败，稍后再试');
+    }
+  }
+
+  /// 问一次关系：我到底有没有拉黑对方，按钮得按真实状态显示
+  Future<void> _loadRelation() async {
+    final peer = _chat.peer;
+    if (peer == null) return;
+    try {
+      final d = await widget.app.api.friendRelation(peer.id);
+      if (!mounted) return;
+      setState(() => _blockedByMe = d['blocked_by_me'] == true);
+    } catch (_) {}
+  }
+
+  Future<void> _confirmUnblock(Chat chat) async {
+    final peer = chat.peer;
+    if (peer == null) return;
+    final ok = await _confirm(
+      title: '解除拉黑',
+      content: '解除后你们恢复好友关系，可以正常聊天、通话。',
+      okText: '解除',
+    );
+    if (!ok) return;
+    try {
+      await widget.app.unblockUser(peer.id);
+      if (!mounted) return;
+      setState(() {
+        _blockedByMe = false;
+        _showInfo = false;
+      });
+      _toast('已解除拉黑');
+    } catch (e) {
+      _toast('操作失败，稍后再试');
     }
   }
 
@@ -2828,7 +2889,10 @@ class _ChatPageState extends State<ChatPage> {
     try {
       await widget.app.blockUser(peer.id);
       if (!mounted) return;
-      setState(() => _showInfo = false);
+      setState(() {
+        _blockedByMe = true;
+        _showInfo = false;
+      });
       _toast('已拉黑，对方发不出消息了');
     } catch (e) {
       _toast('操作失败，稍后再试');

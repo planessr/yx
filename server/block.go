@@ -2,6 +2,7 @@ package main
 
 import (
 	"net/http"
+	"strconv"
 	"strings"
 )
 
@@ -113,6 +114,15 @@ func (s *Server) handleUnblockUser(w http.ResponseWriter, r *http.Request, me in
 		fail(w, 500, "取消拉黑失败")
 		return
 	}
+	// 拉黑时好友关系被断掉了，解除拉黑就还回去，否则解完还是发不出消息
+	_ = s.store.AddFriendPair(me, req.UserID)
+	if chatID, ok2 := s.store.FindDirectChat(me, req.UserID); ok2 {
+		_ = s.store.UnhideChat(chatID)
+		s.hub.BroadcastChat(chatID, Event{Type: "chat_back", Data: map[string]interface{}{
+			"chat_id": chatID,
+		}}, 0)
+	}
+	s.notifyFriendChange(me, req.UserID)
 	ok(w, map[string]interface{}{"ok": true, "blocked": false})
 }
 
@@ -170,4 +180,18 @@ func (s *Store) DirectPeer(chatID, me int64) (int64, bool) {
 		return 0, false
 	}
 	return peer, true
+}
+
+// 关系状态：界面上的按钮要按这个决定显示「拉黑」还是「解除拉黑」
+func (s *Server) handleFriendRelation(w http.ResponseWriter, r *http.Request, me int64) {
+	peer, _ := strconv.ParseInt(r.URL.Query().Get("user_id"), 10, 64)
+	if peer <= 0 || peer == me {
+		fail(w, 400, "参数不对")
+		return
+	}
+	ok(w, map[string]interface{}{
+		"friend":        s.store.IsFriend(me, peer),
+		"blocked_by_me": s.store.HasBlocked(me, peer),
+		"blocked_me":    s.store.HasBlocked(peer, me),
+	})
 }
