@@ -2056,8 +2056,8 @@ class _ChatPageState extends State<ChatPage> {
         ),
       if (m.type == 'image' || m.type == 'video' || m.type == 'file')
         MenuAction(
-          icon: Icons.link_rounded,
-          label: '直链',
+          icon: Icons.ios_share_rounded,
+          label: '分享',
           onTap: () {
             _closeMenu();
             _shareMediaLink(m);

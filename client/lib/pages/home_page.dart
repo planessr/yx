@@ -15,6 +15,7 @@ import 'permission_page.dart';
 import 'settings_page.dart';
 import '../widgets/yx_toast.dart';
 import '../widgets/team_avatar.dart';
+import '../widgets/bottom_bar.dart';
 
 class HomePage extends StatefulWidget {
   final AppState app;
@@ -89,47 +90,17 @@ class _HomePageState extends State<HomePage> {
         ];
         return Scaffold(
           body: IndexedStack(index: _index, children: pages),
-          bottomNavigationBar: BottomNavigationBar(
-            currentIndex: _index,
+          bottomNavigationBar: YxBottomBar(
+            index: _index,
             onTap: (i) => setState(() => _index = i),
-            items: [
-              BottomNavigationBarItem(
-                icon: _badge(
-                  app.totalUnread,
-                  const Icon(Icons.chat_bubble_outline_rounded),
-                ),
-                activeIcon: _badge(
-                  app.totalUnread,
-                  const Icon(Icons.chat_bubble_rounded),
-                ),
-                label: '对话',
-              ),
-              const BottomNavigationBarItem(
-                icon: Icon(Icons.people_outline_rounded),
-                activeIcon: Icon(Icons.people_rounded),
-                label: '通讯录',
-              ),
-              const BottomNavigationBarItem(
-                icon: Icon(Icons.person_outline_rounded),
-                activeIcon: Icon(Icons.person_rounded),
-                label: '我',
-              ),
-            ],
+            chatUnread: app.totalUnread,
+            contactUnread: app.friendRequests.length,
           ),
         );
       },
     );
   }
 
-  Widget _badge(int count, Widget icon) {
-    if (count <= 0) return icon;
-    return Badge(
-      label: Text(count > 99 ? '99+' : '$count'),
-      backgroundColor: kBrand,
-      textColor: kBrandInk,
-      child: icon,
-    );
-  }
 }
 
 class _ChatsTab extends StatelessWidget {

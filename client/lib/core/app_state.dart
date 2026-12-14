@@ -763,6 +763,7 @@ class AppState extends ChangeNotifier {
     await _rememberMe();
     _startRealtime();
     await loadChats();
+    unawaited(loadFriendRequests());
     notifyListeners();
   }
 
@@ -800,6 +801,7 @@ class AppState extends ChangeNotifier {
       await _rememberMe();
       _startRealtime();
       await loadChats();
+      unawaited(loadFriendRequests());
       notifyListeners();
       return true;
     } on ApiException catch (e) {

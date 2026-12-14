@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:yunxin_client/core/theme.dart';
+import 'package:yunxin_client/widgets/bottom_bar.dart';
 import 'package:yunxin_client/widgets/frosted_action_menu.dart';
 import 'package:yunxin_client/widgets/quoted_bubble.dart';
 
@@ -222,6 +223,48 @@ void main() {
       find.byKey(const Key('preview')),
       matchesGoldenFile('chat_preview.png'),
     );
+  });
+
+  testWidgets('bottom bar preview', (tester) async {
+    tester.view.physicalSize = const Size(780, 200);
+    tester.view.devicePixelRatio = 2.0;
+
+    Future<void> shoot(Brightness b, int chat, int contact, String file) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          debugShowCheckedModeBanner: false,
+          theme: (b == Brightness.dark ? AppTheme.dark() : AppTheme.light())
+              .copyWith(
+            textTheme: (b == Brightness.dark
+                    ? AppTheme.dark().textTheme
+                    : AppTheme.light().textTheme)
+                .apply(fontFamily: 'CJK'),
+          ),
+          home: Scaffold(
+            body: RepaintBoundary(
+              key: const Key('preview'),
+              child: Center(
+                child: YxBottomBar(
+                  index: 0,
+                  onTap: (_) {},
+                  chatUnread: chat,
+                  contactUnread: contact,
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      // 主题切换有 200ms 动画，等它走完再截图
+      await tester.pump(const Duration(milliseconds: 400));
+      await expectLater(
+        find.byKey(const Key('preview')),
+        matchesGoldenFile(file),
+      );
+    }
+
+    await shoot(Brightness.light, 3, 12, 'tab_light.png');
+    await shoot(Brightness.dark, 128, 0, 'tab_dark.png');
   });
 }
 
