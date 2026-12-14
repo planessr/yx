@@ -146,6 +146,33 @@ func (s *Store) BindMediaFile(id, chatID, messageID, uploaderID int64) error {
 	return nil
 }
 
+// 按存储位置列出附件：迁移脚本用它找出还留在本机磁盘上的那些
+func (s *Store) MediaByStorage(st string) ([]*MediaFile, error) {
+	rows, err := s.db.Query(`SELECT id,path,storage,kind,size,uploader_id,chat_id,
+		message_id,created_at,delivered_at,deleted_at,COALESCE(role,'') FROM media_files
+		WHERE storage=? AND deleted_at=0 ORDER BY id`, st)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []*MediaFile
+	for rows.Next() {
+		m := &MediaFile{}
+		if err := rows.Scan(&m.ID, &m.Path, &m.Storage, &m.Kind, &m.Size, &m.UploaderID,
+			&m.ChatID, &m.MessageID, &m.CreatedAt, &m.DeliveredAt, &m.DeletedAt, &m.Role); err != nil {
+			return nil, err
+		}
+		out = append(out, m)
+	}
+	return out, rows.Err()
+}
+
+// 附件已经搬到对象存储，把记录里的存储位置改过来
+func (s *Store) SetMediaStorage(id int64, st string) error {
+	_, err := s.db.Exec(`UPDATE media_files SET storage=? WHERE id=?`, st, id)
+	return err
+}
+
 func (s *Store) GetMediaFile(id int64) (*MediaFile, error) {
 	m := &MediaFile{}
 	err := s.db.QueryRow(`SELECT id,path,storage,kind,size,uploader_id,chat_id,message_id,created_at,delivered_at,deleted_at,COALESCE(role,''),COALESCE(name,'')

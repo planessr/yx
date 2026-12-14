@@ -14,9 +14,10 @@ class PresignTicket {
   PresignTicket({required this.id, required this.uploadUrl});
 }
 
-/// 附件是否走「手机直传对象存储」。默认关闭，统一走服务端本地存储：
-/// 直传省服务器上行，但下载要依赖存储端连得上，之前就出过 502。
-const bool kDirectUpload = false;
+/// 附件是否走「手机直传对象存储」。
+/// 打开时：手机直接把文件推给你配的对象存储，服务器只存一条记录，不占服务器带宽和磁盘；
+/// 推送失败（密钥过期、桶权限变了）会自动退回服务端自己的磁盘，不会让消息发不出去。
+const bool kDirectUpload = true;
 
 class ApiException implements Exception {
   final String message;
@@ -297,11 +298,7 @@ class ApiClient {
     int chatId, {
     String role = '',
   }) async {
-    // 暂时一律走服务端自己的存储。
-    // 手机直传对象存储时上传是通的，但下载要依赖存储端能连得上，
-    // 之前就出过「点开文件就 502」：服务器取不回对象，客户端跟着跳
-    // 也不过是把失败往后拖一层。附件量不大，稳比省带宽重要。
-    // 等对象存储这条链路确认通了，把这里改回 true 就能恢复直传。
+    // 走对象存储直传（用户自己配的 S3/COS）。没配就返回 null，由服务端接盘。
     if (!kDirectUpload) return null;
     final resp = await http.post(
       _uri('/api/v1/media/presign'),
@@ -363,7 +360,8 @@ class ApiClient {
     }
     await res.stream.drain<void>();
     if (res.statusCode >= 300) {
-      throw ApiException('上传失败，请稍后再试');
+      // 对象存储直接拒了：密钥过期、桶权限变了，或者 CORS 不让传
+      throw ApiException('对象存储拒绝了上传（HTTP ${res.statusCode}），检查一下存储配置');
     }
   }
 

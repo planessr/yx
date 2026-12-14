@@ -371,6 +371,7 @@
           <button class="ghost" onclick="purgeMedia('orphan')">清理无用附件</button>
           <button class="ghost" onclick="purgeMedia('all')">清空全部附件文件</button>
           <button class="ghost" onclick="scanOrphans()">扫描桶里的孤儿文件</button>
+          <button class="ghost" onclick="migrateToObject(this)">本机附件搬到对象存储</button>
         </div>
         <div class="hint" style="margin-top:12px">
           「无用附件」指没挂到消息上的、或消息已经删掉的文件，安全；「全部附件」会把所有人还在用的图片视频都删掉，慎点。
@@ -1500,6 +1501,17 @@ async function purgeMessage(){
     const d = await api('/message/delete', {method:'POST', body: JSON.stringify({message_id:id})});
     toast('已删除 ' + d.deleted_messages + ' 条消息、' + d.deleted_files + ' 个附件', 'ok');
   }catch(e){ toast(e.message || '删除失败', 'err'); }
+}
+
+async function migrateToObject(btn){
+  if(!confirm('把服务器磁盘上还留着的附件搬到对象存储？\n\n搬成功的会从服务器删掉，腾出磁盘空间；搬失败的留在原处。')) return;
+  btn.disabled = true;
+  try{
+    const d = await api('/media/to-object', {method:'POST', body:{}});
+    toast(d.tip || '搬迁完成', 'ok');
+    if(d.failed) toast('还有 ' + d.failed + ' 个没搬上去，看服务器日志', 'err');
+  }catch(e){ toast(e.message || '搬迁失败', 'err'); }
+  finally{ btn.disabled = false; }
 }
 
 async function purgeMedia(scope){
