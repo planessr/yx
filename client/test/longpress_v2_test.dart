@@ -205,4 +205,70 @@ void main() {
     await g.up();
     await tester.pump(const Duration(seconds: 10));
   });
+
+  // 窄屏 + 自己发的文件（6 个菜单项，比屏幕还宽）：以前这里 clamp 会抛异常，菜单直接不显示
+  for (final w in [320.0, 360.0, 390.0]) {
+    testWidgets('宽 ${w.toInt()} 的屏幕长按自己的文件也能弹菜单', (tester) async {
+      tester.platformDispatcher.platformBrightnessTestValue = Brightness.dark;
+      tester.view.physicalSize = Size(w * 2, 1600);
+      tester.view.devicePixelRatio = 2.0;
+      final app = AppState();
+      app.me = const User(
+        id: 1,
+        username: 'me',
+        nickname: '我',
+        avatar: '',
+        online: true,
+        lastSeen: 0,
+      );
+      const peer = User(
+        id: 2,
+        username: 'peer',
+        nickname: '溜溜',
+        avatar: '',
+        online: true,
+        lastSeen: 0,
+      );
+      const chat = Chat(
+        id: 1,
+        type: 'direct',
+        title: '溜溜',
+        peer: peer,
+        unreadCount: 0,
+        updatedAt: 0,
+      );
+      app.chats.add(chat);
+      app.messages[1] = [
+        Message(
+          id: 10,
+          chatId: 1,
+          senderId: 1, // 自己发的：引用/更换/保存/分享/转发/删除，六项
+          clientMsgId: 'a',
+          type: 'file',
+          text: '',
+          replyTo: 0,
+          createdAt: DateTime.now().millisecondsSinceEpoch,
+          media: const Media(id: 5, url: 'x', size: 1234, name: 'a.jpg'),
+        ),
+      ];
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.dark(),
+          home: ChatPage(app: app, chat: chat),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 300));
+      final bubble = find.byKey(const ValueKey('bubble-10-a'));
+      await tester.ensureVisible(bubble);
+      final g = await tester.startGesture(tester.getCenter(bubble));
+      await tester.pump(const Duration(milliseconds: 500));
+      debugPrint(
+        'NARROW ${w.toInt()} menu=${find.byType(FrostedActionMenu).evaluate().length}',
+      );
+      expect(find.byType(FrostedActionMenu), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await g.up();
+      await tester.pump(const Duration(seconds: 10));
+    });
+  }
 }

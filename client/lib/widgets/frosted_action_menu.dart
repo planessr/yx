@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
@@ -50,8 +51,20 @@ class FrostedActionMenu extends StatelessWidget {
     final lineColor = (dark ? Colors.white : Colors.black).withValues(
       alpha: dark ? 0.12 : 0.07,
     );
-    final ax = arrowX.clamp(18.0, widthFor(actions.length) - 18.0);
+    return LayoutBuilder(
+      builder: (context, cons) {
+        // 实际可用宽度可能被屏幕压窄，尖角按真实宽度夹住
+        final w = cons.maxWidth.isFinite
+            ? cons.maxWidth
+            : widthFor(actions.length);
+        final edge = math.min(18.0, w / 2);
+        final ax = arrowX.clamp(edge, w - edge);
+        return _body(glass, lineColor, ax);
+      },
+    );
+  }
 
+  Widget _body(Color glass, Color lineColor, double ax) {
     return Stack(
       clipBehavior: Clip.none,
       children: [
@@ -104,30 +117,36 @@ class FrostedActionMenu extends StatelessWidget {
     final color = a.danger
         ? const Color(0xFFFF5F6D)
         : (dark ? Colors.white : const Color(0xFF1B2430));
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: a.onTap,
-      child: SizedBox(
-        width: 54,
-        height: 58,
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(a.icon, size: 20, color: color),
-            const SizedBox(height: 5),
-            Text(
-              a.label,
-              style: TextStyle(
-                fontSize: 11,
-                height: 1.1,
-                color: color,
-                fontWeight: FontWeight.w500,
-                // 关掉继承来的上下划线，不然每个字底下会多一条横线
-                decoration: TextDecoration.none,
-                decorationColor: Colors.transparent,
-              ),
+    return Flexible(
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: a.onTap,
+        // 屏幕特别窄的时候整体等比缩一点，绝不溢出
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: SizedBox(
+            width: 54,
+            height: 58,
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(a.icon, size: 20, color: color),
+                const SizedBox(height: 5),
+                Text(
+                  a.label,
+                  style: TextStyle(
+                    fontSize: 11,
+                    height: 1.1,
+                    color: color,
+                    fontWeight: FontWeight.w500,
+                    // 关掉继承来的上下划线，不然每个字底下会多一条横线
+                    decoration: TextDecoration.none,
+                    decorationColor: Colors.transparent,
+                  ),
+                ),
+              ],
             ),
-          ],
+          ),
         ),
       ),
     );

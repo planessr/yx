@@ -38,7 +38,7 @@ class ChatPage extends StatefulWidget {
 }
 
 /// 临时诊断：把长按各个阶段的状态用 toast 显示出来，定位完就关
-const bool _kPressDiag = true;
+const bool _kPressDiag = false;
 
 class _ChatPageState extends State<ChatPage> {
   final _input = TextEditingController();
@@ -2353,7 +2353,9 @@ class _ChatPageState extends State<ChatPage> {
         ? box.localToGlobal(Offset.zero) & box.size
         : null;
 
-    final menuW = FrostedActionMenu.widthFor(actions.length);
+    // 手机窄的时候（6 项菜单比屏幕还宽）要压窄，不能直接 clamp 到负数
+    final wantW = FrostedActionMenu.widthFor(actions.length);
+    final menuW = wantW < screen.width - 16 ? wantW : screen.width - 16;
     const menuH = FrostedActionMenu.height;
 
     // 优先弹在消息上方，上方放不开就翻到下方
@@ -2374,13 +2376,15 @@ class _ChatPageState extends State<ChatPage> {
     var left = rect == null
         ? (screen.width - menuW) / 2
         : (mine ? rect.right - menuW : rect.left);
-    left = left.clamp(8.0, screen.width - menuW - 8);
+    final maxLeft = screen.width - menuW - 8;
+    left = left.clamp(8.0, maxLeft < 8.0 ? 8.0 : maxLeft);
 
     // 小三角：指向气泡被长按的位置
     var arrowX = rect == null
         ? menuW / 2
         : (mine ? rect.right - left - 26.0 : rect.left - left + 26.0);
-    arrowX = arrowX.clamp(18.0, menuW - 18.0);
+    final aMin = menuW < 36 ? menuW / 2 : 18.0;
+    arrowX = arrowX.clamp(aMin, menuW - aMin);
 
     final dark = Yx.dark(context);
     if (_kPressDiag) {
