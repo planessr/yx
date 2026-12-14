@@ -25,6 +25,8 @@ import 'image_viewer_page.dart';
 import 'video_player_page.dart';
 import 'forward_sheet.dart';
 import '../widgets/yx_toast.dart';
+import '../widgets/frosted_action_menu.dart';
+import '../widgets/quoted_bubble.dart';
 
 class ChatPage extends StatefulWidget {
   final AppState app;
@@ -37,6 +39,12 @@ class ChatPage extends StatefulWidget {
 
 class _ChatPageState extends State<ChatPage> {
   final _input = TextEditingController();
+
+  /// 正在引用的那条消息，null 表示没引用
+  Message? _quoted;
+
+  /// 长按弹出的小菜单（浮层），同一时刻只允许一个
+  OverlayEntry? _menuEntry;
   final _scroll = ScrollController();
   Timer? _typingTimer;
   bool _typingSent = false;
@@ -115,6 +123,8 @@ class _ChatPageState extends State<ChatPage> {
     _player.dispose();
     _input.dispose();
     _scroll.dispose();
+    _menuEntry?.remove();
+    _menuEntry = null;
     super.dispose();
   }
 
@@ -176,9 +186,11 @@ class _ChatPageState extends State<ChatPage> {
     }
     final text = _input.text;
     if (text.trim().isEmpty) return;
+    final quotedId = _quoted?.id ?? 0;
     _input.clear();
+    setState(() => _quoted = null);
     _typingSent = false;
-    widget.app.sendText(widget.chat.id, text).then((_) {
+    widget.app.sendText(widget.chat.id, text, replyTo: quotedId).then((_) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToBottom());
     }).catchError((e) {
       if (!mounted) return;
@@ -528,8 +540,10 @@ class _ChatPageState extends State<ChatPage> {
             constraints: BoxConstraints(
               maxWidth: MediaQuery.of(context).size.width * 0.70,
             ),
-            child: GestureDetector(
-              onLongPress: () => _showMessageMenu(m),
+            child: Builder(
+              builder: (bubbleCtx) => GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onLongPress: () => _showMessageMenu(m, bubbleCtx),
               child: Container(
                 margin: const EdgeInsets.only(bottom: 6),
                 padding: isMedia
@@ -557,8 +571,9 @@ class _ChatPageState extends State<ChatPage> {
                   crossAxisAlignment: CrossAxisAlignment.end,
                   mainAxisSize: MainAxisSize.min,
                   children: [
+                    if (m.replyTo > 0) _quoteBlock(m, mine),
                     if (isMedia)
-                      _mediaContent(m, mine)
+                      _mediaContent(m, mine, bubbleCtx)
                     else if (isVoice)
                       _voiceContent(m, mine)
                     else
@@ -599,6 +614,7 @@ class _ChatPageState extends State<ChatPage> {
                 ),
               ),
             ),
+              ),
           ),
         ),
         if (mine) ...[const SizedBox(width: 6), avatar],
@@ -667,7 +683,7 @@ class _ChatPageState extends State<ChatPage> {
     );
   }
 
-  Widget _mediaContent(Message m, bool mine) {
+  Widget _mediaContent(Message m, bool mine, BuildContext bubbleCtx) {
     final sending = m.status == MsgStatus.sending;
     final progress = widget.app.uploadProgress[m.clientMsgId];
     final local = widget.app.mediaPathOf(m.media);
@@ -724,7 +740,7 @@ class _ChatPageState extends State<ChatPage> {
 
       return GestureDetector(
         onTap: () => _openFullImage(m, local),
-        onLongPress: () => _showMessageMenu(m),
+        onLongPress: () => _showMessageMenu(m, bubbleCtx),
         child: ClipRRect(
           borderRadius: BorderRadius.circular(12),
           child: Stack(
@@ -819,7 +835,7 @@ class _ChatPageState extends State<ChatPage> {
 
       return GestureDetector(
         onTap: openIt,
-        onLongPress: () => _showMessageMenu(m),
+        onLongPress: () => _showMessageMenu(m, bubbleCtx),
         child: ClipRRect(
           borderRadius: BorderRadius.circular(12),
           child: Container(
@@ -885,7 +901,7 @@ class _ChatPageState extends State<ChatPage> {
     final dur = m.media?.duration ?? 0;
     return GestureDetector(
       onTap: () => _openVideo(m, local),
-      onLongPress: () => _showMessageMenu(m),
+      onLongPress: () => _showMessageMenu(m, bubbleCtx),
       child: ClipRRect(
         borderRadius: BorderRadius.circular(12),
         child: SizedBox(
@@ -1405,6 +1421,7 @@ class _ChatPageState extends State<ChatPage> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
+            if (_quoted != null) _quoteStrip(),
             Row(
               crossAxisAlignment: CrossAxisAlignment.end,
               children: [
@@ -1974,13 +1991,15 @@ class _ChatPageState extends State<ChatPage> {
 
   // ---------------- 长按消息 ----------------
 
-  void _showMessageMenu(Message m) {
+  /// 长按消息：在气泡旁边弹出一个小菜单（毛玻璃、横向、圆角）
+  void _showMessageMenu(Message m, BuildContext anchorCtx) {
     if (m.id == 0) {
       _toast('还在发送中');
       return;
     }
+    _closeMenu();
+
     final mine = m.senderId == widget.app.me?.id;
-    final canEdit = mine && m.type == 'text';
     final isMedia =
         m.type == 'image' ||
         m.type == 'video' ||
@@ -1988,107 +2007,223 @@ class _ChatPageState extends State<ChatPage> {
         m.type == 'audio';
     final toGallery = m.type == 'image' || m.type == 'video';
 
-    showModalBottomSheet(
-      context: context,
-      backgroundColor: Colors.transparent,
-      builder: (ctx) => Container(
-        decoration: BoxDecoration(
-          color: Theme.of(context).cardColor,
-          borderRadius: const BorderRadius.vertical(top: Radius.circular(18)),
+    final actions = <MenuAction>[
+      MenuAction(
+        icon: Icons.reply_rounded,
+        label: '引用',
+        onTap: () {
+          _closeMenu();
+          setState(() => _quoted = m);
+          _focusNode.requestFocus();
+        },
+      ),
+      if (m.type == 'text')
+        MenuAction(
+          icon: Icons.copy_rounded,
+          label: '复制',
+          onTap: () {
+            _closeMenu();
+            Clipboard.setData(ClipboardData(text: m.text));
+            _toast('已复制');
+          },
         ),
-        padding: const EdgeInsets.fromLTRB(8, 10, 8, 20),
-        child: SafeArea(
-          top: false,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (m.type == 'text')
-                ListTile(
-                  leading: const Icon(Icons.copy_rounded, size: 21),
-                  title: const Text('复制', style: TextStyle(fontSize: 15)),
-                  onTap: () {
-                    Clipboard.setData(ClipboardData(text: m.text));
-                    Navigator.pop(ctx);
-                    _toast('已复制');
-                  },
-                ),
-              if (canEdit)
-                ListTile(
-                  leading: const Icon(Icons.edit_outlined, size: 21),
-                  title: const Text('编辑', style: TextStyle(fontSize: 15)),
-                  onTap: () {
-                    Navigator.pop(ctx);
-                    _editMessage(m);
-                  },
-                ),
-              if (isMedia && mine)
-                ListTile(
-                  leading: const Icon(Icons.swap_horiz_rounded, size: 21),
-                  title: Text(
-                    m.type == 'image'
-                        ? '更换图片'
-                        : m.type == 'video'
-                        ? '更换视频'
-                        : '更换文件',
-                    style: const TextStyle(fontSize: 15),
-                  ),
-                  onTap: () {
-                    Navigator.pop(ctx);
-                    _replaceMedia(m);
-                  },
-                ),
-              if (isMedia)
-                ListTile(
-                  leading: const Icon(Icons.download_rounded, size: 21),
-                  title: Text(
-                    toGallery ? '保存到相册' : '保存到手机',
-                    style: const TextStyle(fontSize: 15),
-                  ),
-                  onTap: () async {
-                    Navigator.pop(ctx);
-                    await _saveMedia(m);
-                  },
-                ),
-              if (m.type == 'image' || m.type == 'video' || m.type == 'file')
-                ListTile(
-                  leading: const Icon(Icons.link_rounded, size: 21),
-                  title: const Text('分享直链', style: TextStyle(fontSize: 15)),
-                  subtitle: const Text(
-                    '浏览器打开就能下载，不用登录',
-                    style: TextStyle(fontSize: 11.5),
-                  ),
-                  onTap: () {
-                    Navigator.pop(ctx);
-                    _shareMediaLink(m);
-                  },
-                ),
-              ListTile(
-                leading: const Icon(Icons.forward_rounded, size: 21),
-                title: const Text('转发', style: TextStyle(fontSize: 15)),
-                onTap: () {
-                  Navigator.pop(ctx);
-                  showForwardSheet(context, widget.app, m);
-                },
-              ),
-              if (mine)
-                ListTile(
-                  leading: const Icon(
-                    Icons.delete_outline_rounded,
-                    size: 21,
-                    color: Color(0xFFE53935),
-                  ),
-                  title: const Text(
-                    '删除',
-                    style: TextStyle(fontSize: 15, color: Color(0xFFE53935)),
-                  ),
-                  onTap: () {
-                    Navigator.pop(ctx);
-                    _deleteMessage(m);
-                  },
-                ),
-            ],
+      if (mine && m.type == 'text')
+        MenuAction(
+          icon: Icons.edit_outlined,
+          label: '编辑',
+          onTap: () {
+            _closeMenu();
+            _editMessage(m);
+          },
+        ),
+      if (isMedia && mine)
+        MenuAction(
+          icon: Icons.swap_horiz_rounded,
+          label: '更换',
+          onTap: () {
+            _closeMenu();
+            _replaceMedia(m);
+          },
+        ),
+      if (isMedia)
+        MenuAction(
+          icon: Icons.download_rounded,
+          label: toGallery ? '存相册' : '保存',
+          onTap: () {
+            _closeMenu();
+            _saveMedia(m);
+          },
+        ),
+      if (m.type == 'image' || m.type == 'video' || m.type == 'file')
+        MenuAction(
+          icon: Icons.link_rounded,
+          label: '直链',
+          onTap: () {
+            _closeMenu();
+            _shareMediaLink(m);
+          },
+        ),
+      MenuAction(
+        icon: Icons.forward_rounded,
+        label: '转发',
+        onTap: () {
+          _closeMenu();
+          showForwardSheet(context, widget.app, m);
+        },
+      ),
+      if (mine)
+        MenuAction(
+          icon: Icons.delete_outline_rounded,
+          label: '删除',
+          danger: true,
+          onTap: () {
+            _closeMenu();
+            _deleteMessage(m);
+          },
+        ),
+    ];
+
+    final screen = MediaQuery.of(context).size;
+    final pad = MediaQuery.of(context).padding;
+    final box = anchorCtx.findRenderObject() as RenderBox?;
+    final rect = (box != null && box.hasSize)
+        ? box.localToGlobal(Offset.zero) & box.size
+        : null;
+
+    final menuW = FrostedActionMenu.widthFor(actions.length);
+    const menuH = FrostedActionMenu.height;
+
+    // 优先弹在消息上方，上方放不开就翻到下方
+    var above = true;
+    var top = screen.height / 2;
+    if (rect != null) {
+      final t = rect.top - menuH - 10;
+      if (t >= pad.top + 8) {
+        top = t;
+      } else {
+        above = false;
+        top = rect.bottom + 10;
+        if (top + menuH > screen.height - pad.bottom - 8) {
+          top = screen.height - pad.bottom - menuH - 8;
+        }
+      }
+    }
+    var left = rect == null
+        ? (screen.width - menuW) / 2
+        : (mine ? rect.right - menuW : rect.left);
+    left = left.clamp(8.0, screen.width - menuW - 8);
+
+    // 小三角：指向气泡被长按的位置
+    var arrowX = rect == null
+        ? menuW / 2
+        : (mine ? rect.right - left - 26.0 : rect.left - left + 26.0);
+    arrowX = arrowX.clamp(18.0, menuW - 18.0);
+
+    final dark = Yx.dark(context);
+
+    _menuEntry = OverlayEntry(
+      builder: (ctx) => Stack(
+        children: [
+          // 点空白关掉，不加遮罩颜色，聊天背景保持原样
+          Positioned.fill(
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: _closeMenu,
+              onLongPress: _closeMenu,
+            ),
           ),
-        ),
+          Positioned(
+            left: left,
+            top: top,
+            width: menuW,
+            child: FrostedActionMenu(
+              actions: actions,
+              arrowX: arrowX,
+              above: above,
+              dark: dark,
+            ),
+          ),
+        ],
+      ),
+    );
+    Overlay.of(context).insert(_menuEntry!);
+  }
+
+  void _closeMenu() {
+    _menuEntry?.remove();
+    _menuEntry = null;
+  }
+
+  /// 引用预览用的一句话摘要
+  String _snip(Message m) {
+    switch (m.type) {
+      case 'image':
+        return '[图片]';
+      case 'video':
+        return '[视频]';
+      case 'audio':
+        return '[语音]';
+      case 'file':
+        return '[文件] ${m.media?.name ?? ''}'.trim();
+      case 'call':
+        return '[通话]';
+      default:
+        return m.text.replaceAll('\n', ' ');
+    }
+  }
+
+  Message? _findMessage(int id) {
+    for (final x in (widget.app.messages[widget.chat.id] ?? const <Message>[])) {
+      if (x.id == id) return x;
+    }
+    return null;
+  }
+
+  String _senderNameOf(Message m) {
+    if (m.senderId == widget.app.me?.id) return '我';
+    return widget.chat.peer?.nickname ?? widget.chat.title;
+  }
+
+  /// 气泡顶部的引用块（微信那种一条竖线的引文）
+  Widget _quoteBlock(Message m, bool mine) {
+    final src = _findMessage(m.replyTo);
+    return QuotedBubble(
+      mine: mine,
+      name: src == null ? '原消息' : _senderNameOf(src),
+      text: src == null ? '这条消息已经不在了' : _snip(src),
+    );
+  }
+
+  /// 输入框上方的「正在引用」条
+  Widget _quoteStrip() {
+    final m = _quoted!;
+    return Container(
+      margin: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.fromLTRB(10, 6, 4, 6),
+      decoration: BoxDecoration(
+        color: Yx.chip(context),
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Row(
+        children: [
+          Icon(Icons.reply_rounded, size: 16, color: Yx.accent(context)),
+          const SizedBox(width: 6),
+          Expanded(
+            child: Text(
+              '回复 ${_senderNameOf(m)}：${_snip(m)}',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontSize: 12.5, color: Yx.dim(context)),
+            ),
+          ),
+          GestureDetector(
+            onTap: () => setState(() => _quoted = null),
+            child: Padding(
+              padding: const EdgeInsets.all(6),
+              child: Icon(Icons.close_rounded, size: 16, color: Yx.dim(context)),
+            ),
+          ),
+        ],
       ),
     );
   }

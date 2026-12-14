@@ -1284,7 +1284,7 @@ class AppState extends ChangeNotifier {
     await loadMessages(chatId, beforeId: list.first.id);
   }
 
-  Future<void> sendText(int chatId, String text) async {
+  Future<void> sendText(int chatId, String text, {int replyTo = 0}) async {
     final t = text.trim();
     if (t.isEmpty) return;
     final clientId = 'c${DateTime.now().microsecondsSinceEpoch}';
@@ -1296,7 +1296,7 @@ class AppState extends ChangeNotifier {
       clientMsgId: clientId,
       type: 'text',
       text: t,
-      replyTo: 0,
+      replyTo: replyTo,
       createdAt: DateTime.now().millisecondsSinceEpoch,
       status: MsgStatus.sending,
     );
@@ -1304,7 +1304,8 @@ class AppState extends ChangeNotifier {
     notifyListeners();
 
     try {
-      final saved = await api.sendMessage(chatId, t, clientMsgId: clientId);
+      final saved = await api.sendMessage(chatId, t,
+          clientMsgId: clientId, replyTo: replyTo);
       // 真的发到服务器了才响一声、震一下
       SendFeedback.play();
       final i = list.indexWhere((x) => x.clientMsgId == clientId);
