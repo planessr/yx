@@ -2,6 +2,8 @@ package main
 
 import (
 	"crypto/hmac"
+	"io"
+	"log"
 	"crypto/sha256"
 	"encoding/base64"
 	"errors"
@@ -103,6 +105,14 @@ func (s *Server) handleShareMedia(w http.ResponseWriter, r *http.Request, me int
 			return
 		}
 	}
+	// 先确认文件真的还在：记录没删、但桶里被清过的情况下，
+	// 别签一条注定打不开的链接出去
+	if !s.mediaObjectExists(m) {
+		log.Printf("[分享] #%d 记录还在但对象没了（%s %s），拒绝签发", m.ID, m.Storage, m.Path)
+		fail(w, 410, "文件已过期，让发的人重新发一次")
+		return
+	}
+
 	exp := time.Now().Add(shareTTL).Unix()
 	name := strings.TrimSpace(m.Name)
 	if name == "" {
@@ -207,6 +217,64 @@ func (s *Server) handleShareOpen(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", contentTypeOf(name))
 	http.ServeContent(w, r, name, fi.ModTime(), f)
+}
+
+// 这个附件现在还能不能拿到：本地磁盘看文件，桶里问一次对象存储
+func (s *Server) mediaObjectExists(m *MediaFile) bool {
+	if m.Storage == "cos" || m.Storage == "s3" {
+		st := storeByKind(m.Storage)
+		if st == nil {
+			return false
+		}
+		return objectExists(st, m.Path)
+	}
+	full := filepath.Join(s.uploadDir, filepath.FromSlash(m.Path))
+	fi, err := os.Stat(full)
+	return err == nil && !fi.IsDir()
+}
+
+// 问桶里这个键还在不在。
+// 判断不出来时一律按「还在」放行：服务器机房可能出不了网，
+// 而手机和浏览器能直连桶，不能因为服务器问不到就挡住用户。
+func objectExists(st ObjectStore, key string) bool {
+	client := &http.Client{Timeout: 6 * time.Second}
+
+	// HEAD 最省流量，两种桶都支持预签名 HEAD
+	if req, err := http.NewRequest("HEAD", st.HeadURL(key, 10*time.Minute), nil); err == nil {
+		if resp, e := client.Do(req); e == nil {
+			resp.Body.Close()
+			switch resp.StatusCode {
+			case 200, 206:
+				return true
+			case 404:
+				return false
+			}
+		}
+	}
+
+	// 有些 S3 兼容服务（R2、七牛）对预签名 HEAD 回 403，用 GET 取一个字节再判
+	if req, err := http.NewRequest("GET", st.DownloadURL(key, 10*time.Minute), nil); err == nil {
+		req.Header.Set("Range", "bytes=0-0")
+		if resp, e := client.Do(req); e == nil {
+			body, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
+			resp.Body.Close()
+			switch resp.StatusCode {
+			case 200, 206:
+				return true
+			case 404:
+				return false
+			case 403:
+				// S3 不想暴露对象是否存在，缺键也回 403，从返回体里区分
+				low := strings.ToLower(string(body))
+				if strings.Contains(low, "nosuchkey") || strings.Contains(low, "nosuchobject") ||
+					strings.Contains(low, "not exist") {
+					return false
+				}
+			}
+		}
+	}
+	log.Printf("[分享] 问不到对象状态，按存在处理：%s", key)
+	return true
 }
 
 // 中文文件名也能被浏览器正确识别
