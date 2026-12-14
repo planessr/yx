@@ -282,6 +282,9 @@
       </div>
     </div>
 
+    <!-- 清理 -->
+    <!-- 聊天记录 -->
+    <div id="tab-chats" class="hidden">
       <div class="panel">
         <h2>附件大小上限</h2>
         <div class="hint">手机发附件前会先问这里的数字。改完立刻生效，不用重启服务，也不用更新 App。</div>
@@ -300,9 +303,6 @@
         <div class="hint" style="margin-top:10px" id="limTip"></div>
       </div>
 
-    <!-- 清理 -->
-    <!-- 聊天记录 -->
-    <div id="tab-chats" class="hidden">
       <div class="panel">
         <h2>删除消息</h2>
         <div class="hint">删掉就找不回来了。文字、图片、视频、语音、文件会一起清，数据库记录和对象存储里的对象都会删掉。</div>
@@ -1172,7 +1172,7 @@ function switchTab(name){
     const btn = document.querySelector(`.tab[data-tab="${t}"]`);
     if(btn) btn.classList.toggle('on', t===name);
   });
-  if(name === 'chats'){ loadCleanup(); loadStorage(); loadMirrors(); initPmDate(); }
+  if(name === 'chats'){ loadLimits(); loadCleanup(); loadStorage(); loadMirrors(); initPmDate(); }
   if(name === 'invites') loadInvites();
   if(name === 'release'){ loadRelease(); loadReleaseStorage(); }
   if(name === 'sys'){ loadSys(); loadSecurity(); loadTurn(); startSysPoll(); testSysNet(null); } else stopSysPoll();
