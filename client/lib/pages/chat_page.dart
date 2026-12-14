@@ -777,19 +777,15 @@ class _ChatPageState extends State<ChatPage> {
         if (sending || !hasFile) return;
         var p = widget.app.mediaPathOf(media);
         if (p == null) {
-          widget.app.ensureMedia(m);
           _toast('正在下载…');
-          for (var i = 0; i < 900; i++) {
-            await Future.delayed(const Duration(milliseconds: 200));
-            if (!mounted) return;
-            p = widget.app.mediaPathOf(media);
-            if (p != null) break;
-            if (!widget.app.isDownloading(media.id) && i > 2) {
-              _toast('下载失败，稍后再试');
-              return;
-            }
+          // 直接等下载结果，不靠轮询猜状态，失败时也能说清原因
+          p = await widget.app.ensureMedia(m, retry: true);
+          if (!mounted) return;
+          if (p == null) {
+            final why = widget.app.lastError;
+            _toast(why == null || why.isEmpty ? '下载失败，稍后再试' : '下载失败：$why');
+            return;
           }
-          if (p == null) return;
         }
         final ok = await NativeBridge.openFile(p, _mimeOf(ext));
         if (!mounted) return;

@@ -371,26 +371,43 @@ class ApiClient {
     final uri = _uri('/api/v1/media/$mediaId');
     final req = http.Request('GET', uri);
     if (token != null) req.headers['Authorization'] = 'Bearer $token';
-    final res = await http.Client().send(req);
+    http.StreamedResponse res;
+    try {
+      res = await http.Client().send(req).timeout(const Duration(minutes: 10));
+    } catch (e) {
+      throw ApiException('连不上服务器，检查一下网络');
+    }
     if (res.statusCode == 410) {
-      throw ApiException('文件已过期');
+      throw ApiException('文件已被清理');
+    }
+    if (res.statusCode == 403) {
+      throw ApiException('没有权限下载这个文件');
+    }
+    if (res.statusCode == 404) {
+      throw ApiException('服务端找不到这个文件');
     }
     if (res.statusCode != 200) {
-      throw ApiException('下载失败，请稍后再试');
+      throw ApiException('服务端返回 HTTP ${res.statusCode}');
     }
     final total = res.contentLength ?? 0;
     final file = File(savePath);
     await file.parent.create(recursive: true);
     final sink = file.openWrite();
     var got = 0;
-    await for (final chunk in res.stream) {
-      sink.add(chunk);
-      got += chunk.length;
-      if (onProgress != null && total > 0) {
-        onProgress((got / total).clamp(0.0, 1.0));
+    try {
+      await for (final chunk in res.stream) {
+        sink.add(chunk);
+        got += chunk.length;
+        if (onProgress != null && total > 0) {
+          onProgress((got / total).clamp(0.0, 1.0));
+        }
       }
+    } finally {
+      await sink.close();
     }
-    await sink.close();
+    if (total > 0 && got != total) {
+      throw ApiException('只收到 $got/$total 字节，网络断了');
+    }
     return savePath;
   }
 

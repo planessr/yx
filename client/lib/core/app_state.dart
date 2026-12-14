@@ -121,6 +121,9 @@ class AppState extends ChangeNotifier {
   /// 正在下载的文件编号，避免重复请求
   final Set<int> _mediaFetching = {};
 
+  /// 同一个附件正在下载中，后来的人直接等这一份结果
+  final Map<int, Future<String?>> _mediaInflight = {};
+
   /// 已经被删掉的会话（对方删了对话），聊天页据此退出
   final Set<int> removedChatIds = {};
 
@@ -218,53 +221,68 @@ class AppState extends ChangeNotifier {
     }
   }
 
-  /// 媒体下载完成后通知界面刷新
-  void ensureMedia(Message m) {
+  /// 媒体下载完成后通知界面刷新。
+  /// 返回本地路径；失败返回 null，原因写进 lastError。
+  /// 同一条同时被多处调，只发一次请求，其他调用一起等这一份结果。
+  Future<String?> ensureMedia(Message m, {bool retry = false}) {
     final media = m.media;
-    if (media == null || media.id == 0) return;
-    if (_mediaPaths.containsKey(media.id)) return;
-    if (_mediaFetching.contains(media.id) || _mediaGone.contains(media.id)) return;
-    _mediaFetching.add(media.id);
+    if (media == null || media.id == 0) return Future.value(null);
+    final cached = _mediaPaths[media.id];
+    if (cached != null) return Future.value(cached);
+    final running = _mediaInflight[media.id];
+    if (running != null) return running;
+    // 之前失败过的，只有用户自己再点一次才重试
+    if (_mediaGone.contains(media.id)) {
+      if (!retry) return Future.value(null);
+      _mediaGone.remove(media.id);
+    }
+    final job = _fetchMedia(m, media);
+    _mediaInflight[media.id] = job;
+    return job.whenComplete(() => _mediaInflight.remove(media.id));
+  }
 
-    // 放到下一个事件循环，避免在 build 里直接触发通知
-    Future(() async {
-      try {
-        final dir = await _mediaDir();
-        final ext = _extFor(m);
-        final path = '${dir.path}/${media.id}.$ext';
-        final f = File(path);
-        final ok = await f.exists() && (media.size <= 0 || await f.length() == media.size);
-        if (!ok) {
-          var lastTick = 0;
-          await api.downloadMedia(media.id, path,
-              onProgress: (p) {
-            // 和上传一样压一下频率，画面上才看得出百分比在走
-            final now = DateTime.now().millisecondsSinceEpoch;
-            if (p >= 1 || now - lastTick >= 80) {
-              lastTick = now;
-              downloadProgress[media.id] = p.clamp(0.0, 1.0);
-              notifyListeners();
-            }
-          });
-        }
-        _mediaPaths[media.id] = path;
-        // 自己发的不算"对方已收到"，交给服务端自己判断
-        if (m.senderId != me?.id) {
-          try {
-            await api.ackMedia(media.id);
-          } catch (_) {}
-        }
-        notifyListeners();
-      } catch (e) {
-        _mediaGone.add(media.id);
-        lastError = e.toString();
-        notifyListeners();
-      } finally {
-        downloadProgress.remove(media.id);
-        _mediaFetching.remove(media.id);
-        notifyListeners();
+  Future<String?> _fetchMedia(Message m, Media media) async {
+    _mediaFetching.add(media.id);
+    try {
+      final dir = await _mediaDir();
+      final ext = _extFor(m);
+      final path = '${dir.path}/${media.id}.$ext';
+      final f = File(path);
+      final ok = await f.exists() && (media.size <= 0 || await f.length() == media.size);
+      if (!ok) {
+        var lastTick = 0;
+        await api.downloadMedia(media.id, path,
+            onProgress: (p) {
+          // 和上传一样压一下频率，画面上才看得出百分比在走
+          final now = DateTime.now().millisecondsSinceEpoch;
+          if (p >= 1 || now - lastTick >= 80) {
+            lastTick = now;
+            downloadProgress[media.id] = p.clamp(0.0, 1.0);
+            notifyListeners();
+          }
+        });
       }
-    });
+      _mediaPaths[media.id] = path;
+      _mediaGone.remove(media.id);
+      lastError = null;
+      // 自己发的不算"对方已收到"，交给服务端自己判断
+      if (m.senderId != me?.id) {
+        try {
+          await api.ackMedia(media.id);
+        } catch (_) {}
+      }
+      notifyListeners();
+      return path;
+    } catch (e) {
+      _mediaGone.add(media.id);
+      lastError = e.toString().replaceFirst('ApiException: ', '');
+      notifyListeners();
+      return null;
+    } finally {
+      downloadProgress.remove(media.id);
+      _mediaFetching.remove(media.id);
+      notifyListeners();
+    }
   }
 
   /// 把一条消息转发到若干会话

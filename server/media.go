@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"io"
 	"log"
 	"net/http"
 	"net/url"
@@ -294,17 +295,26 @@ func (s *Server) handleGetMedia(w http.ResponseWriter, r *http.Request, me int64
 		fail(w, 410, "文件已被清理")
 		return
 	}
-	// 上传者本人随时能拿；其他人必须在这个会话里
+	// 上传者本人随时能拿；其他人必须在这个会话里。
+	// 「萤讯团队」公告频道里的附件是对所有人公开的，老库升级上来的账号
+	// 可能没进成员表，这里单独放行，不然公告里的安装包谁都下不了。
 	if m.UploaderID != me {
-		if m.ChatID == 0 || !s.store.IsMember(m.ChatID, me) {
+		if m.ChatID == 0 {
+			fail(w, 403, "无权访问这个文件")
+			return
+		}
+		if !s.store.IsMember(m.ChatID, me) && !s.store.IsBroadcastChat(m.ChatID) {
 			fail(w, 403, "无权访问这个文件")
 			return
 		}
 	}
 
-	// 放在对象存储上的，给个带签名的临时地址让他自己去拿，本机不落任何流量
+	// 放在对象存储上的，由服务端把内容转发给客户端。
+	// 不直接 302 跳过去：客户端跟着跳到公网地址时，一旦那个域名是 http、
+	// 或者证书/签名有点毛病，就变成"下载失败"，用户还看不出原因。
+	// 自己转发还能带出 Content-Length，客户端才有真实进度。
 	if (m.Storage == "cos" || m.Storage == "s3") && obj != nil && obj.IsOn() {
-		http.Redirect(w, r, obj.DownloadURL(m.Path, 30*time.Minute), http.StatusFound)
+		s.relayObjectMedia(w, r, m)
 		return
 	}
 
@@ -394,4 +404,55 @@ func (s *Store) MediaStats() (count int64, bytes int64) {
 
 func (m *MediaFile) String() string {
 	return fmt.Sprintf("media#%d", m.ID)
+}
+
+// 把对象存储里的文件转发给客户端。
+// 支持 Range，断点续传和播放器拖动都能用；Content-Length 原样带出去，
+// 客户端才能算出真实进度。
+func (s *Server) relayObjectMedia(w http.ResponseWriter, r *http.Request, m *MediaFile) {
+	req, err := http.NewRequestWithContext(r.Context(), http.MethodGet,
+		obj.DownloadURL(m.Path, 30*time.Minute), nil)
+	if err != nil {
+		fail(w, 500, "生成下载地址失败")
+		return
+	}
+	if rg := r.Header.Get("Range"); rg != "" {
+		req.Header.Set("Range", rg)
+	}
+	resp, err := (&http.Client{Timeout: 10 * time.Minute}).Do(req)
+	if err != nil {
+		log.Printf("[附件] 取对象存储失败 #%d：%v", m.ID, err)
+		fail(w, 502, "从存储端取文件失败")
+		return
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusNotFound {
+		fail(w, 410, "文件已被清理")
+		return
+	}
+	if resp.StatusCode >= 300 && resp.StatusCode != http.StatusPartialContent {
+		log.Printf("[附件] 对象存储返回 %d #%d", resp.StatusCode, m.ID)
+		fail(w, 502, "从存储端取文件失败")
+		return
+	}
+
+	w.Header().Set("Content-Type", contentTypeOf(m.Path))
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Cache-Control", "no-store")
+	if m.Name != "" {
+		w.Header().Set("X-File-Name", url.PathEscape(m.Name))
+	}
+	if cl := resp.Header.Get("Content-Length"); cl != "" {
+		w.Header().Set("Content-Length", cl)
+	}
+	if cr := resp.Header.Get("Content-Range"); cr != "" {
+		w.Header().Set("Content-Range", cr)
+	}
+	if ar := resp.Header.Get("Accept-Ranges"); ar != "" {
+		w.Header().Set("Accept-Ranges", ar)
+	}
+	w.WriteHeader(resp.StatusCode)
+	if _, err := io.Copy(w, resp.Body); err != nil {
+		log.Printf("[附件] 转发中断 #%d：%v", m.ID, err)
+	}
 }
