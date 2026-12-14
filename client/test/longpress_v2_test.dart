@@ -79,6 +79,19 @@ void main() {
     await tester.pump(const Duration(milliseconds: 100));
   }
 
+  for (final type in ['image', 'file']) {
+    testWidgets('$type 点一下不弹菜单（照旧打开预览）', (tester) async {
+      await pumpPage(tester, type);
+      await tester.tap(find.byKey(const ValueKey('bubble-10-a')));
+      await tester.pump(const Duration(milliseconds: 400));
+      debugPrint(
+        'TAP $type menu=${find.byType(FrostedActionMenu).evaluate().length}',
+      );
+      expect(find.byType(FrostedActionMenu), findsNothing);
+      await tester.pump(const Duration(seconds: 10));
+    });
+  }
+
   for (final type in ['image', 'video', 'file', 'text']) {
     testWidgets('$type 按住不动会弹菜单', (tester) async {
       await pumpPage(tester, type);

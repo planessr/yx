@@ -46,6 +46,10 @@ class _ChatPageState extends State<ChatPage> {
   /// 长按弹出的小菜单（浮层），同一时刻只允许一个
   OverlayEntry? _menuEntry;
 
+  /// 每个气泡的位置登记，长按判定统一在列表层做，气泡里放什么控件都挡不住
+  final Map<String, BuildContext> _bubbleAnchors = {};
+  final Map<String, Message> _bubbleMsgs = {};
+
   /// 长按自己计时：不跟内层的手势竞技场抢，列表重建也不会把长按弄丢
   Timer? _pressTimer;
   Offset? _pressAt;
@@ -137,6 +141,8 @@ class _ChatPageState extends State<ChatPage> {
     _scroll.dispose();
     _menuEntry?.remove();
     _menuEntry = null;
+    _bubbleAnchors.clear();
+    _bubbleMsgs.clear();
     super.dispose();
   }
 
@@ -349,6 +355,8 @@ class _ChatPageState extends State<ChatPage> {
                   Expanded(
                     // 手指一动就取消长按计时，正常滑动翻记录不受影响
                     child: Listener(
+                      // 手指一按下就在列表层判定按住了哪条消息
+                      onPointerDown: (e) => _pressDownAt(e.position),
                       onPointerMove: _pressMove,
                       onPointerUp: (_) => _pressCancel(),
                       onPointerCancel: (_) => _pressCancel(),
@@ -559,11 +567,11 @@ class _ChatPageState extends State<ChatPage> {
               maxWidth: MediaQuery.of(context).size.width * 0.70,
             ),
             child: Builder(
-              builder: (bubbleCtx) => Listener(
-                key: ValueKey('bubble-${m.id}-${m.clientMsgId}'),
-                behavior: HitTestBehavior.translucent,
-                onPointerDown: (e) => _pressDown(m, bubbleCtx, e),
-                child: Container(
+              builder: (bubbleCtx) => _tagBubble(
+                m,
+                bubbleCtx,
+                Container(
+                  key: ValueKey('bubble-${m.id}-${m.clientMsgId}'),
                   margin: const EdgeInsets.only(bottom: 6),
                   padding: isMedia
                       ? const EdgeInsets.all(4)
@@ -2129,11 +2137,38 @@ class _ChatPageState extends State<ChatPage> {
   // ---------------- 长按消息 ----------------
 
   /// 长按消息：在气泡旁边弹出一个小菜单（毛玻璃、横向、圆角）
+  /// 每次重建都把这条消息的位置记下来，长按在列表层按坐标找它
+  Widget _tagBubble(Message m, BuildContext ctx, Widget child) {
+    final bk = '${m.id}-${m.clientMsgId}';
+    _bubbleAnchors[bk] = ctx;
+    _bubbleMsgs[bk] = m;
+    return child;
+  }
+
+  /// 长按判定：手指在哪条消息的方块里，就是按住了哪条。
+  /// 统一在列表层算，气泡里放什么控件（图片、播放器、文件卡）都挡不住
+  void _pressDownAt(Offset global) {
+    for (final entry in _bubbleAnchors.entries) {
+      final box = entry.value.findRenderObject() as RenderBox?;
+      if (box == null || !box.attached || !box.hasSize) continue;
+      final rect = box.localToGlobal(Offset.zero) & box.size;
+      if (!rect.contains(global)) continue;
+      final m = _bubbleMsgs[entry.key];
+      if (m == null) continue;
+      _startPress(m, entry.value, global);
+      return;
+    }
+  }
+
   /// 手指按下：380ms 内没移动、没抬起，就弹菜单
   void _pressDown(Message m, BuildContext anchorCtx, PointerDownEvent e) {
+    _startPress(m, anchorCtx, e.position);
+  }
+
+  void _startPress(Message m, BuildContext anchorCtx, Offset at) {
     _pressTimer?.cancel();
-    _pressAt = e.position;
-    _pressPointer = e.pointer;
+    _pressAt = at;
+    _pressPointer = -1;
     _pressFired = false;
     _pressTimer = Timer(const Duration(milliseconds: 380), () {
       if (!mounted || _pressFired) return;
@@ -2151,8 +2186,8 @@ class _ChatPageState extends State<ChatPage> {
   }
 
   void _pressMove(PointerMoveEvent e) {
-    if (_pressAt == null || e.pointer != _pressPointer) return;
-    if ((e.position - _pressAt!).distance > 12) _pressCancel();
+    if (_pressAt == null) return;
+    if ((e.position - _pressAt!).distance > 20) _pressCancel();
   }
 
   /// 长按刚弹完菜单，紧接着的手指抬起不算点击；
