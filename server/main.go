@@ -235,6 +235,7 @@ func main() {
 	mux.HandleFunc("POST /admin/api/media/to-object", srv.adminAuth(srv.handleAdminMigrateMedia))
 	mux.HandleFunc("GET /admin/api/sys/turn", srv.adminAuth(srv.handleAdminGetTurn))
 	mux.HandleFunc("POST /admin/api/sys/turn", srv.adminAuth(srv.handleAdminSetTurn))
+	mux.HandleFunc("POST /admin/api/sys/turn/repair", srv.adminAuth(srv.handleAdminRepairTurn))
 	mux.HandleFunc("GET /admin/api/sys/guard", srv.adminAuth(srv.handleAdminGetGuard))
 	mux.HandleFunc("POST /admin/api/sys/guard", srv.adminAuth(srv.handleAdminSetGuard))
 	mux.HandleFunc("GET /admin/api/users", srv.adminAuth(srv.handleAdminUsers))
@@ -281,6 +282,8 @@ func main() {
 	// 首次启动创建管理员，并启动定时清理
 	ensureAdmin(store)
 	startCleanupScheduler(srv)
+	// 通话中转守护：配置在、端口不通就自己把 coturn 拉起来
+	go srv.watchTurn()
 
 	// 后台入口路径：可在后台「系统」页改，忘了就看 data/admin_path.txt
 	dataRoot = filepath.Dir(dbPath)

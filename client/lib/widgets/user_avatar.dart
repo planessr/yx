@@ -17,6 +17,9 @@ class UserAvatar extends StatefulWidget {
   /// 服务端给的头像标识（真实存储键），变了才重新下
   final String avatar;
 
+  /// 没设头像时什么都不画（登录页的账号卡片用），默认画首字母
+  final bool blankWhenNoAvatar;
+
   const UserAvatar({
     super.key,
     required this.name,
@@ -25,6 +28,7 @@ class UserAvatar extends StatefulWidget {
     this.online = false,
     this.showOnlineDot = false,
     this.avatar = '',
+    this.blankWhenNoAvatar = false,
   });
 
   @override
@@ -95,6 +99,10 @@ class _UserAvatarState extends State<UserAvatar> {
 
   @override
   Widget build(BuildContext context) {
+    // 明确要求「没头像就不显示」时，连底色圆圈也别留
+    if (widget.blankWhenNoAvatar && widget.avatar.trim().isEmpty) {
+      return SizedBox(width: widget.size, height: widget.size);
+    }
     final showImage = _file != null && !_failed;
     final content = Stack(
       clipBehavior: Clip.none,
@@ -116,9 +124,10 @@ class _UserAvatarState extends State<UserAvatar> {
                   height: widget.size,
                   fit: BoxFit.cover,
                   gaplessPlayback: true,
-                  errorBuilder: (_, __, ___) => _letter(),
+                  errorBuilder: (_, __, ___) =>
+                      widget.blankWhenNoAvatar ? const SizedBox.shrink() : _letter(),
                 )
-              : _letter(),
+              : (widget.blankWhenNoAvatar ? const SizedBox.shrink() : _letter()),
         ),
         if (widget.showOnlineDot)
           Positioned(

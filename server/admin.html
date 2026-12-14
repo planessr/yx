@@ -635,7 +635,9 @@
           <button class="ghost" onclick="testSysNet(this)">重新检测</button>
           <button class="ghost" id="turnBtn" onclick="toggleTurn(this)" style="margin-left:10px">切换中转</button>
           <button class="ghost" onclick="loadTurn(true)" style="margin-left:10px">重新读取中转</button>
+          <button class="ghost" onclick="repairTurn(this)" style="margin-left:10px">检查并修复</button>
         </div>
+        <div id="turnDiag" class="hint" style="margin-top:10px;line-height:1.9"></div>
         <div class="hint" style="margin-top:12px">中转服装在别的机器上、本机读不到 coturn 配置时，在下面直接填。填一次就存在数据库里，升级后端不会丢。</div>
         <div class="row" style="margin-top:10px">
           <div class="grow"><label>中转地址</label><input id="turnUrlInput" placeholder="turn:1.2.3.4:3478?transport=udp" spellcheck="false"></div>
@@ -1048,6 +1050,7 @@ async function loadTurn(showToast){
   if(!st) return;
   try{
     const d = await api('/sys/turn');
+    renderTurnDiag(d.diag);
     if(!d.configured){
       host.textContent = '未配置';
       st.textContent = '未配置';
@@ -1073,6 +1076,34 @@ async function loadTurn(showToast){
     st.textContent = '读取失败';
     st.style.color = 'var(--dim)';
   }
+}
+
+// 把「读了哪些路径、各自什么结果」直接摊开，卡在哪一眼看见
+function renderTurnDiag(d){
+  const box = document.getElementById('turnDiag');
+  if(!box || !d) return;
+  const rows = (d.tried || []).map(t => esc(t)).join('<br>');
+  box.innerHTML = '配置读取情况：<br>' + (rows || '（没有可试的路径）')
+    + '<br>环境变量 TURN_URL：' + (d.env_turn_url ? '有' : '没有');
+}
+
+async function repairTurn(btn){
+  btn.disabled = true;
+  btn.textContent = '检查中…';
+  try{
+    const d = await api('/sys/turn/repair', {method:'POST', body:{}});
+    const lines = (d.steps || []).join('\n');
+    if(d.fixed){
+      toast('中转可用，电话能打通了', 'ok');
+      loadTurn();
+    }else{
+      toast('还没修好，看下面这几行', 'err');
+    }
+    const box = document.getElementById('turnDiag');
+    if(box) box.innerHTML = '修复过程：<br>' + esc(lines).replace(/\n/g,'<br>');
+    renderTurnDiag((d.state||{}).diag);
+  }catch(e){ toast(e.message || '修复失败', 'err'); }
+  finally{ btn.disabled = false; btn.textContent = '检查并修复'; }
 }
 
 async function saveTurnManual(btn){

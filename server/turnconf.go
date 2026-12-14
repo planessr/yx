@@ -6,18 +6,22 @@ package main
 // 一旦配置文件被重写、或者中转机重新跑了一次脚本换了密码，
 // 两边就对不上：后台显示「已开启」，实际电话打不通，非要人再跑一遍脚本。
 //
-// 现在按 env → 后台填的 → 本机 coturn 配置 的顺序解析，
-// 而且每次请求都重新读文件：改完配置不用重启，也不会随升级丢失。
+// 现在按 环境变量 → 本机 coturn 配置（多个可能路径都试）→ 数据库里缓存的那份 的顺序解析，
+// 每次请求都重新读文件：改完配置不用重启，也不会随升级丢失。
+// 读不到时会把「试过哪些路径、各自报什么错」一起交出来，后台能直接看见卡在哪。
 
 import (
 	"crypto/hmac"
 	"crypto/sha1"
 	"encoding/base64"
 	"fmt"
+	"io"
 	"net"
+	"net/http"
 	"os"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -35,6 +39,21 @@ type turnConf struct {
 	Source string // 配置来源，后台给人看的
 }
 
+// 可能放 coturn 配置的地方，按可能性排序
+func turnConfPaths() []string {
+	var out []string
+	if v := strings.TrimSpace(os.Getenv("TURN_CONF")); v != "" {
+		out = append(out, v) // 自定义路径，主要给测试用
+	}
+	out = append(out,
+		"/etc/yingxun/turn.conf", // 安装脚本顺手写的一份（权限放宽，服务端一定读得到）
+		turnConfPath,
+		"/etc/coturn/turnserver.conf",
+		"/usr/local/etc/turnserver.conf",
+	)
+	return out
+}
+
 // 一行 key=value。value 里可能带 =（比如密码），所以只切第一个 =
 func confLine(line string) (string, string, bool) {
 	line = strings.TrimSpace(line)
@@ -48,13 +67,9 @@ func confLine(line string) (string, string, bool) {
 	return strings.TrimSpace(line[:i]), strings.TrimSpace(line[i+1:]), true
 }
 
-func readTurnConfFile(path string) *turnConf {
-	b, err := os.ReadFile(path)
-	if err != nil {
-		return nil
-	}
-	c := &turnConf{Port: turnMinPort, Source: path}
-	for _, line := range strings.Split(string(b), "\n") {
+func parseTurnConf(text, src string) *turnConf {
+	c := &turnConf{Port: turnMinPort, Source: src}
+	for _, line := range strings.Split(text, "\n") {
 		k, v, ok := confLine(line)
 		if !ok {
 			continue
@@ -73,14 +88,39 @@ func readTurnConfFile(path string) *turnConf {
 		case "static-auth-secret":
 			c.Secret = v
 		case "user":
-			// user=账号:密码
+			// user=账号:密码；后面的选项不要
 			if i := strings.Index(v, ":"); i > 0 {
 				c.User = v[:i]
-				c.Pass = v[i+1:]
+				rest := v[i+1:]
+				if j := strings.Index(rest, ":"); j > 0 {
+					rest = rest[:j]
+				}
+				c.Pass = rest
 			}
 		}
 	}
 	return c
+}
+
+func readTurnConfFile(path string) (*turnConf, error) {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	c := parseTurnConf(string(b), path)
+	// 既没账号也没密钥的，等于没配
+	if c.User == "" && c.Secret == "" {
+		return nil, fmt.Errorf("文件里没有 user= 也没有 static-auth-secret=")
+	}
+	if c.Host == "" {
+		// 没写对外地址：拿本机公网 IP 补上，多半是同一台机器
+		if ip := publicIP(); ip != "" {
+			c.Host = ip
+		} else {
+			return nil, fmt.Errorf("文件里没有 external-ip=，也探测不到本机公网地址")
+		}
+	}
+	return c, nil
 }
 
 // 从 turn:1.2.3.4:3478?transport=udp 这种地址里抠出主机和端口
@@ -101,12 +141,46 @@ func splitTurnURL(u string) (string, int) {
 	return strings.TrimSpace(host), port
 }
 
+var (
+	publicIPMu   sync.Mutex
+	publicIPCach string
+	publicIPAt   time.Time
+)
+
+// 本机公网地址，10 分钟内只问一次
+func publicIP() string {
+	publicIPMu.Lock()
+	defer publicIPMu.Unlock()
+	if time.Since(publicIPAt) < 10*time.Minute && publicIPCach != "" {
+		return publicIPCach
+	}
+	for _, u := range []string{"https://api.ipify.org", "https://ifconfig.me/ip"} {
+		req, err := http.NewRequest("GET", u, nil)
+		if err != nil {
+			continue
+		}
+		cli := &http.Client{Timeout: 3 * time.Second}
+		resp, err := cli.Do(req)
+		if err != nil {
+			continue
+		}
+		b, _ := io.ReadAll(io.LimitReader(resp.Body, 64))
+		resp.Body.Close()
+		ip := strings.TrimSpace(string(b))
+		if net.ParseIP(ip) != nil {
+			publicIPCach = ip
+			publicIPAt = time.Now()
+			return ip
+		}
+	}
+	return ""
+}
+
 // 当前生效的中转配置。没有就返回 nil，表示这台机器没配中转。
 func (s *Server) loadTurn() *turnConf {
 	// 1) 老配置：环境变量里写死的地址，仍然认
 	if raw := strings.TrimSpace(os.Getenv("TURN_URL")); raw != "" {
-		first := strings.Split(raw, ",")[0]
-		host, port := splitTurnURL(first)
+		host, port := splitTurnURL(strings.Split(raw, ",")[0])
 		if host != "" {
 			c := &turnConf{
 				Host:   host,
@@ -116,12 +190,37 @@ func (s *Server) loadTurn() *turnConf {
 				Secret: strings.TrimSpace(os.Getenv("TURN_SECRET")),
 				Source: "环境变量",
 			}
+			s.cacheTurn(c)
 			return c
 		}
 	}
 
-	// 2) 后台手填的地址（存在数据库里，升级不会丢）
+	// 2) 本机装着 coturn 就读它的配置：地址、账号、密钥全在这里，天然一致
+	for _, p := range turnConfPaths() {
+		c, err := readTurnConfFile(p)
+		if err != nil || c == nil {
+			continue
+		}
+		s.cacheTurn(c)
+		return c
+	}
+
+	// 3) 都读不到时才用数据库里缓存的那份（上次成功读到的）
 	if s.store != nil {
+		if raw := strings.TrimSpace(s.store.SettingGet("turn_cache_url", "")); raw != "" {
+			host, port := splitTurnURL(raw)
+			if host != "" {
+				return &turnConf{
+					Host:   host,
+					Port:   port,
+					User:   s.store.SettingGet("turn_cache_user", ""),
+					Pass:   s.store.SettingGet("turn_cache_pass", ""),
+					Secret: s.store.SettingGet("turn_cache_secret", ""),
+					Source: "上次读到的（缓存）",
+				}
+			}
+		}
+		// 4) 后台手填的
 		if raw := strings.TrimSpace(s.store.SettingGet("turn_url", "")); raw != "" {
 			host, port := splitTurnURL(strings.Split(raw, ",")[0])
 			if host != "" {
@@ -136,16 +235,18 @@ func (s *Server) loadTurn() *turnConf {
 			}
 		}
 	}
-
-	// 3) 本机装着 coturn 就读它的配置：地址、账号、密钥全在这里，天然一致
-	path := turnConfPath
-	if v := strings.TrimSpace(os.Getenv("TURN_CONF")); v != "" {
-		path = v // 自定义路径，主要给测试和小众发行版用
-	}
-	if c := readTurnConfFile(path); c != nil && c.Host != "" {
-		return c
-	}
 	return nil
+}
+
+// 读到就记一份到数据库：万一哪天配置文件读不到了，通话也不会断
+func (s *Server) cacheTurn(c *turnConf) {
+	if s.store == nil || c == nil || c.Host == "" {
+		return
+	}
+	_ = s.store.SettingSet("turn_cache_url", c.urls()[0])
+	_ = s.store.SettingSet("turn_cache_user", c.User)
+	_ = s.store.SettingSet("turn_cache_pass", c.Pass)
+	_ = s.store.SettingSet("turn_cache_secret", c.Secret)
 }
 
 // 中转服的地址列表，客户端拿这个连
@@ -176,11 +277,13 @@ func (c *turnConf) credential(userID int64) (string, string) {
 // 先试本机（中转装在同一台机器上最常见），再试配置里的对外地址。
 func (c *turnConf) listening() bool {
 	port := strconv.Itoa(c.Port)
+	seen := map[string]bool{}
 	for _, h := range []string{"127.0.0.1", c.Host} {
-		if h == "" {
+		if h == "" || seen[h] {
 			continue
 		}
-		conn, err := net.DialTimeout("tcp", net.JoinHostPort(h, port), 900*time.Millisecond)
+		seen[h] = true
+		conn, err := net.DialTimeout("tcp", net.JoinHostPort(h, port), 1200*time.Millisecond)
 		if err == nil {
 			conn.Close()
 			return true
@@ -189,15 +292,48 @@ func (c *turnConf) listening() bool {
 	return false
 }
 
+// 把「为什么读不到中转配置」讲清楚：每个路径的读取结果
+func (s *Server) turnDiag() map[string]interface{} {
+	var tries []string
+	var okPath string
+	for _, p := range turnConfPaths() {
+		c, err := readTurnConfFile(p)
+		if err != nil {
+			tries = append(tries, p+"："+err.Error())
+			continue
+		}
+		kind := c.User
+		if c.Secret != "" {
+			kind = "临时密钥"
+		}
+		tries = append(tries, p+"：可用（"+kind+"）")
+		okPath = p
+		break
+	}
+	out := map[string]interface{}{
+		"env_turn_url": os.Getenv("TURN_URL") != "",
+		"tried":        tries,
+		"ok_path":      okPath,
+	}
+	if c := s.loadTurn(); c != nil {
+		out["host"] = c.Host
+		out["port"] = c.Port
+		out["source"] = c.Source
+		out["listening"] = c.listening()
+	}
+	return out
+}
+
 // 后台要看的状态
 func (s *Server) turnState() map[string]interface{} {
 	c := s.loadTurn()
 	out := map[string]interface{}{
 		"enabled": s.store.TurnEnabled(),
 	}
+	out["diag"] = s.turnDiag()
 	if c == nil {
 		out["configured"] = false
-		out["hint"] = "这台机器上没找到可用的中转配置。在服务器上跑一次 turn.sh 就有了"
+		out["hint"] = "这台机器上没找到可用的中转配置，下面列了每个路径的读取结果"
 		return out
 	}
 	out["configured"] = true
@@ -208,7 +344,7 @@ func (s *Server) turnState() map[string]interface{} {
 	out["credential"] = map[bool]string{true: "临时密码", false: "固定账号"}[c.Secret != ""]
 	out["running"] = c.listening()
 	if !out["running"].(bool) {
-		out["hint"] = "配置读到了，但本机这个端口连不上，中转服务可能没启动"
+		out["hint"] = "配置读到了，但本机这个端口连不上，中转服务没在运行"
 	}
 	return out
 }

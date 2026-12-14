@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../core/account_book.dart';
 import '../core/app_state.dart';
 import '../core/theme.dart';
+import '../widgets/user_avatar.dart';
 
 class LoginPage extends StatefulWidget {
   final AppState app;
@@ -304,27 +305,14 @@ class _LoginPageState extends State<LoginPage> {
   }
 
   Widget _avatarOf(SavedAccount a, bool dark) {
-    final url = a.avatar.trim();
-    Widget fallback() => Container(
-          width: 44,
-          height: 44,
-          alignment: Alignment.center,
-          decoration: const BoxDecoration(color: kBrand, shape: BoxShape.circle),
-          child: Text(
-            a.shownName.isEmpty ? '?' : a.shownName.characters.first,
-            style: const TextStyle(
-                color: kBrandInk, fontSize: 18, fontWeight: FontWeight.w700),
-          ),
-        );
-    if (url.isEmpty) return fallback();
-    return ClipOval(
-      child: Image.network(
-        url,
-        width: 44,
-        height: 44,
-        fit: BoxFit.cover,
-        errorBuilder: (_, __, ___) => fallback(),
-      ),
+    // 没设头像的账号就不占位置，设了的照真实头像显示
+    if (a.avatar.trim().isEmpty) return const SizedBox(width: 0);
+    return UserAvatar(
+      name: a.shownName,
+      id: a.id,
+      size: 44,
+      avatar: a.avatar,
+      blankWhenNoAvatar: true,
     );
   }
 

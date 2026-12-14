@@ -792,7 +792,11 @@ class _ChatPageState extends State<ChatPage> {
           if (!mounted) return;
           if (p == null) {
             final why = widget.app.lastError;
-            _toast(why == null || why.isEmpty ? '下载失败，稍后再试' : '下载失败：$why');
+            // 「文件已过期」本身就够清楚了，别在前面再挂一句「下载失败：」
+            final expired = why != null && why.startsWith('文件已过期');
+            _toast(why == null || why.isEmpty
+                ? '下载失败，稍后再试'
+                : (expired ? why : '下载失败：$why'));
             return;
           }
         }

@@ -413,7 +413,7 @@ class ApiClient {
       } catch (_) {}
       // 403 基本就是云存储那边认不出这份文件了（密钥换过、链接过期、桶权限变了），
       // 对用户来说只有一句话有意义：这个文件下不了了，让发的人重发一次。
-      const expired = '文件已过期，让发的人重发一次';
+      const expired = '文件已过期';
       switch (res.statusCode) {
         case 403:
         case 404:

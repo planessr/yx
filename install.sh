@@ -697,6 +697,21 @@ no-tls
 no-dtls
 EOF
 
+  # 另存一份到 /etc/yingxun/turn.conf，权限放宽：服务端进程是 yingxun 用户，
+  # 直接读 /etc/turnserver.conf 可能读不到，读不到就发不出去中转地址，电话就打不通
+  mkdir -p "$CONF_DIR"
+  cp -f /etc/turnserver.conf "$CONF_DIR/turn.conf"
+  chmod 644 "$CONF_DIR/turn.conf"
+
+  # 允许服务账号自己重启 coturn：后台点「开启中转」「检查并修复」要能真的把服务拉起来，
+  # 不然只能在 SSH 里手动 systemctl restart
+  if [ -d /etc/sudoers.d ]; then
+    cat > /etc/sudoers.d/yingxun-coturn <<EOF
+$RUN_USER ALL=(root) NOPASSWD: /bin/systemctl restart coturn, /bin/systemctl start coturn, /bin/systemctl is-active coturn, /usr/bin/systemctl restart coturn, /usr/bin/systemctl start coturn
+EOF
+    chmod 440 /etc/sudoers.d/yingxun-coturn
+  fi
+
   if [ -f /etc/default/coturn ]; then
     sed -i 's/^#*TURNSERVER_ENABLED=.*/TURNSERVER_ENABLED=1/' /etc/default/coturn
     grep -q '^TURNSERVER_ENABLED=1' /etc/default/coturn || echo 'TURNSERVER_ENABLED=1' >> /etc/default/coturn
