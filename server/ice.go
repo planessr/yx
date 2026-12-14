@@ -70,26 +70,22 @@ func (s *Server) handleAdminSetTurn(w http.ResponseWriter, r *http.Request) {
 	if req.URL != nil && strings.TrimSpace(*req.URL) != "" && req.Enabled == nil {
 		_ = s.store.SetTurnEnabled(true)
 	}
+	var notes []string
 	if req.Enabled != nil {
 		if *req.Enabled {
-			c := s.loadTurn()
-			if c == nil {
-				fail(w, 400, "这台机器上读不到中转配置，点「检查并修复」看具体卡在哪")
-				return
-			}
-			// 开关打开时顺手确认中转服活着：没活着就拉一次，别让用户以为开了
-			if !c.listening() {
-				if _, ok2 := restartCoturn(); ok2 {
-					time.Sleep(1500 * time.Millisecond)
-				}
-			}
+			// 打开时不是改个标记就完事：读不到配置、服务没跑，都现场配好
+			notes, _ = s.ensureTurn()
 		}
 		if err := s.store.SetTurnEnabled(*req.Enabled); err != nil {
 			fail(w, 500, "保存失败")
 			return
 		}
 	}
-	ok(w, s.turnState())
+	st := s.turnState()
+	if len(notes) > 0 {
+		st["notes"] = notes
+	}
+	ok(w, st)
 }
 
 // 给客户端下发连麦配置。
@@ -99,6 +95,11 @@ func (s *Server) handleICE(w http.ResponseWriter, r *http.Request, userID int64)
 
 	c := s.loadTurn()
 	if c == nil {
+		// 开关是开的却读不到中转：说明这台机器还没配好。
+		// 后台补一次（不卡住这次请求），配好之后下一通电话自动用上中转。
+		if s.store.TurnEnabled() {
+			go s.ensureTurn()
+		}
 		// 国内能访问到的探测地址，境外的一律不放，避免拖慢协商
 		servers = append(servers, map[string]interface{}{
 			"urls": []string{
@@ -171,19 +172,8 @@ func restartCoturn() (string, bool) {
 
 // 后台「检查并修复」：读配置、看服务、该拉起来就拉起来，把每一步都说清楚
 func (s *Server) handleAdminRepairTurn(w http.ResponseWriter, r *http.Request) {
-	steps := []string{}
-	c := s.loadTurn()
+	steps, c := s.ensureTurn()
 	if c == nil {
-		steps = append(steps, "没读到中转配置，先试着把 coturn 拉起来看看")
-		if _, ok2 := restartCoturn(); ok2 {
-			steps = append(steps, "已重启 coturn")
-		} else {
-			steps = append(steps, "重启 coturn 失败（多半是没装，或者服务账号没有权限）")
-		}
-		c = s.loadTurn()
-	}
-	if c == nil {
-		steps = append(steps, "仍然读不到配置：这台机器上没有可用的 coturn 配置，需要跑一次 turn.sh")
 		ok(w, map[string]interface{}{"fixed": false, "steps": steps, "state": s.turnState()})
 		return
 	}
@@ -215,24 +205,32 @@ func (s *Server) handleAdminRepairTurn(w http.ResponseWriter, r *http.Request) {
 
 // 后台守护：开着中转、配置在、端口不通，就自己拉一次（5 分钟内只试一次）
 func (s *Server) watchTurn() {
+	// 服务一启动就先自检一遍：以前要等 90 秒才第一次检查，
+	// 期间打进来的电话全部只能靠 STUN，跨网就打不通
+	s.ensureTurnOnce(&time.Time{})
 	last := time.Time{}
 	for {
 		time.Sleep(90 * time.Second)
-		if !s.store.TurnEnabled() {
-			continue
-		}
-		c := s.loadTurn()
-		if c == nil || c.listening() || time.Since(last) < 5*time.Minute {
-			continue
-		}
-		last = time.Now()
-		if _, ok2 := restartCoturn(); ok2 {
-			time.Sleep(2 * time.Second)
-			if c.listening() {
-				log.Printf("[中转] coturn 不在线，已自动拉起，端口 %d 通了", c.Port)
-			} else {
-				log.Printf("[中转] 尝试拉起 coturn 后端口 %d 仍不通", c.Port)
-			}
-		}
+		s.ensureTurnOnce(&last)
+	}
+}
+
+// ensureTurnOnce 中转不在线就自己补起来（读不到配置也算不在线）
+func (s *Server) ensureTurnOnce(last *time.Time) {
+	if !s.store.TurnEnabled() {
+		return
+	}
+	c := s.loadTurn()
+	if c != nil && c.listening() {
+		return
+	}
+	if time.Since(*last) < 2*time.Minute {
+		return
+	}
+	*last = time.Now()
+	notes, got := s.ensureTurn()
+	log.Printf("[中转] 自检：%s", strings.Join(notes, "；"))
+	if got != nil && got.listening() {
+		log.Printf("[中转] 已恢复，地址 turn:%s:%d", got.Host, got.Port)
 	}
 }

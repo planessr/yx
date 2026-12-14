@@ -205,6 +205,18 @@ object ImCallNotifications {
     /** 已经处理过的通话：服务端偶尔会重推 call_incoming，不能让它把铃声又拉起来 */
     private val deadCalls = java.util.Collections.synchronizedSet(mutableSetOf<String>())
 
+    /**
+     * 只把顶部那条来电横幅撤掉，铃声继续响。
+     * 用户已经看着全屏来电界面了，再顶一条横幅纯属遮挡。
+     */
+    fun dismissBanner(ctx: Context) {
+        try {
+            val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            nm.cancel(CALL_NOTIFICATION_ID)
+        } catch (_: Exception) {
+        }
+    }
+
     fun cancelCall(ctx: Context, callId: String? = null) {
         if (!callId.isNullOrBlank()) {
             deadCalls.add(callId)

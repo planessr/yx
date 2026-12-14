@@ -163,6 +163,11 @@ class MainActivity : FlutterActivity() {
                         result.success(true)
                     }
 
+                    "dismissCallBanner" -> {
+                        ImCallNotifications.dismissBanner(this)
+                        result.success(true)
+                    }
+
                     "stopCallRing" -> {
                         val cid = call.argument<String>("callId").orEmpty()
                         ImCallNotifications.cancelCall(this, cid.ifBlank { null })

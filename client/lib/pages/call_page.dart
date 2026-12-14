@@ -26,6 +26,8 @@ class _CallPageState extends State<CallPage> {
     super.initState();
     widget.call.addListener(_sync);
     _sync();
+    // 全屏来电界面已经顶在最前面了，把上面那条横幅通知撤掉，免得压着头像
+    NativeBridge.dismissCallBanner();
   }
 
   @override
@@ -141,8 +143,20 @@ class _CallPageState extends State<CallPage> {
                   fontFeatures: const [FontFeature.tabularFigures()],
                 ),
               ),
+              // 接通了却听不到：直接说出来，别让人对着屏幕猜
+              if (s == CallState.active && c.audioHint.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(top: 8, left: 40, right: 40),
+                  child: Text(
+                    c.audioHint,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(color: Color(0xFFFFB020), fontSize: 12),
+                  ),
+                ),
               // 接通不了的时候把最近一步显示出来，卡在哪一眼就知道
-              if ((s == CallState.connecting || s == CallState.outgoing) &&
+              if ((s == CallState.connecting ||
+                      s == CallState.outgoing ||
+                      (s == CallState.active && c.audioHint.isNotEmpty)) &&
                   c.lastDiag.isNotEmpty)
                 Padding(
                   padding: const EdgeInsets.only(top: 8, left: 40, right: 40),

@@ -1071,11 +1071,14 @@ async function loadTurn(showToast){
     const d = await api('/sys/turn');
     renderTurnDiag(d.diag);
     if(!d.configured){
-      host.textContent = '未配置';
+      // 没读到配置不等于没救：点这个按钮服务端会自己写一份配置并拉起 coturn
+      host.textContent = '还没配，点右边按钮自动配好';
       st.textContent = '未配置';
       st.style.color = 'var(--dim)';
-      btn.classList.add('hidden');
-      if(showToast) toast(d.hint || '这台机器上没找到中转配置', 'err');
+      btn.classList.remove('hidden');
+      btn.textContent = '开启并自动配置';
+      btn.dataset.on = '0';
+      if(showToast) toast(d.hint || '这台机器上还没读到中转配置', 'err');
       return;
     }
     // 地址后面带一句来源，排查时一眼看出是从哪儿读来的
@@ -1141,13 +1144,21 @@ async function saveTurnManual(btn){
 
 async function toggleTurn(btn){
   const on = btn.dataset.on === '1';
+  const old = btn.textContent;
   btn.disabled = true;
+  if(!on) btn.textContent = '正在配置…';
   try{
-    await api('/sys/turn', {method:'POST', body:{enabled: !on}});
-    toast(!on ? '通话中转已开启' : '通话中转已关闭');
+    const d = await api('/sys/turn', {method:'POST', body:{enabled: !on}});
+    // 服务端会把「刚才做了什么」一条条带回来，直接摊在诊断框里，不用再猜
+    if(d.notes && d.notes.length){
+      const box = document.getElementById('turnDiag');
+      if(box) box.innerHTML = (on ? '关闭过程：<br>' : '开启过程：<br>') + d.notes.map(esc).join('<br>');
+    }
+    toast(!on ? (d.configured ? '通话中转已开启' : '已开启，但中转还没通，看下面几行') : '通话中转已关闭',
+          (!on && !d.configured) ? 'err' : 'ok');
     loadTurn();
   }catch(e){ toast(e.message, 'err'); }
-  finally{ btn.disabled = false; }
+  finally{ btn.disabled = false; btn.textContent = old; }
 }
 
 async function testSysNet(btn){

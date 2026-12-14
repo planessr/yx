@@ -32,8 +32,11 @@ class CallManager extends ChangeNotifier {
   int peerId = 0;
   String peerName = '';
   bool muted = false;
-  bool speaker = false;
+  bool speaker = true;
   String endReason = '';
+
+  /// 接通了却收不到对方语音时的提示，界面直接显示
+  String audioHint = '';
 
   /// 计时起点（毫秒），接通过才有值
   int connectedAt = 0;
@@ -186,6 +189,9 @@ class CallManager extends ChangeNotifier {
 
     // 先告诉对方"我接了"，再去要麦克风权限：反过来会让对方一直等，
     // 等不到就超时挂断，表现就是怎么点都接不上
+    // 接了就把铃声停掉、通知撤掉。以前只有挂断才停，接听后铃声还在响，
+    // 一边响铃一边通话，声音全被盖住了。
+    NativeBridge.stopCallRing(callId);
     state = CallState.connecting;
     notifyListeners();
     sendSignal('call_accept', {'call_id': callId});
@@ -540,7 +546,10 @@ class CallManager extends ChangeNotifier {
     pc.onTrack = (event) {
       if (event.streams.isNotEmpty) {
         _remote = event.streams.first;
-        _markConnected();
+        // 注意：收到对方的轨道只说明协商好了，通道可能还没通。
+        // 以前在这里就把状态打成"通话中"，结果界面显示接通、实际一点声音都没有。
+        final n = _remote!.getAudioTracks().length;
+        _log('收到对方的音轨 $n 条，等通道打通');
       }
     };
 
@@ -549,6 +558,14 @@ class CallManager extends ChangeNotifier {
         _markConnected();
       } else if (s == RTCPeerConnectionState.RTCPeerConnectionStateFailed) {
         _fail('网络不通，连不上对方');
+      }
+    };
+
+    // ICE 打通（含中转）才算真的连上，这条比上面那条更早也更可靠
+    pc.onIceConnectionState = (s) {
+      if (s == RTCIceConnectionState.RTCIceConnectionStateConnected ||
+          s == RTCIceConnectionState.RTCIceConnectionStateCompleted) {
+        _markConnected();
       }
     };
 
@@ -603,6 +620,79 @@ class CallManager extends ChangeNotifier {
     await Helper.setSpeakerphoneOn(false);
   }
 
+  /// 通道真通了之后要做的几件事：把远端音轨打开、声音改走扬声器、开始查有没有声音
+  Future<void> _afterConnected() async {
+    final remote = _remote;
+    if (remote != null) {
+      for (final t in remote.getAudioTracks()) {
+        t.enabled = true;
+      }
+    }
+    // 听筒在某些机型上会把通话声音整个吞掉，先走扬声器保证听得见，用户可手动切回
+    speaker = true;
+    try {
+      await Helper.setSpeakerphoneOn(true);
+    } catch (_) {}
+    notifyListeners();
+    _startAudioWatch();
+  }
+
+  Timer? _audioTimer;
+  int _audioChecks = 0;
+
+  /// 接通后每 3 秒看一眼有没有收到对方的语音包：
+  /// 一包都没有说明通道其实没传声音，直接告诉用户，别再让他对着手机猜。
+  void _startAudioWatch() {
+    _audioTimer?.cancel();
+    _audioChecks = 0;
+    audioHint = '';
+    _audioTimer = Timer.periodic(const Duration(seconds: 3), (t) async {
+      if (state != CallState.active) {
+        t.cancel();
+        return;
+      }
+      _audioChecks++;
+      final rx = await _inboundAudioPackets();
+      if (rx > 0) {
+        if (audioHint.isNotEmpty) {
+          audioHint = '';
+          notifyListeners();
+        }
+        t.cancel();
+        return;
+      }
+      if (_audioChecks >= 3) {
+        audioHint = '已接通，但收不到对方的声音';
+        _log('声音自检：9 秒内一个语音包都没收到');
+        t.cancel();
+        notifyListeners();
+      } else {
+        _log('声音自检第 $_audioChecks 次：还没收到语音包');
+      }
+    });
+  }
+
+  Future<int> _inboundAudioPackets() async {
+    final pc = _pc;
+    if (pc == null) return 0;
+    try {
+      final stats = await pc.getStats();
+      var packets = 0;
+      for (final raw in stats) {
+        final m = Map<dynamic, dynamic>.from(raw as Map);
+        final type = (m['type'] ?? '').toString();
+        final kind = (m['kind'] ?? m['mediaType'] ?? '').toString();
+        if (type == 'inbound-rtp' && kind == 'audio') {
+          final v = m['packetsReceived'];
+          if (v is num) packets += v.toInt();
+        }
+      }
+      return packets;
+    } catch (_) {
+      return 0;
+    }
+  }
+
   void _markConnected() {
     _connectTimer?.cancel();
     _connectTimer = null;
@@ -614,6 +704,7 @@ class CallManager extends ChangeNotifier {
     _ticker?.cancel();
     _ticker = Timer.periodic(const Duration(seconds: 1), (_) => notifyListeners());
     notifyListeners();
+    _afterConnected();
   }
 
   // ---------------- 收尾 ----------------
@@ -679,6 +770,10 @@ class CallManager extends ChangeNotifier {
     _acceptTimer?.cancel();
     _acceptTimer = null;
     connectedAt = 0;
+    _audioTimer?.cancel();
+    _audioTimer = null;
+    _audioChecks = 0;
+    audioHint = '';
     Helper.setSpeakerphoneOn(false);
   }
 
@@ -694,8 +789,9 @@ class CallManager extends ChangeNotifier {
     peerId = 0;
     peerName = '';
     muted = false;
-    speaker = false;
+    speaker = true;
     endReason = '';
+    audioHint = '';
     _offerSent = false;
   }
 

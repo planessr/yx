@@ -69,6 +69,14 @@ class NativeBridge {
     } catch (_) {}
   }
 
+  /// 只撤掉顶部的来电横幅通知（全屏来电界面已经顶上来了）
+  static Future<void> dismissCallBanner() async {
+    if (!supported) return;
+    try {
+      await _channel.invokeMethod('dismissCallBanner');
+    } catch (_) {}
+  }
+
   /// 主动缩成通话小窗，和微信一样挂着继续通话
   static Future<bool> enterPip() async {
     if (!supported) return false;

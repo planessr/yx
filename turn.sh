@@ -100,6 +100,59 @@ EOF
   ok "配置已写入 $CONF"
 }
 
+# 给服务端留一个助手：网页上点「开启中转」时由它来写配置、重启 coturn。
+# 有了它，改中转这件事就完全在后台点，不用再上 SSH 敲脚本。
+install_apply_helper() {
+  cat > /usr/local/bin/yingxun-turn-apply <<'EOS'
+#!/usr/bin/env bash
+# 由萤讯服务端调用：yingxun-turn-apply <公网IP> <账号> <密码>
+set -u
+HOST="${1:-}"; USER="${2:-yingxun}"; PASS="${3:-}"
+if [ -z "$HOST" ] || [ -z "$PASS" ]; then
+  echo "用法：yingxun-turn-apply <公网IP> <账号> <密码>"
+  exit 2
+fi
+CONF=/etc/turnserver.conf
+cat > "$CONF" <<EOF2
+# 萤讯语音通话中转（服务端自动写入，手动改会被覆盖）
+listening-port=3478
+fingerprint
+lt-cred-mech
+user=$USER:$PASS
+realm=yingxun
+external-ip=$HOST
+min-port=49152
+max-port=65535
+no-cli
+no-multicast-peers
+no-tls
+no-dtls
+EOF2
+mkdir -p /etc/yingxun
+cp -f "$CONF" /etc/yingxun/turn.conf
+chmod 644 /etc/yingxun/turn.conf
+systemctl enable coturn >/dev/null 2>&1
+systemctl restart coturn >/dev/null 2>&1
+sleep 1
+if systemctl is-active --quiet coturn; then
+  echo "OK 中转已就绪 turn:$HOST:3478"
+  exit 0
+fi
+echo "coturn 没起来：journalctl -u coturn -n 30"
+exit 1
+EOS
+  chmod 755 /usr/local/bin/yingxun-turn-apply
+
+  if [ -d /etc/sudoers.d ]; then
+    local su="yingxun"
+    id -u "$su" >/dev/null 2>&1 || su="$(id -un)"
+    cat > /etc/sudoers.d/yingxun-coturn <<EOF3
+$su ALL=(root) NOPASSWD: /usr/local/bin/yingxun-turn-apply, /bin/systemctl restart coturn, /bin/systemctl start coturn, /usr/bin/systemctl restart coturn, /usr/bin/systemctl start coturn
+EOF3
+    chmod 440 /etc/sudoers.d/yingxun-coturn
+  fi
+}
+
 enable_service() {
   if [ -f /etc/default/coturn ]; then
     sed -i 's/^#*TURNSERVER_ENABLED=.*/TURNSERVER_ENABLED=1/' /etc/default/coturn
@@ -184,6 +237,14 @@ main() {
   local pass; pass=$(gen_pass)
 
   write_conf "$ip" "$user" "$pass"
+  # 另存一份到 /etc/yingxun/turn.conf：服务端跑在普通用户下，
+  # 读不到 /etc/turnserver.conf 就会以为这台机器没配中转，网页开关点了也没用
+  mkdir -p /etc/yingxun
+  cp -f "$CONF" /etc/yingxun/turn.conf
+  chmod 644 /etc/yingxun/turn.conf
+  ok "配置副本已写到 /etc/yingxun/turn.conf（服务端读得到）"
+  install_apply_helper
+  ok "后台一键配置助手已装好"
   enable_service
   open_firewall
   self_check
