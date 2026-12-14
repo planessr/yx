@@ -37,6 +37,9 @@ class ChatPage extends StatefulWidget {
   State<ChatPage> createState() => _ChatPageState();
 }
 
+/// 临时诊断：把长按各个阶段的状态用 toast 显示出来，定位完就关
+const bool _kPressDiag = true;
+
 class _ChatPageState extends State<ChatPage> {
   final _input = TextEditingController();
 
@@ -53,8 +56,10 @@ class _ChatPageState extends State<ChatPage> {
   /// 长按自己计时：不跟内层的手势竞技场抢，列表重建也不会把长按弄丢
   Timer? _pressTimer;
   Offset? _pressAt;
+  DateTime? _pressClock;
   int _pressPointer = -1;
   bool _pressFired = false;
+  bool _pointerDown = false;
   DateTime? _suppressTap;
   final _scroll = ScrollController();
   Timer? _typingTimer;
@@ -356,10 +361,19 @@ class _ChatPageState extends State<ChatPage> {
                     // 手指一动就取消长按计时，正常滑动翻记录不受影响
                     child: Listener(
                       // 手指一按下就在列表层判定按住了哪条消息
-                      onPointerDown: (e) => _pressDownAt(e.position),
+                      onPointerDown: (e) {
+                        _pointerDown = true;
+                        _pressDownAt(e.position);
+                      },
                       onPointerMove: _pressMove,
-                      onPointerUp: (_) => _pressCancel(),
-                      onPointerCancel: (_) => _pressCancel(),
+                      onPointerUp: (_) {
+                        _pointerDown = false;
+                        _pressCancel();
+                      },
+                      onPointerCancel: (_) {
+                        _pointerDown = false;
+                        _pressCancel();
+                      },
                       child: list.isEmpty
                           ? _emptyState(chat)
                           : ListView.builder(
@@ -602,7 +616,7 @@ class _ChatPageState extends State<ChatPage> {
                       if (isMedia)
                         _mediaContent(m, mine, bubbleCtx)
                       else if (isVoice)
-                        _voiceContent(m, mine)
+                        _voiceContent(m, mine, bubbleCtx)
                       else
                         Text(
                           m.text,
@@ -649,7 +663,7 @@ class _ChatPageState extends State<ChatPage> {
     );
   }
 
-  Widget _voiceContent(Message m, bool mine) {
+  Widget _voiceContent(Message m, bool mine, BuildContext bubbleCtx) {
     final secs = (m.media?.duration ?? 0).clamp(1, 60);
     final playing = _playingId == m.media?.id;
     final loading = _downloadingAudio.contains(m.media?.id);
@@ -658,6 +672,9 @@ class _ChatPageState extends State<ChatPage> {
     final fg = mine ? Yx.fg(context) : kBrandInk;
 
     return GestureDetector(
+      // 点击在真机上是通的，就借它的「按下」来计时长按，绕开手势竞技场
+      onTapDown: (d) => _startPress(m, bubbleCtx, d.globalPosition),
+      onTapCancel: _pressCancel,
       onTap: sending
           ? null
           : () {
@@ -772,6 +789,8 @@ class _ChatPageState extends State<ChatPage> {
 
       // 只留点击放大；长按统一交给气泡外层那一个手势，避免内外两个长按在真机上抢事件
       return GestureDetector(
+        onTapDown: (d) => _startPress(m, bubbleCtx, d.globalPosition),
+        onTapCancel: _pressCancel,
         onTap: () {
           if (_tapBlocked()) return;
           _openFullImage(m, local);
@@ -872,6 +891,8 @@ class _ChatPageState extends State<ChatPage> {
 
       // 长按统一交给气泡外层
       return GestureDetector(
+        onTapDown: (d) => _startPress(m, bubbleCtx, d.globalPosition),
+        onTapCancel: _pressCancel,
         onTap: () {
           if (_tapBlocked()) return;
           openIt();
@@ -947,6 +968,8 @@ class _ChatPageState extends State<ChatPage> {
     final dur = m.media?.duration ?? 0;
     // 长按统一交给气泡外层
     return GestureDetector(
+      onTapDown: (d) => _startPress(m, bubbleCtx, d.globalPosition),
+      onTapCancel: _pressCancel,
       onTap: () {
         if (_tapBlocked()) return;
         _openVideo(m, local);
@@ -2142,12 +2165,20 @@ class _ChatPageState extends State<ChatPage> {
     final bk = '${m.id}-${m.clientMsgId}';
     _bubbleAnchors[bk] = ctx;
     _bubbleMsgs[bk] = m;
-    return child;
+    // 借点击器的「按下」计时长按：真机上点击是通的，这条路最稳
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTapDown: (d) => _startPress(m, ctx, d.globalPosition),
+      onTapCancel: _pressCancel,
+      child: child,
+    );
   }
 
   /// 长按判定：手指在哪条消息的方块里，就是按住了哪条。
   /// 统一在列表层算，气泡里放什么控件（图片、播放器、文件卡）都挡不住
   void _pressDownAt(Offset global) {
+    if (_kPressDiag) _toast('按下 ↓');
+    var hit = false;
     for (final entry in _bubbleAnchors.entries) {
       final box = entry.value.findRenderObject() as RenderBox?;
       if (box == null || !box.attached || !box.hasSize) continue;
@@ -2155,9 +2186,12 @@ class _ChatPageState extends State<ChatPage> {
       if (!rect.contains(global)) continue;
       final m = _bubbleMsgs[entry.key];
       if (m == null) continue;
+      hit = true;
+      if (_kPressDiag) _toast('命中 ${m.type}#${m.id}');
       _startPress(m, entry.value, global);
       return;
     }
+    if (_kPressDiag && !hit) _toast('没命中气泡（共 ${_bubbleAnchors.length} 个）');
   }
 
   /// 手指按下：380ms 内没移动、没抬起，就弹菜单
@@ -2166,7 +2200,10 @@ class _ChatPageState extends State<ChatPage> {
   }
 
   void _startPress(Message m, BuildContext anchorCtx, Offset at) {
+    // 手指已经抬起来了（点一下也会触发 onTapDown），这种不算长按
+    if (!_pointerDown) return;
     _pressTimer?.cancel();
+    _pressClock = DateTime.now();
     _pressAt = at;
     _pressPointer = -1;
     _pressFired = false;
@@ -2174,11 +2211,17 @@ class _ChatPageState extends State<ChatPage> {
       if (!mounted || _pressFired) return;
       _pressFired = true;
       _suppressTap = DateTime.now();
+      if (_kPressDiag) _toast('长按 ✓ ${m.type}#${m.id}');
       _showMessageMenu(m, anchorCtx);
     });
   }
 
   void _pressCancel() {
+    if (_kPressDiag && !_pressFired && _pressClock != null) {
+      final ms = DateTime.now().difference(_pressClock!).inMilliseconds;
+      _toast('松手 ${ms}ms');
+    }
+    _pressClock = null;
     _pressTimer?.cancel();
     _pressTimer = null;
     _pressAt = null;
