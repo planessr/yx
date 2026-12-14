@@ -1921,16 +1921,13 @@ class _ChatPageState extends State<ChatPage> {
     var path = widget.app.mediaPathOf(media);
     if (path == null) {
       if (mounted) setState(() => _downloadingAudio.add(media.id));
-      widget.app.ensureMedia(m);
-      for (var i = 0; i < 60 && path == null; i++) {
-        await Future.delayed(const Duration(milliseconds: 300));
-        if (!mounted) return;
-        path = widget.app.mediaPathOf(media);
-      }
+      // 等真实结果，别用轮询猜：猜早了就变成「明明还在下，却说下不来」
+      path = await widget.app.ensureMedia(m, retry: true);
       if (mounted) setState(() => _downloadingAudio.remove(media.id));
       if (!mounted) return;
       if (path == null) {
-        _toast('这条语音下不下来，检查下网络');
+        final why = widget.app.lastError;
+        _toast(why == null || why.isEmpty ? '这条语音下不下来，检查下网络' : '这条语音没取下来：$why');
         return;
       }
     }
@@ -2178,9 +2175,14 @@ class _ChatPageState extends State<ChatPage> {
   Future<void> _saveMedia(Message m) async {
     var local = widget.app.mediaPathOf(m.media);
     if (local == null) {
-      widget.app.ensureMedia(m);
-      _toast('正在下载，稍等一下再长按');
-      return;
+      // 还没缓存就当场取，取完直接存，不用让用户「等一会儿再长按一次」
+      local = await widget.app.ensureMedia(m, retry: true);
+      if (!mounted) return;
+      if (local == null) {
+        final why = widget.app.lastError;
+        _toast(why == null || why.isEmpty ? '存不下来，稍后再试' : '存不下来：$why');
+        return;
+      }
     }
     if (m.type == 'image') {
       final ok = await _saveImageToGallery(local);
