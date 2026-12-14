@@ -104,11 +104,49 @@ func (s *Server) handleShareMedia(w http.ResponseWriter, r *http.Request, me int
 		}
 	}
 	exp := time.Now().Add(shareTTL).Unix()
+	name := strings.TrimSpace(m.Name)
+	if name == "" {
+		name = filepath.Base(m.Path)
+	}
+	name = strings.TrimSuffix(name, ".zip")
+	if name == "" {
+		name = "文件"
+	}
+
+	// 直链优先：图片视频在 COS，文件在 S3，各签一条 7 天的预签名地址，
+	// 对方直接从对象存储下载，你的服务器一个字节都不转发。
+	switch m.Storage {
+	case "cos":
+		if cosStore != nil && cosStore.IsOn() {
+			ok(w, map[string]interface{}{
+				"url":     cosStore.ShareURL(m.Path, name, shareTTL),
+				"expires": exp,
+				"name":    name,
+				"direct":  true,
+				"bucket":  "cos",
+			})
+			return
+		}
+	case "s3":
+		if s3Store != nil && s3Store.IsOn() {
+			ok(w, map[string]interface{}{
+				"url":     s3Store.ShareURL(m.Path, name, shareTTL),
+				"expires": exp,
+				"name":    name,
+				"direct":  true,
+				"bucket":  "s3",
+			})
+			return
+		}
+	}
+
+	// COS 会拦 .apk/.ipa 直链、本地磁盘的文件也没有对象地址，
+	// 这两类仍走服务器签名中转
 	tok := makeShareToken(id, exp)
 	ok(w, map[string]interface{}{
 		"url":     s.publicBase(r) + "/s/" + tok,
 		"expires": exp,
-		"name":    m.Name,
+		"name":    name,
 	})
 }
 

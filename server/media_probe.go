@@ -63,16 +63,17 @@ func (s *Server) handleAdminProbeMedia(w http.ResponseWriter, r *http.Request) {
 		}
 		switch m.Storage {
 		case "cos", "s3":
-			if obj == nil || !obj.IsOn() {
-				row["error"] = "对象存储没启用，但记录里写着对象存储"
+			st := storeByKind(m.Storage)
+			if st == nil {
+				row["error"] = "记录里的 " + m.Storage + " 桶现在没启用"
 				break
 			}
-			code, body := probeURL("HEAD", obj.HeadURL(m.Path, 10*time.Minute))
+			code, body := probeURL("HEAD", st.HeadURL(m.Path, 10*time.Minute))
 			row["head"] = code
 			if code != 200 {
 				row["head_body"] = body
 			}
-			code2, body2 := probeURL("GET", obj.DownloadURL(m.Path, 10*time.Minute))
+			code2, body2 := probeURL("GET", st.DownloadURL(m.Path, 10*time.Minute))
 			row["get"] = code2
 			if code2 != 200 && code2 != 206 {
 				row["get_body"] = body2

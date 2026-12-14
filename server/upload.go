@@ -70,6 +70,11 @@ func isAllowedExt(ext string) bool {
 
 // 上传文件：POST /api/v1/upload  (multipart/form-data，字段名 file)
 func (s *Server) handleUpload(w http.ResponseWriter, r *http.Request, me int64) {
+	// 附件一律直传对象存储：服务器只登记、不落盘、不转发流量。
+	// 老客户端在这个接口上发文件会拿到这句提示，不会把服务器磁盘塞满。
+	fail(w, 409, "附件必须直传对象存储，服务器不再保存文件")
+	return
+
 	// 先卡住总大小，超出直接断开，不落盘。按后台设置里最大的那档来兜
 	hard := s.store.UploadLimitBytes("video")
 	if v := s.store.UploadLimitBytes("file"); v > hard {

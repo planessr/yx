@@ -128,6 +128,20 @@ func (c *CosStorage) DownloadURL(key string, expire time.Duration) string {
 	return fmt.Sprintf("https://%s%s?%s", c.host(), escapePath(path), c.sign("get", path, expire))
 }
 
+// ShareURL 分享直链：7 天有效，并把「下载时的文件名和类型」一起签进 q-url-param-list，
+// 这样浏览器下到的是原名（apk 不会变成 .apk.zip），也不是在页面里预览。
+// 注意 COS 要求这些 response-* 参数必须参与签名，否则会被当成未签名参数忽略或拒绝。
+func (c *CosStorage) ShareURL(key, name string, expire time.Duration) string {
+	if expire > 7*24*time.Hour {
+		expire = 7 * 24 * time.Hour
+	}
+	params := url.Values{}
+	params.Set("response-content-disposition", contentDisposition(name))
+	params.Set("response-content-type", contentTypeOf(name))
+	path := "/" + key
+	return fmt.Sprintf("https://%s%s?%s", c.host(), escapePath(path), c.signQuery("get", path, params, expire))
+}
+
 // 查对象元数据用地址：注意方法必须和实际请求一致，否则签名对不上会被拒
 func (c *CosStorage) HeadURL(key string, expire time.Duration) string {
 	path := "/" + key
@@ -253,6 +267,76 @@ func (c *CosStorage) List(prefix, marker string, maxKeys int) ([]ObjItem, string
 		}
 	}
 	return out, next, nil
+}
+
+// 分桶模式：图片视频走腾讯 COS，文件走自建 S3。后台「存储方式」选「分桶」时打开。
+var dualMode bool
+
+// 按记录里的存储标记取后端（cos / s3）
+func storeByKind(kind string) ObjectStore {
+	switch strings.ToLower(strings.TrimSpace(kind)) {
+	case "cos":
+		if cosStore != nil && cosStore.IsOn() {
+			return cosStore
+		}
+	case "s3":
+		if s3Store != nil && s3Store.IsOn() {
+			return s3Store
+		}
+	}
+	return nil
+}
+
+// 后台扫描/清理要覆盖的桶
+func activeStores() []ObjectStore {
+	out := []ObjectStore{}
+	if cosStore != nil && cosStore.IsOn() {
+		out = append(out, cosStore)
+	}
+	if s3Store != nil && s3Store.IsOn() {
+		out = append(out, s3Store)
+	}
+	return out
+}
+
+// 这类文件该落哪个桶：
+// 分桶模式下图片、视频走 COS，文件（含语音、安装包）走自建 S3；
+// 哪个桶没配好就退回另一个，宁可走错桶也不能让用户传不上去。
+func objFor(kind string) ObjectStore {
+	if dualMode {
+		if kind == "image" || kind == "video" {
+			if o := storeByKind("cos"); o != nil {
+				return o
+			}
+			return storeByKind("s3")
+		}
+		if o := storeByKind("s3"); o != nil {
+			return o
+		}
+		return storeByKind("cos")
+	}
+	if obj != nil && obj.IsOn() {
+		return obj
+	}
+	return nil
+}
+
+func objKindFor(kind string) string {
+	if o := objFor(kind); o != nil {
+		return o.Kind()
+	}
+	return "local"
+}
+
+// 两个桶的目录前缀可以不一样
+func prefixOf(o ObjectStore) string {
+	switch v := o.(type) {
+	case *CosStorage:
+		return v.Prefix
+	case *S3Storage:
+		return v.Prefix
+	}
+	return "media"
 }
 
 // 当前存储类型标记，写进 media 表

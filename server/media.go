@@ -257,11 +257,12 @@ func (s *Server) removeMediaFile(m *MediaFile) bool {
 // 删掉对象存储里的对象。失败一律返回 false，让上层保留记录下次再试，
 // 否则会出现「记录没了、桶里还占着」的孤儿文件。
 func (s *Server) removeCosObject(m *MediaFile) bool {
-	if obj == nil || !obj.IsOn() {
-		log.Printf("[清理] 对象存储未启用，暂不删除 %s", m.Path)
+	st := storeByKind(m.Storage)
+	if st == nil {
+		log.Printf("[清理] 存储 %s 未启用，暂不删除 %s", m.Storage, m.Path)
 		return false
 	}
-	req, err := http.NewRequest("DELETE", obj.DeleteURL(m.Path), nil)
+	req, err := http.NewRequest("DELETE", st.DeleteURL(m.Path), nil)
 	if err != nil {
 		log.Printf("[清理] 构造删除请求失败：%v", err)
 		return false
@@ -340,11 +341,13 @@ func (s *Server) handleGetMedia(w http.ResponseWriter, r *http.Request, me int64
 	// 客户端点名 direct=1 时给它预签名地址自己跳过去——手机自己的网络通常
 	// 能连对象存储，服务器机房不一定能出网，硬转发反而会 502。
 	// 不给这个参数时仍由服务端转发，给老客户端和命令行探针兜底。
-	if (m.Storage == "cos" || m.Storage == "s3") && obj != nil && obj.IsOn() {
-		if r.URL.Query().Get("direct") == "1" {
-			http.Redirect(w, r, obj.DownloadURL(m.Path, 30*time.Minute), http.StatusFound)
+	if m.Storage == "cos" || m.Storage == "s3" {
+		if st := storeByKind(m.Storage); st != nil {
+			// 一律 302 让客户端自己去对象存储取：下载流量不能占服务器带宽
+			http.Redirect(w, r, st.DownloadURL(m.Path, 30*time.Minute), http.StatusFound)
 			return
 		}
+		// 那个桶停用了，只剩服务器能试一把（属于异常兜底，不是常态）
 		s.relayObjectMedia(w, r, m)
 		return
 	}
@@ -409,6 +412,13 @@ func contentTypeOf(name string) string {
 	if strings.HasSuffix(low, ".ipa.zip") {
 		return "application/octet-stream"
 	}
+	// 分享直链给的是还原后的原名，这里也要认得
+	if strings.HasSuffix(low, ".apk") {
+		return "application/vnd.android.package-archive"
+	}
+	if strings.HasSuffix(low, ".ipa") {
+		return "application/octet-stream"
+	}
 	switch strings.ToLower(filepath.Ext(name)) {
 	case ".jpg", ".jpeg":
 		return "image/jpeg"
@@ -449,8 +459,13 @@ func (m *MediaFile) String() string {
 // 支持 Range，断点续传和播放器拖动都能用；Content-Length 原样带出去，
 // 客户端才能算出真实进度。
 func (s *Server) relayObjectMedia(w http.ResponseWriter, r *http.Request, m *MediaFile) {
+	st := storeByKind(m.Storage)
+	if st == nil {
+		fail(w, 410, "文件已过期")
+		return
+	}
 	req, err := http.NewRequestWithContext(r.Context(), http.MethodGet,
-		obj.DownloadURL(m.Path, 30*time.Minute), nil)
+		st.DownloadURL(m.Path, 30*time.Minute), nil)
 	if err != nil {
 		fail(w, 500, "生成下载地址失败")
 		return

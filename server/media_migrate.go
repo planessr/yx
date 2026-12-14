@@ -30,13 +30,8 @@ func (s *Server) objKind() string {
 }
 
 func (s *Server) handleAdminMigrateMedia(w http.ResponseWriter, r *http.Request) {
-	if obj == nil || !obj.IsOn() {
+	if objFor("image") == nil && objFor("file") == nil {
 		fail(w, 400, "这台服务器还没配对象存储，先在「存储」里配好再搬")
-		return
-	}
-	kind := s.objKind()
-	if kind == "" {
-		fail(w, 400, "认不出对象存储类型")
 		return
 	}
 	list, err := s.store.MediaByStorage("local")
@@ -47,15 +42,21 @@ func (s *Server) handleAdminMigrateMedia(w http.ResponseWriter, r *http.Request)
 	moved, failed, bytes := 0, 0, int64(0)
 	client := &http.Client{Timeout: 10 * time.Minute}
 	for _, m := range list {
+		// 每个文件按自己的类型选桶：图片视频去 COS，文件去 S3
+		st := objFor(m.Kind)
+		if st == nil {
+			failed++
+			continue
+		}
 		full := filepath.Join(s.uploadDir, filepath.FromSlash(m.Path))
 		f, err := os.Open(full)
 		if err != nil {
 			// 本地本来就没有这个文件（已经被清过），改个标记免得每次都被列出来
-			_ = s.store.SetMediaStorage(m.ID, kind+"?missing")
+			_ = s.store.SetMediaStorage(m.ID, st.Kind()+"?missing")
 			failed++
 			continue
 		}
-		req, err := http.NewRequest("PUT", obj.UploadURL(m.Path, 30*time.Minute), f)
+		req, err := http.NewRequest("PUT", st.UploadURL(m.Path, 30*time.Minute), f)
 		if err != nil {
 			f.Close()
 			failed++
@@ -79,7 +80,7 @@ func (s *Server) handleAdminMigrateMedia(w http.ResponseWriter, r *http.Request)
 			failed++
 			continue
 		}
-		if err := s.store.SetMediaStorage(m.ID, kind); err != nil {
+		if err := s.store.SetMediaStorage(m.ID, st.Kind()); err != nil {
 			failed++
 			continue
 		}

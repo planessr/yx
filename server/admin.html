@@ -414,8 +414,9 @@
       <div class="panel">
         <h2>对象存储</h2>
         <div class="hint">
-          填完保存即刻生效，不用重启服务。开启后手机发图片会直接传到对象存储，
-          一个字节都不经过这台服务器，家里宽带的上行完全不占用。
+          填完保存即刻生效，不用重启服务。手机发文件时直接传到对象存储，一个字节都不经过这台服务器；
+          别人下载和分享也都是对象存储直链，上下行都不占服务器带宽。<br>
+          选「分桶」可以把两个桶同时用上：图片视频进腾讯 COS，文件、APK 进自建 S3。
         </div>
         <div class="row" style="margin-top:14px">
           <div class="grow">
@@ -425,6 +426,7 @@
               <option value="local">本地磁盘（默认）</option>
               <option value="cos">腾讯云 COS</option>
               <option value="s3">S3 兼容（AWS / MinIO / R2 / 七牛 / OSS）</option>
+              <option value="dual">分桶：图片视频走 COS，文件（APK 等）走 S3</option>
             </select>
           </div>
         </div>
@@ -1552,8 +1554,9 @@ async function delInvite(id){
 /* ---------- 对象存储 ---------- */
 function switchProvider(){
   const p = document.getElementById('stProvider').value;
-  document.getElementById('cosFields').classList.toggle('hidden', p !== 'cos');
-  document.getElementById('s3Fields').classList.toggle('hidden', p !== 's3');
+  // 分桶模式两个桶都要填，所以两组输入框都露出来
+  document.getElementById('cosFields').classList.toggle('hidden', p !== 'cos' && p !== 'dual');
+  document.getElementById('s3Fields').classList.toggle('hidden', p !== 's3' && p !== 'dual');
 }
 
 async function loadStorage(){
@@ -1574,7 +1577,13 @@ async function loadStorage(){
     document.getElementById('s3PathStyle').checked = !!d.path_style;
     switchProvider();
     const st = document.getElementById('cosState');
-    if (d.enabled) {
+    if (d.dual) {
+      const parts = [];
+      parts.push(d.cos_enabled ? '图片视频 → COS' : '图片视频：COS 没填完');
+      parts.push(d.s3_enabled ? '文件 → S3' : '文件：S3 没填完');
+      st.textContent = '分桶模式 · ' + parts.join('，');
+      st.style.color = (d.cos_enabled && d.s3_enabled) ? 'var(--ok)' : 'var(--warn)';
+    } else if (d.enabled) {
       st.textContent = '当前已启用：' + (d.kind === 's3' ? 'S3 兼容存储' : '腾讯 COS');
       st.style.color = 'var(--ok)';
     } else {

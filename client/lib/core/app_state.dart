@@ -725,9 +725,19 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// 换头像：直接传到服务器，返回后立刻刷新当前用户
+  /// 换头像：和附件一样直传对象存储，服务器不存图片
   Future<void> uploadAvatar(File f) async {
-    me = await api.uploadAvatar(f);
+    final name = f.path.split(Platform.pathSeparator).last;
+    final size = await f.length();
+    final t = await api.presign(name, size, 0, role: 'avatar');
+    if (t == null) {
+      throw ApiException('还没配置对象存储，头像也不存在服务器上，先去后台配好');
+    }
+    await api.uploadDirect(t.uploadUrl, f);
+    try {
+      await api.commitMedia(t.id);
+    } catch (_) {}
+    me = await api.updateProfile(avatarMediaId: t.id);
     notifyListeners();
   }
 
@@ -1369,7 +1379,8 @@ class AppState extends ChangeNotifier {
         } catch (_) {}
         return t.id;
       }
-      return await api.uploadFile(f, role: 'thumb');
+      // 缩略图也不走服务器：没配存储就干脆不要缩略图
+      return 0;
     } catch (_) {
       return 0;
     }
@@ -1449,11 +1460,10 @@ class AppState extends ChangeNotifier {
       final filename = toSend.path.split(Platform.pathSeparator).last;
       final total = await toSend.length();
       PresignTicket? ticket;
-      try {
-        ticket = await api.presign(filename, total, chatId);
-      } catch (_) {
-        // 对象存储那边出问题就退回本机上传，别让消息发不出去
-        ticket = null;
+      ticket = await api.presign(filename, total, chatId);
+      if (ticket == null) {
+        // 服务器磁盘一个字节都不碰：存储没配好就明确报错，让用户去后台配
+        throw ApiException('还没配置对象存储，文件不会存在服务器上，先去后台配好再发');
       }
       if (ticket != null) {
         await api.uploadDirect(ticket.uploadUrl, toSend, onProgress: tick);
@@ -1578,10 +1588,9 @@ class AppState extends ChangeNotifier {
       final total = await toSend.length();
       int mediaId;
       PresignTicket? ticket;
-      try {
-        ticket = await api.presign(filename, total, chatId);
-      } catch (_) {
-        ticket = null;
+      ticket = await api.presign(filename, total, chatId);
+      if (ticket == null) {
+        throw ApiException('还没配置对象存储，文件不会存在服务器上，先去后台配好再发');
       }
       if (ticket != null) {
         await api.uploadDirect(ticket.uploadUrl, toSend);

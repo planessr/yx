@@ -24,11 +24,6 @@ type presignReq struct {
 }
 
 func (s *Server) handleMediaPresign(w http.ResponseWriter, r *http.Request, me int64) {
-	if obj == nil || !obj.IsOn() {
-		// 没配对象存储就告诉客户端走老路子
-		fail(w, 501, "未启用对象存储")
-		return
-	}
 	var req presignReq
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		fail(w, 400, "参数不对")
@@ -57,16 +52,25 @@ func (s *Server) handleMediaPresign(w http.ResponseWriter, r *http.Request, me i
 	if ext == ".apk" || ext == ".ipa" {
 		keyExt = ext + ".zip"
 	}
-	key := cosKey(storagePrefix(), keyExt)
-	id, err := s.store.CreateMediaFile(key, storageKind(), kind, req.Size, me, req.Role)
+	// 按文件类型选桶：分桶模式下图片视频进 COS，文件进 S3
+	st := objFor(kind)
+	if st == nil {
+		// 一律不允许落到服务器磁盘：存储没配好就让用户去后台配
+		fail(w, 503, "还没配置对象存储，图片和文件必须先配好存储才能发")
+		return
+	}
+	key := cosKey(prefixOf(st), keyExt)
+	id, err := s.store.CreateMediaFile(key, st.Kind(), kind, req.Size, me, req.Role)
 	if err != nil {
 		fail(w, 500, "创建失败")
 		return
 	}
+	// 记下原始文件名：以后分享直链、下载都得靠它，不能只剩一串随机键名
+	s.store.SetMediaFileName(id, req.Filename)
 
 	ok(w, map[string]interface{}{
 		"id":         id,
-		"upload_url": obj.UploadURL(key, 15*time.Minute),
+		"upload_url": st.UploadURL(key, 15*time.Minute),
 		"expires_in": 900,
 	})
 }
@@ -92,7 +96,14 @@ func (s *Server) handleMediaCommit(w http.ResponseWriter, r *http.Request, me in
 		return
 	}
 
-	size, err := objObjectSize(m.Path)
+	st := storeByKind(m.Storage)
+	if st == nil {
+		// 记录写着对象存储，但那个桶现在没启用：不能退回磁盘，也不能卡住发消息
+		log.Printf("[对象存储] #%d 的存储 %s 已停用，按已上传放行", m.ID, m.Storage)
+		ok(w, map[string]interface{}{"size": m.Size})
+		return
+	}
+	size, err := objObjectSize(st, m.Path)
 	if err != nil {
 		if err == errNotUploaded {
 			log.Printf("[对象存储] 文件不存在 %s", m.Path)
@@ -110,11 +121,11 @@ func (s *Server) handleMediaCommit(w http.ResponseWriter, r *http.Request, me in
 
 // 问对象存储这个文件多大，顺便确认它真存在。
 // 用 GET + Range 取一个字节，比 HEAD 兼容性好：部分 S3 兼容服务不支持预签名 HEAD。
-func objObjectSize(key string) (int64, error) {
+func objObjectSize(st ObjectStore, key string) (int64, error) {
 	client := &http.Client{Timeout: 20 * time.Second}
 
 	// 先试 HEAD，省流量
-	if req, err := http.NewRequest("HEAD", obj.HeadURL(key, 10*time.Minute), nil); err == nil {
+	if req, err := http.NewRequest("HEAD", st.HeadURL(key, 10*time.Minute), nil); err == nil {
 		if resp, e := client.Do(req); e == nil {
 			resp.Body.Close()
 			if resp.StatusCode == 404 {
@@ -127,7 +138,7 @@ func objObjectSize(key string) (int64, error) {
 	}
 
 	// HEAD 被拒就走 GET
-	req, err := http.NewRequest("GET", obj.DownloadURL(key, 10*time.Minute), nil)
+	req, err := http.NewRequest("GET", st.DownloadURL(key, 10*time.Minute), nil)
 	if err != nil {
 		return 0, err
 	}

@@ -11,6 +11,12 @@ import (
 
 // 头像单独存在服务器本地磁盘，不进对象存储：换一次就是一张小图，稳当
 func (s *Server) handleUploadAvatar(w http.ResponseWriter, r *http.Request, me int64) {
+	// 头像也是图片，走对象存储直传（客户端会先 presign 再回传 media_id）
+	if objFor("image") != nil {
+		fail(w, 409, "头像请走对象存储直传")
+		return
+	}
+
 	r.Body = http.MaxBytesReader(w, r.Body, 8<<20)
 	if err := r.ParseMultipartForm(4 << 20); err != nil {
 		fail(w, 413, "图片太大，头像不超过 8MB")

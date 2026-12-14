@@ -12,8 +12,8 @@ import (
 const maxListPages = 40
 
 // 对象前缀，统一带尾部斜杠，避免 media/ 误伤 mediaXxx/
-func orphanPrefix() string {
-	p := strings.Trim(storagePrefix(), "/")
+func orphanPrefixFor(o ObjectStore) string {
+	p := strings.Trim(prefixOf(o), "/")
 	if p == "" {
 		return ""
 	}
@@ -23,11 +23,12 @@ func orphanPrefix() string {
 // 扫桶：找出桶里存在、但数据库里没有任何记录引用的对象。
 // 这种文件不会再有代码去删它，只能靠这里捞出来。
 func (s *Server) handleAdminScanOrphans(w http.ResponseWriter, r *http.Request) {
-	if obj == nil || !obj.IsOn() {
+	// 分桶模式下有两个桶，两边都得扫
+	stores := activeStores()
+	if len(stores) == 0 {
 		fail(w, 400, "当前没有启用对象存储，桶里没有东西可查")
 		return
 	}
-	prefix := orphanPrefix()
 	known, err := s.store.AllMediaPaths()
 	if err != nil {
 		fail(w, 500, "读取附件记录失败")
@@ -38,35 +39,40 @@ func (s *Server) handleAdminScanOrphans(w http.ResponseWriter, r *http.Request) 
 	orphanCount := 0
 	var orphanBytes int64
 	scanned := 0
-	marker := ""
 	truncated := false
+	prefixes := []string{}
 
-	for page := 0; page < maxListPages; page++ {
-		list, next, err := obj.List(prefix, marker, 500)
-		if err != nil {
-			fail(w, 500, "读桶失败："+err.Error())
-			return
-		}
-		for _, it := range list {
-			scanned++
-			if strings.HasSuffix(it.Key, "/") {
-				continue
+	for _, st := range stores {
+		prefix := orphanPrefixFor(st)
+		prefixes = append(prefixes, st.Kind()+":"+prefix)
+		marker := ""
+		for page := 0; page < maxListPages; page++ {
+			list, next, err := st.List(prefix, marker, 500)
+			if err != nil {
+				fail(w, 500, "读桶失败（"+st.Kind()+"）："+err.Error())
+				return
 			}
-			if _, ok := known[it.Key]; ok {
-				continue
+			for _, it := range list {
+				scanned++
+				if strings.HasSuffix(it.Key, "/") {
+					continue
+				}
+				if _, ok := known[it.Key]; ok {
+					continue
+				}
+				orphanCount++
+				orphanBytes += it.Size
+				if len(items) < 300 {
+					items = append(items, it)
+				}
 			}
-			orphanCount++
-			orphanBytes += it.Size
-			if len(items) < 300 {
-				items = append(items, it)
+			if next == "" || next == marker {
+				break
 			}
-		}
-		if next == "" || next == marker {
-			break
-		}
-		marker = next
-		if page == maxListPages-1 {
-			truncated = true
+			marker = next
+			if page == maxListPages-1 {
+				truncated = true
+			}
 		}
 	}
 	sort.Slice(items, func(i, j int) bool { return items[i].Modified.After(items[j].Modified) })
@@ -76,7 +82,7 @@ func (s *Server) handleAdminScanOrphans(w http.ResponseWriter, r *http.Request) 
 		"scanned":      scanned,
 		"orphan_count": orphanCount,
 		"orphan_bytes": orphanBytes,
-		"prefix":       prefix,
+		"prefix":       strings.Join(prefixes, " , "),
 		"truncated":    truncated,
 		"items":        items,
 	})
@@ -84,7 +90,8 @@ func (s *Server) handleAdminScanOrphans(w http.ResponseWriter, r *http.Request) 
 
 // 删掉指定的孤儿对象。只允许删当前存储前缀下的，防止路径被构造越界
 func (s *Server) handleAdminPurgeOrphans(w http.ResponseWriter, r *http.Request) {
-	if obj == nil || !obj.IsOn() {
+	stores := activeStores()
+	if len(stores) == 0 {
 		fail(w, 400, "当前没有启用对象存储")
 		return
 	}
@@ -95,18 +102,30 @@ func (s *Server) handleAdminPurgeOrphans(w http.ResponseWriter, r *http.Request)
 		fail(w, 400, "没有指定要删的对象")
 		return
 	}
-	prefix := orphanPrefix()
 	deleted, failed := 0, 0
 	for _, k := range req.Keys {
-		if prefix != "" && !strings.HasPrefix(k, prefix) {
-			failed++
-			continue
-		}
 		if strings.Contains(k, "..") {
 			failed++
 			continue
 		}
-		if s.removeCosObject(&MediaFile{Path: k}) {
+		// 后缀匹配不上任何一个桶的前缀就不删，防止路径被构造越界
+		hit := ""
+		for _, st := range stores {
+			p := orphanPrefixFor(st)
+			if p == "" {
+				hit = st.Kind()
+				break
+			}
+			if strings.HasPrefix(k, p) {
+				hit = st.Kind()
+				break
+			}
+		}
+		if hit == "" {
+			failed++
+			continue
+		}
+		if s.removeCosObject(&MediaFile{Path: k, Storage: hit}) {
 			deleted++
 		} else {
 			failed++

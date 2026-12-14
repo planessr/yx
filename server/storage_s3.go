@@ -165,6 +165,20 @@ func (s *S3Storage) DownloadURL(key string, expire time.Duration) string {
 	return s.presign("GET", key, expire)
 }
 
+// ShareURL 分享给人用的直链：一条预签名 GET，顺带把「下载时的文件名和类型」
+// 一起签进去。桶里 apk 存成 xxx.apk.zip，靠 response-content-disposition
+// 让浏览器存成 xxx.apk；图片视频同理，点开是下载而不是在标签页里预览。
+// SigV4 的 X-Amz-Expires 硬上限是 604800 秒（7 天），传更长会直接 403。
+func (s *S3Storage) ShareURL(key, name string, expire time.Duration) string {
+	if expire > 7*24*time.Hour {
+		expire = 7 * 24 * time.Hour
+	}
+	extra := url.Values{}
+	extra.Set("response-content-disposition", contentDisposition(name))
+	extra.Set("response-content-type", contentTypeOf(name))
+	return s.presignWithQuery("GET", key, extra, expire)
+}
+
 func (s *S3Storage) HeadURL(key string, expire time.Duration) string {
 	return s.presign("HEAD", key, expire)
 }

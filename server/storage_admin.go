@@ -57,7 +57,8 @@ func (s *Server) applyCosFromSettings() {
 			provider = "cos"
 		}
 	}
-	c.Enabled = provider == "cos" && c.SecretID != "" && c.SecretKey != "" && c.Bucket != "" && c.Region != ""
+	c.Enabled = (provider == "cos" || provider == "dual") &&
+		c.SecretID != "" && c.SecretKey != "" && c.Bucket != "" && c.Region != ""
 	cosStore = c
 
 	// 通用 S3
@@ -74,11 +75,24 @@ func (s *Server) applyCosFromSettings() {
 		s3.Prefix = "media"
 	}
 	s3.Prefix = strings.Trim(s3.Prefix, "/")
-	s3.Enabled = provider == "s3" && s3.Endpoint != "" && s3.Bucket != "" &&
+	s3.Enabled = (provider == "s3" || provider == "dual") && s3.Endpoint != "" && s3.Bucket != "" &&
 		s3.AccessKey != "" && s3.SecretKey != ""
 	s3Store = s3
+	dualMode = provider == "dual"
 
 	switch {
+	case dualMode:
+		// 分桶：图片视频 COS，文件 S3
+		switch {
+		case s3.Enabled:
+			obj = s3
+		case c.Enabled:
+			obj = c
+		default:
+			obj = nil
+		}
+		log.Printf("[存储] 分桶模式：图片视频 → COS(启用=%v %s)，文件 → S3(启用=%v %s)",
+			c.Enabled, c.Bucket, s3.Enabled, s3.Bucket)
 	case c.Enabled:
 		obj = c
 		log.Printf("[存储] 腾讯 COS 已启用：%s / %s", c.Bucket, c.Region)
@@ -132,7 +146,10 @@ func (s *Server) handleAdminGetStorage(w http.ResponseWriter, r *http.Request) {
 		"s3_bucket":  "",
 		"s3_region":  "",
 		"s3_prefix":  "media",
-		"path_style": false,
+		"path_style":  false,
+		"dual":        dualMode,
+		"cos_enabled": cosStore != nil && cosStore.IsOn(),
+		"s3_enabled":  s3Store != nil && s3Store.IsOn(),
 	}
 	if obj != nil && obj.IsOn() {
 		cfg["kind"] = obj.Kind()
@@ -174,7 +191,7 @@ func (s *Server) handleAdminSetStorage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	provider := strings.ToLower(strings.TrimSpace(f.Provider))
-	if provider != "cos" && provider != "s3" {
+	if provider != "cos" && provider != "s3" && provider != "dual" {
 		provider = "local"
 	}
 
@@ -222,8 +239,11 @@ func (s *Server) handleAdminSetStorage(w http.ResponseWriter, r *http.Request) {
 	}
 	s.applyCosFromSettings()
 	ok(w, map[string]interface{}{
-		"provider": provider,
-		"enabled":  obj != nil && obj.IsOn(),
+		"provider":    provider,
+		"enabled":     obj != nil && obj.IsOn(),
+		"dual":        dualMode,
+		"cos_enabled": cosStore != nil && cosStore.IsOn(),
+		"s3_enabled":  s3Store != nil && s3Store.IsOn(),
 	})
 }
 
@@ -236,46 +256,62 @@ func defaultStr(v, d string) string {
 
 // 测试能不能真的读写：传一个小文件再删掉
 func (s *Server) handleAdminTestStorage(w http.ResponseWriter, r *http.Request) {
-	if obj == nil || !obj.IsOn() {
+	stores := activeStores()
+	if len(stores) == 0 {
 		fail(w, 400, "还没填完配置，或者当前选的是本地磁盘")
 		return
 	}
-	key := cosKey(storagePrefix(), ".test")
+	msgs := []string{}
+	for _, st := range stores {
+		if msg := testOneStore(st); msg != "" {
+			msgs = append(msgs, st.Kind()+"（"+prefixOf(st)+"）："+msg)
+		}
+	}
+	if len(msgs) > 0 {
+		fail(w, 502, strings.Join(msgs, "；"))
+		return
+	}
+	names := []string{}
+	for _, st := range stores {
+		names = append(names, st.Kind())
+	}
+	ok(w, map[string]interface{}{"message": "读写都正常", "kind": strings.Join(names, "+")})
+}
+
+// 单个桶的读写自检，返回空串表示没问题
+func testOneStore(st ObjectStore) string {
+	key := cosKey(prefixOf(st), ".test")
 	body := strings.NewReader("yingxun-storage-test")
 
-	req, err := http.NewRequest("PUT", obj.UploadURL(key, 5*time.Minute), body)
+	req, err := http.NewRequest("PUT", st.UploadURL(key, 5*time.Minute), body)
 	if err != nil {
-		fail(w, 500, "构造请求失败")
-		return
+		return "构造请求失败"
 	}
 	client := &http.Client{Timeout: 25 * time.Second}
 	resp, err := client.Do(req)
 	if err != nil {
-		fail(w, 502, "连不上对象存储："+err.Error())
-		return
+		return "连不上，检查地址和网络"
 	}
 	resp.Body.Close()
 	if resp.StatusCode >= 300 {
-		fail(w, 502, "写入被拒绝，状态码 "+itoa(resp.StatusCode))
-		return
+		return "写入被拒绝，状态码 " + itoa(resp.StatusCode)
 	}
 
 	// 读回来看看
-	greq, _ := http.NewRequest("GET", obj.DownloadURL(key, 5*time.Minute), nil)
+	greq, _ := http.NewRequest("GET", st.DownloadURL(key, 5*time.Minute), nil)
 	gresp, gerr := client.Do(greq)
 	if gerr == nil {
 		gresp.Body.Close()
 	}
 	// 删掉测试文件
-	dreq, _ := http.NewRequest("DELETE", obj.DeleteURL(key), nil)
+	dreq, _ := http.NewRequest("DELETE", st.DeleteURL(key), nil)
 	if dresp, derr := client.Do(dreq); derr == nil {
 		dresp.Body.Close()
 	}
 	if gerr != nil {
-		fail(w, 502, "写入成功但读不回来，检查存储桶权限")
-		return
+		return "写入成功但读不回来，检查桶权限"
 	}
-	ok(w, map[string]interface{}{"message": "读写都正常", "kind": obj.Kind()})
+	return ""
 }
 
 func itoa(n int) string { return strconv.Itoa(n) }
