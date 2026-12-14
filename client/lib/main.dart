@@ -56,6 +56,7 @@ class _YunxinAppState extends State<YunxinApp> {
   final GlobalKey<NavigatorState> _navKey = GlobalKey<NavigatorState>();
   int? _handledChatId;
   bool _callPageOpen = false;
+  bool _kickedShown = false;
 
   @override
   void initState() {
@@ -97,8 +98,42 @@ class _YunxinAppState extends State<YunxinApp> {
     }
   }
 
-  /// 收到"点通知进会话"的指令后，切到对应聊天页
+  /// 账号被顶下线 / 被管理员处理：弹一次说明，再退回登录页
   void _onAppChanged() {
+    final why = _app.kickedReason;
+    if (why != null && !_kickedShown) {
+      _kickedShown = true;
+      final other = why.contains('另一台设备') || why.contains('其他设备');
+      WidgetsBinding.instance.addPostFrameCallback((_) async {
+        final nav = _navKey.currentState;
+        if (nav == null) {
+          _kickedShown = false;
+          return;
+        }
+        await showDialog<void>(
+          context: nav.context,
+          barrierDismissible: false,
+          builder: (ctx) => AlertDialog(
+            title: Text(other ? '账号已在另一台设备登录' : why),
+            content: Text(
+              other
+                  ? '这台手机已经退出登录了。\n\n如果刚才是你自己在别的手机上登录，那就是正常现象，重新登录一下就能继续用。\n\n如果不是你本人操作，说明密码可能被别人知道了，建议马上改密码。'
+                  : '你已被下线，请重新登录。',
+              style: const TextStyle(height: 1.6),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('知道了'),
+              ),
+            ],
+          ),
+        );
+        await _app.logout();
+        _kickedShown = false;
+      });
+    }
+
     final id = _app.pendingOpenChatId;
     if (id == null) return;
     if (!_app.loggedIn) return; // 还没登录，先留着，登录后再跳

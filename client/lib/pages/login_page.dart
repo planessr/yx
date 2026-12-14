@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../core/account_book.dart';
 import '../core/app_state.dart';
 import '../core/theme.dart';
 
@@ -112,7 +113,23 @@ class _LoginPageState extends State<LoginPage> {
                     ),
                   ),
                 ),
-                const SizedBox(height: 32),
+                const SizedBox(height: 28),
+
+                // 本机记着的账号：点头像直接进，不用再敲密码
+                if (widget.app.savedAccounts.isNotEmpty) ...[
+                  _savedAccounts(dark),
+                  const SizedBox(height: 22),
+                  Row(children: [
+                    Expanded(child: Divider(color: dark ? Colors.white12 : Colors.black12)),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 10),
+                      child: Text('其他账号登录',
+                          style: TextStyle(color: Yx.dim(context), fontSize: 12)),
+                    ),
+                    Expanded(child: Divider(color: dark ? Colors.white12 : Colors.black12)),
+                  ]),
+                  const SizedBox(height: 18),
+                ],
 
                 _field(
                   controller: _user,
@@ -227,6 +244,141 @@ class _LoginPageState extends State<LoginPage> {
   }
 
 
+
+  /// 本机记住的账号：头像一排，点一下就用存着的凭证登录
+  Widget _savedAccounts(bool dark) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (final a in widget.app.savedAccounts)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 10),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(12),
+              onTap: _busy ? null : () => _enter(a),
+              onLongPress: () => _confirmForget(a),
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                decoration: BoxDecoration(
+                  color: dark ? const Color(0xFF1B2733) : const Color(0xFFF3F5F8),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Row(
+                  children: [
+                    _avatarOf(a, dark),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            a.shownName,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: Yx.fg(context),
+                              fontSize: 15.5,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            a.ready ? '点一下直接进入' : '需要重新输入密码',
+                            style: TextStyle(
+                              color: a.ready ? Yx.accent(context) : Yx.dim(context),
+                              fontSize: 12,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Icon(Icons.chevron_right_rounded,
+                        color: dark ? Colors.white24 : Colors.black26),
+                  ],
+                ),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _avatarOf(SavedAccount a, bool dark) {
+    final url = a.avatar.trim();
+    Widget fallback() => Container(
+          width: 44,
+          height: 44,
+          alignment: Alignment.center,
+          decoration: const BoxDecoration(color: kBrand, shape: BoxShape.circle),
+          child: Text(
+            a.shownName.isEmpty ? '?' : a.shownName.characters.first,
+            style: const TextStyle(
+                color: kBrandInk, fontSize: 18, fontWeight: FontWeight.w700),
+          ),
+        );
+    if (url.isEmpty) return fallback();
+    return ClipOval(
+      child: Image.network(
+        url,
+        width: 44,
+        height: 44,
+        fit: BoxFit.cover,
+        errorBuilder: (_, __, ___) => fallback(),
+      ),
+    );
+  }
+
+  Future<void> _enter(SavedAccount a) async {
+    FocusScope.of(context).unfocus();
+    if (!a.ready) {
+      // 凭证没了：把用户名填好，让他补个密码
+      setState(() {
+        _user.text = a.username;
+        _pass.clear();
+        _error = '这个账号需要重新输入密码';
+      });
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      final ok = await widget.app.loginWithSaved(a);
+      if (!ok && mounted) {
+        setState(() {
+          _busy = false;
+          _user.text = a.username;
+          _error = '登录已失效，请输入密码重新登录';
+        });
+      }
+    } catch (e) {
+      if (mounted) setState(() => _error = e.toString());
+    } finally {
+      if (mounted && widget.app.loggedIn) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _confirmForget(SavedAccount a) async {
+    final sure = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('从这台手机移除？'),
+        content: Text('「${a.shownName}」的登录信息会一起清掉，下次要重新输密码。'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('取消')),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('移除', style: TextStyle(color: Color(0xFFE05B5B))),
+          ),
+        ],
+      ),
+    );
+    if (sure == true) {
+      await widget.app.forgetAccount(a.id);
+      if (mounted) setState(() {});
+    }
+  }
 
   Widget _field({
     required TextEditingController controller,

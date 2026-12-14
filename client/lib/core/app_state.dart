@@ -14,6 +14,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/models.dart';
+import 'account_book.dart';
 import 'api_client.dart';
 import 'call_manager.dart';
 import 'native_bridge.dart';
@@ -85,6 +86,12 @@ class AppState extends ChangeNotifier {
   final Map<String, double> uploadProgress = {};
 
   /// 正在下载的附件进度，key 是服务端文件编号
+  /// 本机记住的账号（头像、昵称、凭证），登录页点头像就能进
+  List<SavedAccount> savedAccounts = [];
+
+  /// 账号在别的设备登录了：存下原因，界面弹一次提示再退出
+  String? kickedReason;
+
   final Map<int, double> downloadProgress = {};
 
   /// 附件元信息（类型、扩展名、原始文件名），key 是文件编号。
@@ -377,6 +384,7 @@ class AppState extends ChangeNotifier {
 
   Future<void> init() async {
     _prefs = await SharedPreferences.getInstance();
+    savedAccounts = await AccountBook.load();
     SendFeedback.init();
 
     // 应用内覆盖升级后，旧版本留下的缓存可能和新版对不上，会表现成一堆莫名其妙的毛病
@@ -521,9 +529,17 @@ class AppState extends ChangeNotifier {
       final u = await api.me();
       me = u;
       await LocalCache.saveMe(u);
+      // 昵称、头像可能改过，账号簿里的资料跟着刷新
+      await _rememberMe();
       notifyListeners();
     } on ApiException catch (e) {
       if (e.unauthorized) {
+        // 服务端说「账号已在另一台设备登录」时，也走弹窗提示那一套
+        if (e.message.contains('另一台设备')) {
+          kickedReason = e.message;
+          notifyListeners();
+          return;
+        }
         await logout();
       }
       // 其它情况保持登录，等实时通道重连
@@ -732,12 +748,74 @@ class AppState extends ChangeNotifier {
     me = User.fromJson(data['user'] as Map<String, dynamic>);
     await _prefs?.setString(_kToken, api.token!);
     await LocalCache.saveMe(me!);
+    await _rememberMe();
     _startRealtime();
     await loadChats();
     notifyListeners();
   }
 
-  Future<void> logout() async {
+  /// 把当前账号（含凭证）记到本机账号簿，下次点头像直接进
+  Future<void> _rememberMe() async {
+    final u = me;
+    if (u == null) return;
+    savedAccounts = await AccountBook.upsert(SavedAccount(
+      id: u.id,
+      username: u.username,
+      nickname: u.nickname,
+      avatar: u.avatar,
+      token: api.token ?? '',
+    ));
+  }
+
+  /// 点头像直接登录：先用本机存的凭证试一次，通了就进，不用敲密码
+  Future<bool> loginWithSaved(SavedAccount a) async {
+    await setServer(serverUrl);
+    api.token = a.token;
+    try {
+      final u = await api.me();
+      me = u;
+      await _prefs?.setString(_kToken, a.token);
+      await LocalCache.saveMe(u);
+      await _rememberMe();
+      _startRealtime();
+      await loadChats();
+      notifyListeners();
+      return true;
+    } on ApiException catch (e) {
+      api.token = null;
+      if (e.unauthorized) {
+        // 凭证过期、或者这个账号在别的设备登录过：清掉凭证，让他补一次密码
+        savedAccounts = await AccountBook.clearToken(a.id);
+        notifyListeners();
+        return false;
+      }
+      rethrow;
+    }
+  }
+
+  /// 从这台手机彻底移除一个账号（头像、昵称、凭证都清掉）
+  Future<void> forgetAccount(int id) async {
+    savedAccounts = await AccountBook.removeById(id);
+    if (me?.id == id) {
+      await _leave(keepCredential: true);
+    } else {
+      notifyListeners();
+    }
+  }
+
+  /// 切换账号：留住这个账号的凭证，只是先退回登录页
+  Future<void> switchAccount() => _leave(keepCredential: true);
+
+  /// 退出登录：清掉本机凭证（账号还留在列表里，下次点一下补密码就能回来）
+  Future<void> logout({bool keepCredential = false}) => _leave(keepCredential: keepCredential);
+
+  Future<void> _leave({required bool keepCredential}) async {
+    final id = me?.id;
+    if (id != null) {
+      savedAccounts = keepCredential
+          ? await AccountBook.load()
+          : await AccountBook.clearToken(id);
+    }
     _rt?.close();
     _rt = null;
     api.token = null;
@@ -749,6 +827,7 @@ class AppState extends ChangeNotifier {
     _readReported.clear();
     LocalCache.savePeerReads({});
     currentChatId = null;
+    kickedReason = null;
     await _prefs?.remove(_kToken);
     notifyListeners();
   }
@@ -892,6 +971,13 @@ class AppState extends ChangeNotifier {
           list.removeWhere((m) => m.id == mid);
           notifyListeners();
         }
+        break;
+      case 'kicked':
+        // 账号在别的设备登录了，或者被管理员处理了：先弹原因，再退出
+        final kd = (ev['data'] as Map<String, dynamic>?) ?? {};
+        kickedReason = (kd['reason'] as String? ?? '').trim();
+        if (kickedReason!.isEmpty) kickedReason = '账号已在另一台设备登录';
+        notifyListeners();
         break;
       case 'friend_request':
         loadFriendRequests();

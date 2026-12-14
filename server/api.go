@@ -86,7 +86,8 @@ func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 		u.IsAdmin = true
 		log.Printf("[管理员] 首个注册账号 %s 已自动设为管理员", u.Username)
 	}
-	tok, _ := signToken(u.ID)
+	sid := s.newSession(u.ID)
+	tok, _ := signToken(u.ID, sid)
 	ok(w, map[string]interface{}{"token": tok, "user": u})
 }
 
@@ -108,7 +109,12 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		fail(w, 403, "账号已被封禁，请联系管理员")
 		return
 	}
-	tok, _ := signToken(u.ID)
+	// 这台设备成为唯一在线的设备：先让老设备收到下场通知，再把它的 token 作废
+	if s.hub.Online(u.ID) {
+		s.hub.KickUser(u.ID, "你的账号在另一台设备上登录了")
+	}
+	sid := s.newSession(u.ID)
+	tok, _ := signToken(u.ID, sid)
 	u.Online = s.hub.Online(u.ID)
 	ok(w, map[string]interface{}{"token": tok, "user": u})
 }
@@ -405,9 +411,13 @@ func (s *Server) handleRead(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 	token := tokenFromRequest(r)
-	userID, err := parseToken(token)
+	userID, sid, err := parseTokenFull(token)
 	if err != nil {
 		fail(w, 401, "未登录")
+		return
+	}
+	if !s.sessionValid(userID, sid) {
+		fail(w, 401, "账号已在另一台设备登录")
 		return
 	}
 	if u, err := s.store.GetUserByID(userID); err == nil && u.Status == "banned" {

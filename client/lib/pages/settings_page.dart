@@ -796,13 +796,22 @@ class _SettingsPageState extends State<SettingsPage> {
               const Text('退出登录',
                   style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
               const SizedBox(height: 4),
-              Text('退出后要重新输入账号密码',
+              Text('这台手机记住的账号不会丢，点头像就能回来',
                   style: TextStyle(fontSize: 12.5, color: Yx.dim(context))),
               const SizedBox(height: 14),
               _tile(context,
+                  icon: Icons.switch_account_rounded,
+                  title: '切换账号',
+                  subtitle: '保留这台手机上的登录状态，换个账号用',
+                  showChevron: true,
+                  onTap: () {
+                    Navigator.pop(ctx);
+                    app.switchAccount();
+                  }),
+              _tile(context,
                   icon: Icons.logout_rounded,
-                  title: '仅退出账号',
-                  subtitle: '本地聊天记录保留，下次登录还能看到',
+                  title: '退出登录',
+                  subtitle: '账号还记在这台手机上，下次点一下补密码就能进',
                   showChevron: true,
                   onTap: () {
                     Navigator.pop(ctx);
