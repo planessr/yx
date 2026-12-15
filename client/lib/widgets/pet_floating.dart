@@ -44,7 +44,9 @@ class _PetFloatingState extends State<PetFloating>
 
   /// 圆形光晕的直径，比本体大一圈
   static const double _glow = 76;
-  static const double _edge = 6;
+
+  /// 吸边后本体离屏幕边留的缝，只有 2——贴着边但不切掉翅膀
+  static const double _edge = 2;
 
   bool get _light => widget.pet.vibe >= 40;
 
@@ -55,15 +57,17 @@ class _PetFloatingState extends State<PetFloating>
     return _dragging ? base + 4 : base;
   }
 
+  /// 光晕比本体大，所以要往外让出去，不然看着离边很远
+  double get _pad => (_glow - _bugSize) / 2;
+
   void _place(Size box) {
     if (_pos.dx < 0) {
-      _pos =
-          _spots[widget.chatId] ??
-          Offset(box.width - _glow - _edge, box.height * 0.62);
+      // 默认就贴在左边、靠上一点，不挡消息也不挡输入框
+      _pos = _spots[widget.chatId] ?? Offset(_edge, box.height * 0.12);
     }
     _pos = Offset(
-      _pos.dx.clamp(0.0, max(0.0, box.width - _glow)),
-      _pos.dy.clamp(0.0, max(0.0, box.height - _glow)),
+      _pos.dx.clamp(0.0, max(0.0, box.width - _bugSize)),
+      _pos.dy.clamp(0.0, max(0.0, box.height - _bugSize)),
     );
   }
 
@@ -82,8 +86,8 @@ class _PetFloatingState extends State<PetFloating>
         return Stack(
           children: [
             Positioned(
-              left: _pos.dx,
-              top: _pos.dy,
+              left: _pos.dx - _pad,
+              top: _pos.dy - _pad,
               child: GestureDetector(
                 behavior: HitTestBehavior.opaque,
                 onTap: widget.onTap,
@@ -92,19 +96,19 @@ class _PetFloatingState extends State<PetFloating>
                   final next = _pos + d.delta;
                   setState(() {
                     _pos = Offset(
-                      next.dx.clamp(0.0, max(0.0, _box.width - _glow)),
-                      next.dy.clamp(0.0, max(0.0, _box.height - _glow)),
+                      next.dx.clamp(0.0, max(0.0, _box.width - _bugSize)),
+                      next.dy.clamp(0.0, max(0.0, _box.height - _bugSize)),
                     );
                   });
                 },
                 onPanEnd: (_) {
                   // 松手吸边：离哪边近就去哪边，上下位置保持不动
-                  final left = _pos.dx + _glow / 2 < _box.width / 2;
+                  final left = _pos.dx + _bugSize / 2 < _box.width / 2;
                   setState(() {
                     _dragging = false;
                     _pos = Offset(
-                      left ? _edge : _box.width - _glow - _edge,
-                      _pos.dy,
+                      left ? _edge : _box.width - _bugSize - _edge,
+                      _pos.dy.clamp(0.0, max(0.0, _box.height - _bugSize)),
                     );
                     _spots[widget.chatId] = _pos;
                   });
