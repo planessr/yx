@@ -66,12 +66,17 @@ class NativeBridge {
   /// 告诉原生现在是否在通话：决定离开界面时能不能自动缩成小窗。
   /// [ringing] 表示界面还停在"来电响铃"这一步——这时候绝不能停铃，
   /// 只有真正接通（connecting/active）才让原生闭嘴。
-  static Future<void> setCallActive(bool active, {bool ringing = false}) async {
+  static Future<void> setCallActive(
+    bool active, {
+    bool ringing = false,
+    String? callId,
+  }) async {
     if (!supported) return;
     try {
       await _channel.invokeMethod('setCallActive', {
         'active': active,
         'ringing': ringing,
+        'callId': callId ?? '',
       });
     } catch (_) {}
   }

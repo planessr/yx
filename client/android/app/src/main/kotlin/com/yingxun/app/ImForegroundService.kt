@@ -542,10 +542,13 @@ class ImForegroundService : Service() {
             val fromId = data.optLong("from")
             val nick = data.optString("from_name").ifBlank { "有人" }
             if (callId.isNotEmpty() && fromId != myUserId) {
-                ImCallNotifications.showIncoming(this, callId, nick, fromId)
-                // 有"显示在其他应用上层"权限的机型，直接把来电界面拉到最前面，
-                // 锁屏、桌面、别的 App 里都能弹出来，不用等系统那条横幅
-                bringCallUi(callId, fromId, nick)
+                // 只有真的是新来电才拉起界面：已经接听过的这通会被服务端补推，
+                // 以前照样 bringCallUi，把正在通话的界面顶成来电页，看着就是"卡住"
+                if (ImCallNotifications.showIncoming(this, callId, nick, fromId)) {
+                    // 有"显示在其他应用上层"权限的机型，直接把来电界面拉到最前面，
+                    // 锁屏、桌面、别的 App 里都能弹出来，不用等系统那条横幅
+                    bringCallUi(callId, fromId, nick)
+                }
             }
         }
 

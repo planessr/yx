@@ -249,18 +249,31 @@ class CallManager extends ChangeNotifier {
     NativeBridge.stopCallRing(callId);
     _ringKiller?.cancel();
     var n = 0;
-    _ringKiller = Timer.periodic(const Duration(milliseconds: 800), (t) {
+    // 一直守到通话结束：服务端在 App 回前台时可能补推一次来电，
+    // 原生那边会重新起铃，而这时 Dart 已经不在"响铃中"，没人去停它。
+    // 所以这里持续补枪，只要还在通话就每 700ms 停一次（幂等，几乎不耗电）。
+    _ringKiller = Timer.periodic(const Duration(milliseconds: 700), (t) {
       n++;
-      NativeBridge.stopCallRing(callId);
-      final done =
-          state == CallState.active ||
-          state == CallState.ended ||
-          state == CallState.idle;
-      if (done || n >= 15) {
+      if (state == CallState.ended || state == CallState.idle) {
+        NativeBridge.stopCallRing(callId);
         t.cancel();
         _ringKiller = null;
+        return;
       }
+      NativeBridge.stopCallRing(callId);
+      // 通话中顺手确认一次：原生那边到底还有没有铃声挂着
+      if (n % 6 == 0 && state == CallState.active) _checkRingGone();
     });
+  }
+
+  Future<void> _checkRingGone() async {
+    final d = await NativeBridge.diagAudio();
+    if (d == null) return;
+    final ringing = d['ringing'] == true;
+    if (ringing) {
+      _log('铃声还挂在原生（已反复停铃）');
+      NativeBridge.stopCallRing(callId);
+    }
   }
 
   /// 接听后迟迟连不上：先补发接听，再喊对方重发，最后自己主动发起

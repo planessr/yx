@@ -155,10 +155,15 @@ class MainActivity : FlutterActivity() {
                         // ringing=true 表示界面还停在"来电响铃"，这期间绝不能停铃，
                         // 否则电话刚响就被掐掉（上一版把两者混在一起，铃声直接不响了）。
                         val ringing = call.argument<Boolean>("ringing") ?: false
+                        val cid = call.argument<String>("callId").orEmpty()
                         if (!ringing) {
                             // 接通/挂断都要闭嘴：铃声是原生 MediaPlayer（小米系）
                             // 加系统通知渠道两路起的，全指望 Dart 那一次 stopCallRing 会漏。
-                            if (callActive) ImCallNotifications.cancelCall(this)
+                            if (callActive) {
+                                // 记死这通：写盘，进程被小米冻死重启也还记得，补推不会再响
+                                ImCallNotifications.markAnswered(this, cid)
+                            }
+                            ImCallNotifications.cancelCall(this, cid.ifBlank { null })
                             SoundPlayer.stopRing()
                         }
                         applyPipParams()
@@ -547,6 +552,7 @@ class MainActivity : FlutterActivity() {
             out.put("max", am.getStreamMaxVolume(AudioManager.STREAM_NOTIFICATION))
             out.put("music", am.getStreamVolume(AudioManager.STREAM_MUSIC))
             out.put("ringer", am.ringerMode)
+            out.put("ringing", SoundPlayer.isRinging())
         } catch (e: Exception) {
             out.put("volume", -1)
             out.put("max", -1)

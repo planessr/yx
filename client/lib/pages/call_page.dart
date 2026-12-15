@@ -45,6 +45,7 @@ class _CallPageState extends State<CallPage> {
     NativeBridge.setCallActive(
       s != CallState.idle && s != CallState.ended,
       ringing: s == CallState.incoming,
+      callId: widget.call.callId,
     );
     final shouldRing = s == CallState.incoming;
     if (shouldRing && _ring == null) {

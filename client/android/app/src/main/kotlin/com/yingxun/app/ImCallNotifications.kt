@@ -10,6 +10,7 @@ import android.media.AudioAttributes
 import android.net.Uri
 import android.os.Build
 import androidx.core.app.NotificationCompat
+import android.util.Log
 import androidx.core.app.Person
 
 /**
@@ -121,13 +122,19 @@ object ImCallNotifications {
         }
     }
 
-    fun showIncoming(ctx: Context, callId: String, fromName: String, fromId: Long) {
-        if (deadCalls.contains(callId)) return
-        if (callId.isEmpty()) return
+    /** @return 真的要展示这通来电才返回 true；已接听/已处理的返回 false，调用方别再拉起界面 */
+    fun showIncoming(ctx: Context, callId: String, fromName: String, fromId: Long): Boolean {
+        if (deadCalls.contains(callId)) return false
+        if (callId.isEmpty()) return false
         // 同一通电话重复推送（App 回前台时服务端会补推一次）：已经响着就不再起一次铃声。
         // 以前这里会重新 notify + 重新 startRing，App 回前台补推一下，铃声就又从头响一遍，
         // 而这通电话可能已经接听了，Flutter 那边状态不是"响铃中"，没人再去停它 —— 一直响到 60 秒兜底。
-        if (ringingCallId == callId) return
+        if (ringingCallId == callId) return false
+        // 已经接听过的这通：不管谁再推一次来电，都绝不重新响铃、也不再弹来电界面
+        if (answeredRecently(ctx, callId)) {
+            Log.i(TAG, "showIncoming 跳过：这通已接听 id=$callId")
+            return false
+        }
         val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
 
         // 全屏拉起：只打开来电界面，绝不自动接听
@@ -205,6 +212,7 @@ object ImCallNotifications {
                 "from_name" to fromName
             )
         )
+        return true
     }
 
     /** 已经处理过的通话：服务端偶尔会重推 call_incoming，不能让它把铃声又拉起来 */
@@ -213,6 +221,33 @@ object ImCallNotifications {
     /** 当前正在响铃的那通（铃声只能有一份，重复推送不再起铃） */
     @Volatile
     private var ringingCallId: String = ""
+
+    private const val TAG = "YingxunRing"
+    private const val KEY_ANSWERED_ID = "call_answered_id"
+    private const val KEY_ANSWERED_AT = "call_answered_at"
+
+    /**
+     * 记下"这通已经接听了"。写进 SharedPreferences 而不是只放内存：
+     * 小米在后台会冻进程、甚至杀掉重启，内存里的标记一没，服务端补推一次来电
+     * 就又能把铃声拉起来 —— 接通了还在响，就是这么来的。
+     */
+    fun markAnswered(ctx: Context, callId: String) {
+        Log.i(TAG, "markAnswered id=$callId")
+        if (callId.isEmpty()) return
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putString(KEY_ANSWERED_ID, callId)
+            .putLong(KEY_ANSWERED_AT, System.currentTimeMillis())
+            .apply()
+    }
+
+    /** 这通是不是已经接过电话了（6 小时内有效，跨进程/重启都记得） */
+    private fun answeredRecently(ctx: Context, callId: String): Boolean {
+        val p = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val id = p.getString(KEY_ANSWERED_ID, "") ?: ""
+        if (id.isEmpty() || id != callId) return false
+        val at = p.getLong(KEY_ANSWERED_AT, 0L)
+        return System.currentTimeMillis() - at < 6 * 3600_000L
+    }
 
     /**
      * 只把顶部那条来电横幅撤掉，铃声继续响。
@@ -233,6 +268,7 @@ object ImCallNotifications {
             if (deadCalls.size > 32) deadCalls.clear()
             if (target == ringingCallId) ringingCallId = ""
         }
+        Log.i(TAG, "cancelCall target=$target ringing=$ringingCallId")
         val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         nm.cancel(CALL_NOTIFICATION_ID)
         SoundPlayer.stopRing()

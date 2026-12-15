@@ -7,6 +7,7 @@ import android.os.Build
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
+import android.util.Log
 
 /**
  * 兜底播放器。
@@ -20,7 +21,11 @@ import android.os.VibratorManager
  */
 object SoundPlayer {
 
+    private const val TAG = "YingxunRing"
+
     private var msg: MediaPlayer? = null
+
+    @Volatile
     private var ring: MediaPlayer? = null
     private var ringGuard: Runnable? = null
     private val handler = android.os.Handler(android.os.Looper.getMainLooper())
@@ -117,8 +122,12 @@ object SoundPlayer {
         }
     }
 
+    /** 现在有没有铃声在响：通话页诊断用，能直接看出是不是"停铃没生效" */
+    fun isRinging(): Boolean = ring != null
+
     /** 来电响铃，循环直到接通或挂断 */
     fun startRing(ctx: Context, ringtone: String) {
+        Log.i(TAG, "startRing ringtone=$ringtone manual=$needsManual ringing=${ring != null}")
         if (!needsManual || !notificationsOn(ctx)) return
         val res = when (ringtone) {
             "uke" -> R.raw.ring_uke
@@ -137,16 +146,33 @@ object SoundPlayer {
     }
 
     fun stopRing() {
+        val had = ring != null
+        Log.i(TAG, "stopRing had=$had")
         ringGuard?.let { handler.removeCallbacks(it) }
         ringGuard = null
-        try {
-            ring?.stop()
-        } catch (_: Exception) {
-        }
-        try {
-            ring?.release()
-        } catch (_: Exception) {
-        }
+        val p = ring
         ring = null
+        if (p == null) return
+        // 先把引用摘掉再停：这样即使 stop 抛异常，也不会留下一个停不掉的实例
+        try {
+            p.setVolume(0f, 0f)
+        } catch (_: Exception) {
+        }
+        try {
+            p.isLooping = false
+        } catch (_: Exception) {
+        }
+        try {
+            if (p.isPlaying) p.stop()
+        } catch (_: Exception) {
+        }
+        try {
+            p.reset()
+        } catch (_: Exception) {
+        }
+        try {
+            p.release()
+        } catch (_: Exception) {
+        }
     }
 }
