@@ -5,13 +5,12 @@ import 'package:flutter/material.dart';
 import '../core/app_state.dart';
 import '../core/theme.dart';
 import '../models/models.dart';
-import 'pet_page.dart';
 import 'rope_game_page.dart';
 
 /// 游戏中心：加号里点「游戏」进来的二级页面。
 ///
 /// 按玩法分类摆：能一起动手的先放上面，还在做的压在下面。
-/// 现在有两个——一起跳绳（两个人一根绳）、一起养萤火虫（每天来一趟）。
+/// 萤火虫不在这儿了：它现在直接飘在聊天页里，点一下就进去。
 class GamesHubPage extends StatefulWidget {
   const GamesHubPage({
     super.key,
@@ -29,25 +28,6 @@ class GamesHubPage extends StatefulWidget {
 }
 
 class _GamesHubPageState extends State<GamesHubPage> {
-  PetState? _pet;
-
-  @override
-  void initState() {
-    super.initState();
-    _pet = widget.app.pets[widget.chat.id];
-    _loadPet();
-  }
-
-  Future<void> _loadPet() async {
-    try {
-      final p = await widget.app.loadPet(widget.chat.id);
-      if (!mounted) return;
-      setState(() => _pet = p);
-    } catch (_) {
-      // 拿不到就先不显示等级，不影响点进去
-    }
-  }
-
   void _openRope() {
     Navigator.of(context).push(
       MaterialPageRoute(
@@ -61,23 +41,9 @@ class _GamesHubPageState extends State<GamesHubPage> {
     );
   }
 
-  Future<void> _openPet() async {
-    await Navigator.of(context).push(
-      MaterialPageRoute(
-        builder: (_) => PetPage(
-          app: widget.app,
-          chatId: widget.chat.id,
-          peerName: widget.peerName,
-        ),
-      ),
-    );
-    _loadPet();
-  }
-
   @override
   Widget build(BuildContext context) {
     final dark = Yx.dark(context);
-    final pet = _pet;
     return Scaffold(
       backgroundColor: dark ? const Color(0xFF0A111A) : const Color(0xFFF3F6F2),
       appBar: AppBar(
@@ -104,16 +70,6 @@ class _GamesHubPageState extends State<GamesHubPage> {
             onTap: _openRope,
           ),
           const SizedBox(height: 11),
-          _gameCard(
-            dark: dark,
-            title: '一起养萤火虫',
-            desc: '喂它、摸摸头、逗它玩，两个人养同一只',
-            tag: '养成 · 每天',
-            badge: pet == null ? null : 'Lv.${pet.level} ${pet.stage}',
-            accent: kBrand,
-            kind: _ArtKind.firefly,
-            onTap: _openPet,
-          ),
           const SizedBox(height: 24),
           _sectionTitle(dark, '还在做'),
           const SizedBox(height: 10),
@@ -173,7 +129,7 @@ class _GamesHubPageState extends State<GamesHubPage> {
                 ),
                 const SizedBox(height: 7),
                 Text(
-                  '都是两个人的：一个甩绳一个跳，一只萤火虫两个人养。',
+                  '都是两个人的：一个甩绳一个跳。萤火虫在聊天页里飘着，点它就行。',
                   style: TextStyle(
                     fontSize: 12.5,
                     height: 1.55,

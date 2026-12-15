@@ -29,12 +29,14 @@ import '../widgets/user_avatar.dart';
 import 'image_viewer_page.dart';
 import 'video_player_page.dart';
 import 'forward_sheet.dart';
+import 'pet_page.dart';
 import 'games_hub_page.dart';
 import '../widgets/yx_toast.dart';
 import '../widgets/frosted_action_menu.dart';
 import '../widgets/quoted_bubble.dart';
 import '../widgets/poke_line.dart';
 import '../widgets/location_card.dart';
+import '../widgets/pet_floating.dart';
 import '../widgets/reaction_chips.dart';
 
 class ChatPage extends StatefulWidget {
@@ -86,6 +88,7 @@ class _ChatPageState extends State<ChatPage> {
     super.initState();
     _lastCount = (widget.app.messages[widget.chat.id] ?? []).length;
     widget.app.openChat(widget.chat.id);
+    _wakePet();
     widget.app.addListener(_onApp);
     _scroll.addListener(() {
       if (!_scroll.hasClients) return;
@@ -260,6 +263,7 @@ class _ChatPageState extends State<ChatPage> {
         final list = app.messages[chat.id] ?? [];
         final peer = chat.peer;
         final typing = app.isPeerTyping(chat.id);
+        final pet = _isTeam ? null : app.pets[chat.id];
 
         return Scaffold(
           backgroundColor: Yx.dark(context) ? const Color(0xFF0B1119) : kChatBg,
@@ -362,81 +366,98 @@ class _ChatPageState extends State<ChatPage> {
                       ),
                     ),
                   Expanded(
-                    // 手指一动就取消长按计时，正常滑动翻记录不受影响
-                    child: Listener(
-                      // 手指一按下就在列表层判定按住了哪条消息
-                      onPointerDown: (e) {
-                        _pointerDown = true;
-                        _pressDownAt(e.position);
-                      },
-                      onPointerMove: _pressMove,
-                      onPointerUp: (_) {
-                        _pointerDown = false;
-                        _pressCancel();
-                      },
-                      onPointerCancel: (_) {
-                        _pointerDown = false;
-                        _pressCancel();
-                      },
-                      child: list.isEmpty
-                          ? _emptyState(chat)
-                          : ListView.builder(
-                              controller: _scroll,
-                              padding: const EdgeInsets.symmetric(
-                                vertical: 14,
-                                horizontal: 12,
-                              ),
-                              itemCount: list.length + 1,
-                              itemBuilder: (context, i) {
-                                if (i == 0) {
-                                  // 顶部这一块顺便算「认识第 N 天」：拿会话里最早一条消息算
-                                  if (list.isNotEmpty) {
-                                    widget.app.noteFirstMessage(
-                                      chat.id,
-                                      list.first.createdAt,
-                                    );
-                                  }
-                                  return Padding(
-                                    padding: const EdgeInsets.only(bottom: 12),
-                                    child: Column(
-                                      children: [
-                                        Text(
-                                          chat.peer == null
-                                              ? ''
-                                              : '与 ${chat.title} 的对话',
-                                          style: const TextStyle(
-                                            fontSize: 11,
-                                            color: Color(0xFF9AA3AF),
-                                          ),
+                    child: Stack(
+                      children: [
+                        // 手指一动就取消长按计时，正常滑动翻记录不受影响
+                        Listener(
+                          // 手指一按下就在列表层判定按住了哪条消息
+                          onPointerDown: (e) {
+                            _pointerDown = true;
+                            _pressDownAt(e.position);
+                          },
+                          onPointerMove: _pressMove,
+                          onPointerUp: (_) {
+                            _pointerDown = false;
+                            _pressCancel();
+                          },
+                          onPointerCancel: (_) {
+                            _pointerDown = false;
+                            _pressCancel();
+                          },
+                          child: list.isEmpty
+                              ? _emptyState(chat)
+                              : ListView.builder(
+                                  controller: _scroll,
+                                  padding: const EdgeInsets.symmetric(
+                                    vertical: 14,
+                                    horizontal: 12,
+                                  ),
+                                  itemCount: list.length + 1,
+                                  itemBuilder: (context, i) {
+                                    if (i == 0) {
+                                      // 顶部这一块顺便算「认识第 N 天」：拿会话里最早一条消息算
+                                      if (list.isNotEmpty) {
+                                        widget.app.noteFirstMessage(
+                                          chat.id,
+                                          list.first.createdAt,
+                                        );
+                                      }
+                                      return Padding(
+                                        padding: const EdgeInsets.only(
+                                          bottom: 12,
                                         ),
-                                        if (widget.app.chatFirstAt[chat.id] !=
-                                            0)
-                                          Padding(
-                                            padding: const EdgeInsets.only(
-                                              top: 4,
+                                        child: Column(
+                                          children: [
+                                            Text(
+                                              chat.peer == null
+                                                  ? ''
+                                                  : '与 ${chat.title} 的对话',
+                                              style: const TextStyle(
+                                                fontSize: 11,
+                                                color: Color(0xFF9AA3AF),
+                                              ),
                                             ),
-                                            child: _anniversary(
-                                              widget.app.chatFirstAt[chat.id]!,
-                                            ),
-                                          ),
+                                            if (widget.app.chatFirstAt[chat
+                                                    .id] !=
+                                                0)
+                                              Padding(
+                                                padding: const EdgeInsets.only(
+                                                  top: 4,
+                                                ),
+                                                child: _anniversary(
+                                                  widget.app.chatFirstAt[chat
+                                                      .id]!,
+                                                ),
+                                              ),
+                                          ],
+                                        ),
+                                      );
+                                    }
+                                    final m = list[i - 1];
+                                    final prev = i >= 2 ? list[i - 2] : null;
+                                    final showDay = needDayDivider(
+                                      prev?.createdAt ?? 0,
+                                      m.createdAt,
+                                    );
+                                    return Column(
+                                      children: [
+                                        if (showDay) _dayDivider(m.createdAt),
+                                        _bubble(m, chat),
                                       ],
-                                    ),
-                                  );
-                                }
-                                final m = list[i - 1];
-                                final prev = i >= 2 ? list[i - 2] : null;
-                                final showDay = needDayDivider(
-                                  prev?.createdAt ?? 0,
-                                  m.createdAt,
-                                );
-                                return Column(
-                                  children: [
-                                    if (showDay) _dayDivider(m.createdAt),
-                                    _bubble(m, chat),
-                                  ],
-                                );
-                              },
+                                    );
+                                  },
+                                ),
+                        ),
+                        // 两个人养的那只就在这儿飘着，点它进养成页
+                        if (pet != null)
+                          Positioned.fill(
+                            child: PetFloating(
+                              pet: pet,
+                              chatId: chat.id,
+                              onTap: _openPet,
                             ),
+                          ),
+                      ],
                     ),
                   ),
                   _composer(),
@@ -1896,7 +1917,6 @@ class _ChatPageState extends State<ChatPage> {
     );
   }
 
-
   /// 「认识第 N 天」那行小字；整百天会亮一点
   Widget _anniversary(int firstAt) {
     final start = DateTime.fromMillisecondsSinceEpoch(firstAt);
@@ -2026,7 +2046,10 @@ class _ChatPageState extends State<ChatPage> {
                               : Yx.chip(context),
                           borderRadius: BorderRadius.circular(13),
                         ),
-                        child: YxEmojiText(e, style: const TextStyle(fontSize: 22)),
+                        child: YxEmojiText(
+                          e,
+                          style: const TextStyle(fontSize: 22),
+                        ),
                       ),
                     ),
                 ],
@@ -3186,6 +3209,30 @@ class _ChatPageState extends State<ChatPage> {
         ),
       ),
     );
+  }
+
+  /// 把这只萤火虫叫醒：拿一次最新状态，页面里才飘得出来
+  Future<void> _wakePet() async {
+    if (_isTeam) return;
+    try {
+      await widget.app.loadPet(widget.chat.id);
+    } catch (_) {
+      // 拿不到就先不飘，不影响聊天
+    }
+  }
+
+  /// 点它进养成页，回来顺手刷新一次
+  Future<void> _openPet() async {
+    await Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => PetPage(
+          app: widget.app,
+          chatId: widget.chat.id,
+          peerName: widget.chat.title,
+        ),
+      ),
+    );
+    await _wakePet();
   }
 
   /// 游戏中心：跳绳、一起养萤火虫都在里面

@@ -8,15 +8,6 @@ import 'call_manager.dart' show CallState;
 export 'call_manager.dart' show CallState;
 import 'native_bridge.dart';
 
-enum CallState {
-  idle, // 没有通话
-  outgoing, // 我打出去，等对方接
-  incoming, // 别人打进来，等我来接
-  connecting, // 已接听，正在建立媒体通道
-  active, // 通话中
-  ended, // 刚结束，显示一下结果就回到空闲
-}
-
 /// 视频通话管理：独立于语音通话的一套状态机与媒体通道。
 ///
 /// 语音那套已经调稳了，这里不复用它、也不去改它：两边各有一条
