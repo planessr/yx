@@ -427,7 +427,7 @@ class VideoCallManager extends ChangeNotifier {
         break;
 
       case 'call_rejected':
-        _finish('对方拒接');
+        _finish('对方已拒绝');
         break;
 
       case 'call_canceled':
@@ -436,7 +436,7 @@ class VideoCallManager extends ChangeNotifier {
 
       case 'call_ended':
         final reason = d['reason'] as String? ?? '';
-        _finish(reason == 'timeout' ? '无人接听' : '对方已挂断');
+        _finish(reason == 'timeout' ? '对方未接通' : '对方已挂断');
         break;
 
       case 'call_failed':
