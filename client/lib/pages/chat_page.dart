@@ -27,6 +27,7 @@ import '../widgets/user_avatar.dart';
 import 'image_viewer_page.dart';
 import 'video_player_page.dart';
 import 'forward_sheet.dart';
+import 'jump_game_page.dart';
 import '../widgets/yx_toast.dart';
 import '../widgets/frosted_action_menu.dart';
 import '../widgets/quoted_bubble.dart';
@@ -3241,10 +3242,37 @@ class _ChatPageState extends State<ChatPage> {
                       _sendMyLocation();
                     },
                   ),
+                  _attachItem(
+                    Icons.sports_esports_rounded,
+                    '跳一跳',
+                    const Color(0xFF3FA9C9),
+                    () {
+                      Navigator.pop(ctx);
+                      _openJumpGame();
+                    },
+                  ),
                 ],
               ),
             ],
           ),
+        ),
+      ),
+    );
+  }
+
+  /// 两个人一起跳一跳
+  void _openJumpGame() {
+    if (_isTeam) {
+      _toast('公告频道玩不了这个');
+      return;
+    }
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => JumpGamePage(
+          app: widget.app,
+          chatId: widget.chat.id,
+          myName: widget.app.me?.nickname ?? '我',
+          peerName: widget.chat.peer?.nickname ?? widget.chat.title,
         ),
       ),
     );
