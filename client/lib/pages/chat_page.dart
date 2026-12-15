@@ -558,6 +558,7 @@ class _ChatPageState extends State<ChatPage> {
     final meId = widget.app.me?.id ?? 0;
     final rec = CallRecord.parse(m.text);
     final label = rec?.line(meId: meId, callerId: m.senderId) ?? '语音通话';
+    final video = rec?.isVideo ?? false;
     final dim = Yx.dim(context);
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 6),
@@ -577,7 +578,13 @@ class _ChatPageState extends State<ChatPage> {
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Icon(Icons.phone_in_talk_outlined, size: 13, color: dim),
+                Icon(
+                  video
+                      ? Icons.videocam_outlined
+                      : Icons.phone_in_talk_outlined,
+                  size: 13,
+                  color: dim,
+                ),
                 const SizedBox(width: 5),
                 Text(label, style: TextStyle(fontSize: 11.5, color: dim)),
               ],

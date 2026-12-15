@@ -8,7 +8,18 @@ class CallRecord {
   final int duration;
   final int by;
 
-  const CallRecord({required this.state, required this.duration, required this.by});
+  /// audio / video：老记录没有这个字段，按语音算
+  final String media;
+
+  const CallRecord({
+    required this.state,
+    required this.duration,
+    required this.by,
+    this.media = 'audio',
+  });
+
+  bool get isVideo => media == 'video';
+  String get kind => isVideo ? '视频通话' : '语音通话';
 
   static CallRecord? parse(String text) {
     try {
@@ -18,6 +29,9 @@ class CallRecord {
         state: (j['state'] ?? '') as String,
         duration: ((j['duration'] ?? 0) as num).toInt(),
         by: ((j['by'] ?? 0) as num).toInt(),
+        media: (j['media'] as String?)?.isNotEmpty == true
+            ? j['media'] as String
+            : 'audio',
       );
     } catch (_) {
       return null;
@@ -34,7 +48,7 @@ class CallRecord {
   String line({required int meId, required int callerId}) {
     switch (state) {
       case 'ended':
-        return duration > 0 ? '通话时长 ${_mmss(duration)}' : '通话结束';
+        return duration > 0 ? '$kind ${_mmss(duration)}' : '$kind 未接通';
       case 'canceled':
         return by == meId ? '已取消' : '对方已取消';
       case 'rejected':
@@ -42,7 +56,7 @@ class CallRecord {
       case 'timeout':
         return callerId == meId ? '未接听' : '未接来电';
       default:
-        return '语音通话';
+        return kind;
     }
   }
 
@@ -50,17 +64,18 @@ class CallRecord {
   static String previewOf(String text) {
     final r = parse(text);
     if (r == null) return '[语音通话]';
+    final t = r.isVideo ? '[视频通话]' : '[语音通话]';
     switch (r.state) {
       case 'ended':
-        return r.duration > 0 ? '[语音通话] ${_mmss(r.duration)}' : '[语音通话]';
+        return r.duration > 0 ? '$t ${_mmss(r.duration)}' : t;
       case 'canceled':
-        return '[语音通话] 已取消';
+        return '$t 已取消';
       case 'rejected':
-        return '[语音通话] 已拒绝';
+        return '$t 已拒绝';
       case 'timeout':
-        return '[语音通话] 无人接听';
+        return '$t 无人接听';
       default:
-        return '[语音通话]';
+        return t;
     }
   }
 }

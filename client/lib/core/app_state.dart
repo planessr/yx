@@ -1017,8 +1017,14 @@ class AppState extends ChangeNotifier {
       final videoInvite =
           type == 'call_incoming' && (data['media'] ?? 'audio') == 'video';
       final vId = vcall.callId;
+      // 拨打失败（对方不在线 / 正在通话中 / 被拉黑）这几种回包不带 call_id，
+      // 只看「谁在拨号」：视频在拨就归视频，否则仍归语音
+      final failedWhileVideo =
+          type == 'call_failed' && vcall.inCall && !call.inCall;
       final belongsToVideo =
-          videoInvite || (vId != null && data['call_id'] == vId);
+          videoInvite ||
+          failedWhileVideo ||
+          (vId != null && data['call_id'] == vId);
       if (belongsToVideo) {
         vcall.handleEvent(type, data);
         return;
