@@ -82,6 +82,13 @@ class CallManager extends ChangeNotifier {
   bool _localOnly = false;
   bool _offerSent = false;
 
+  /// 最近一次发出去的 offer。重试时原样再发一份，
+  /// 不重新 createOffer——同一连接上再设一次 local offer 会因为
+  /// 「m-line 顺序和上一轮对不上」直接报错，整通电话当场失败
+  String? _offerSdp;
+  bool _dialing = false;
+  bool _restarting = false;
+
   bool get hasRemoteAudio => _remote != null;
   bool get inCall => state != CallState.idle;
 
@@ -378,13 +385,40 @@ class CallManager extends ChangeNotifier {
         t.cancel();
         return;
       }
-      // 重建一遍再发，重复发同一份 offer 有的机型会直接报错
-      _restartOffer();
+      // 优先原样重发；没有可重发的才重建连接
+      final sdp = _offerSdp;
+      if (sdp != null && _pc != null && !_answerSent) {
+        sendSignal('webrtc_offer', {
+          'call_id': callId,
+          'sdp': sdp,
+          'sdp_type': 'offer',
+        });
+        _log('第 $n 次重发连接请求');
+      } else {
+        _restartOffer();
+      }
     });
   }
 
   Future<void> _dialerFlow({bool fatal = true}) async {
+    if (_dialing) return;
+    // 这一轮已经发过 offer 了（比如对端把 call_accept 补发了一次）：
+    // 只把同一份 SDP 再发一遍，绝不重新 createOffer
+    if (_offerSent && _offerSdp != null && _pc != null && !_answerSent) {
+      sendSignal('webrtc_offer', {
+        'call_id': callId,
+        'sdp': _offerSdp,
+        'sdp_type': 'offer',
+      });
+      _log('重发同一份连接请求');
+      _offerRetry();
+      return;
+    }
+    _dialing = true;
     try {
+      // 这条连接已经应答过（我原本是被叫），还要再发起必须换一条新连接，
+      // 在老连接上重新 offer 一样会撞 m-line 顺序
+      if (_answerSent) await _closePeer();
       await _preparePeer();
       await _openMic();
       var offer = await _pc!.createOffer({
@@ -405,6 +439,7 @@ class CallManager extends ChangeNotifier {
       }
       await _pc!.setLocalDescription(offer);
       _offerSent = true;
+      _offerSdp = offer.sdp;
       sendSignal('webrtc_offer', {
         'call_id': callId,
         'sdp': offer.sdp,
@@ -419,6 +454,8 @@ class CallManager extends ChangeNotifier {
       } else {
         _lastError = '协商重试中：$e';
       }
+    } finally {
+      _dialing = false;
     }
   }
 
@@ -438,16 +475,10 @@ class CallManager extends ChangeNotifier {
         state = CallState.connecting;
         notifyListeners();
       }
-      // 两边都主动发起了（对方没等到我的请求就自己发），以对方那份为准
-      if (_offerSent) {
-        try {
-          await _pc?.close();
-        } catch (_) {}
-        _pc = null;
-        _offerSent = false;
-        _remoteSet = false;
-        _answerSent = false;
-        _offerTimer?.cancel();
+      // 两边都主动发起了（对方没等到我的请求就自己发），以对方那份为准：
+      // 换一条干净的新连接来应答，别在已经发过 offer 的连接上再设一份远端描述
+      if (_offerSent || _answerSent) {
+        await _closePeer();
       }
       if (_pc == null) {
         await _preparePeer();
@@ -494,16 +525,32 @@ class CallManager extends ChangeNotifier {
 
   /// 重开一轮协商（对方没收到 offer 时用）
   Future<void> _restartOffer() async {
+    if (_restarting) return;
+    _restarting = true;
     try {
-      await _pc?.close();
-      _pc = null;
-      _answerSent = false;
-      _remoteSet = false;
-      _answerReceived = false;
+      await _closePeer();
       await _dialerFlow(fatal: false);
     } catch (e) {
       _lastError = '重新协商失败：$e';
+    } finally {
+      _restarting = false;
     }
+  }
+
+  /// 关掉当前连接并清掉协商状态（麦克风流保留，稍后重新挂上）
+  Future<void> _closePeer() async {
+    try {
+      await _pc?.close();
+    } catch (_) {}
+    _pc = null;
+    _offerSent = false;
+    _offerSdp = null;
+    _answerSent = false;
+    _remoteSet = false;
+    _answerReceived = false;
+    _pendingCands.clear();
+    _offerTimer?.cancel();
+    _offerTimer = null;
   }
 
   Future<void> _onAnswer(Map<String, dynamic> d) async {
@@ -843,6 +890,7 @@ class CallManager extends ChangeNotifier {
     _pc?.close();
     _pc = null;
     _offerSent = false;
+    _offerSdp = null;
     _offerTimer?.cancel();
     _offerTimer = null;
     _answerReceived = false;
@@ -878,6 +926,7 @@ class CallManager extends ChangeNotifier {
     endReason = '';
     audioHint = '';
     _offerSent = false;
+    _offerSdp = null;
   }
 
   @override
