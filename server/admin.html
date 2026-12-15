@@ -562,13 +562,19 @@
 
       <div class="panel">
         <h2>邮局（SMTP）</h2>
-        <div class="hint">填你自己邮局的发信参数。465 端口用 SSL，587 端口用 STARTTLS；改完立刻生效，不用重启。
+        <div class="hint">填邮局帮助页「对接发件」里的那几项。加密方式按端口选：<b>25 / 2525 选 STARTTLS</b>，<b>465 选 SSL</b>；拿不准就用「自动」。
+          用户名要<b>整段复制</b>（中间有 <code>/</code> 也算，不要只取后半段），密码用邮局生成的 <b>SMTP 密钥</b>，不是登录密码。改完立刻生效，不用重启。
           <span id="mailStat" style="color:var(--dim)"></span></div>
         <div class="row" style="margin-top:14px;flex-wrap:wrap;gap:12px">
           <div style="width:240px"><label>SMTP 服务器</label><input id="smtpHost" placeholder="smtp.yourdomain.com"></div>
-          <div style="width:100px"><label>端口</label><input id="smtpPort" type="number" placeholder="465"></div>
+          <div style="width:100px"><label>端口</label><input id="smtpPort" type="number" placeholder="2525 或 465"></div>
           <div style="width:130px"><label>加密方式</label>
-            <select id="smtpTls"><option value="ssl">SSL</option><option value="starttls">STARTTLS</option><option value="none">不加密</option></select>
+            <select id="smtpTls">
+              <option value="auto">自动（按端口判断）</option>
+              <option value="starttls">STARTTLS（25 / 2525）</option>
+              <option value="ssl">SSL（465）</option>
+              <option value="none">不加密</option>
+            </select>
           </div>
           <div style="width:200px"><label>发信账号</label><input id="smtpUser" placeholder="noreply@yourdomain.com"></div>
           <div style="width:200px"><label>授权码 / 密码</label><input id="smtpPass" type="password" placeholder="不填表示不修改"></div>

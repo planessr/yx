@@ -17,14 +17,14 @@ import (
 // 邮局配置存在设置表里，管理面板上改，改完立刻生效，不用重启也不用登服务器。
 
 type MailConfig struct {
-	Host      string `json:"host"`
-	Port      int    `json:"port"`
-	TLS       string `json:"tls"` // ssl / starttls / none
-	User      string `json:"user"`
-	Pass      string `json:"pass"`
-	From      string `json:"from"`
-	FromName  string `json:"from_name"`
-	DailyLimit int   `json:"daily_limit"`
+	Host       string `json:"host"`
+	Port       int    `json:"port"`
+	TLS        string `json:"tls"` // ssl / starttls / none
+	User       string `json:"user"`
+	Pass       string `json:"pass"`
+	From       string `json:"from"`
+	FromName   string `json:"from_name"`
+	DailyLimit int    `json:"daily_limit"`
 }
 
 func (s *Server) mailConfig() MailConfig {
@@ -33,7 +33,7 @@ func (s *Server) mailConfig() MailConfig {
 	cfg := MailConfig{
 		Host:       s.store.SettingGet("smtp_host", ""),
 		Port:       port,
-		TLS:        s.store.SettingGet("smtp_tls", "ssl"),
+		TLS:        s.store.SettingGet("smtp_tls", "auto"),
 		User:       s.store.SettingGet("smtp_user", ""),
 		Pass:       s.store.SettingGet("smtp_pass", ""),
 		From:       s.store.SettingGet("smtp_from", ""),
@@ -108,85 +108,166 @@ func (s *Server) sendMail(to, subject, html string) error {
 	sb.WriteString("\r\n")
 	sb.WriteString(html)
 
+	if err := smtpDeliver(cfg, to, sb.String()); err != nil {
+		return err
+	}
+	s.mailCountOne()
+	return nil
+}
+
+// 加密方式：ssl（465 一上来就加密）/ starttls（25、2525 先连再升级）/ none（不强制）
+// 面板里存的是用户选的词，这里统一成上面三种，认不出来的按端口猜。
+func mailMode(cfg MailConfig) string {
+	switch strings.ToLower(strings.TrimSpace(cfg.TLS)) {
+	case "ssl", "smtps", "implicit", "465":
+		return "ssl"
+	case "none", "no", "plain", "不加密":
+		return "none"
+	case "starttls", "tls", "start", "2525", "587":
+		return "starttls"
+	}
+	if cfg.Port == 465 {
+		return "ssl"
+	}
+	return "starttls"
+}
+
+// 跟邮局打招呼时自报的域名。用 localhost 有的邮局直接拒，用发件地址的域名最稳。
+func heloName(cfg MailConfig) string {
+	if i := strings.LastIndex(cfg.From, "@"); i >= 0 && i+1 < len(cfg.From) {
+		if d := strings.TrimSpace(cfg.From[i+1:]); d != "" {
+			return d
+		}
+	}
+	return cfg.Host
+}
+
+// LOGIN 认证：Postal 这类邮局常用，Go 标准库只自带 PLAIN
+type loginAuth struct{ user, pass string }
+
+func (a *loginAuth) Start(*smtp.ServerInfo) (string, []byte, error) {
+	return "LOGIN", nil, nil
+}
+
+func (a *loginAuth) Next(fromServer []byte, more bool) ([]byte, error) {
+	if !more {
+		return nil, nil
+	}
+	q := strings.ToLower(string(fromServer))
+	switch {
+	case strings.Contains(q, "username"), strings.Contains(q, "user"):
+		return []byte(a.user), nil
+	case strings.Contains(q, "password"), strings.Contains(q, "pass"):
+		return []byte(a.pass), nil
+	}
+	return nil, fmt.Errorf("认证时看不懂邮局的提问：%s", strings.TrimSpace(string(fromServer)))
+}
+
+// 按邮局声明的机制挑一种：有 PLAIN 用 PLAIN，只有 LOGIN 就用 LOGIN
+func pickAuth(cfg MailConfig, mechs string) smtp.Auth {
+	up := strings.ToUpper(mechs)
+	if strings.TrimSpace(mechs) == "" || strings.Contains(up, "PLAIN") {
+		return smtp.PlainAuth("", cfg.User, cfg.Pass, cfg.Host)
+	}
+	if strings.Contains(up, "LOGIN") {
+		return &loginAuth{user: cfg.User, pass: cfg.Pass}
+	}
+	return nil
+}
+
+// 把底层报错翻成人能直接照做的话
+func smtpErrHint(err error) error {
+	low := strings.ToLower(err.Error())
+	switch {
+	case strings.Contains(low, "certificate") || strings.Contains(low, "x509"):
+		return fmt.Errorf("%v（证书没验过：主机名要填邮局给的域名，填 IP 会这样）", err)
+	case strings.Contains(low, "timeout") || strings.Contains(low, "refused") ||
+		strings.Contains(low, "no route") || strings.Contains(low, "unreachable"):
+		return fmt.Errorf("%v（连不上：主机端口要照邮局帮助页填，服务器出站要放行这个端口）", err)
+	case strings.Contains(low, "first record does not look like a tls handshake") ||
+		strings.Contains(low, "tls handshake") || strings.Contains(low, "server gave http response"):
+		return fmt.Errorf("%v（这个端口不是 SSL 直连：25 / 2525 请把加密方式改成 STARTTLS，465 才用 SSL）", err)
+	case strings.Contains(low, "535") || strings.Contains(low, "authentication") ||
+		strings.Contains(low, "auth failed") || strings.Contains(low, "credentials"):
+		return fmt.Errorf("%v（认证没过：用户名要整段复制邮局帮助页上的那串，密码用邮局生成的 SMTP 密钥，不是登录密码）", err)
+	case strings.Contains(low, "eof") || strings.Contains(low, "reset"):
+		return fmt.Errorf("%v（连上就被断开：多数是加密方式选错了，465 选 SSL、25/2525 选 STARTTLS）", err)
+	}
+	return err
+}
+
+// 真正连邮局把信投出去
+func smtpDeliver(cfg MailConfig, to, msg string) error {
 	addr := net.JoinHostPort(cfg.Host, strconv.Itoa(cfg.Port))
-	var auth smtp.Auth
-	if cfg.User != "" {
-		auth = smtp.PlainAuth("", cfg.User, cfg.Pass, cfg.Host)
+	mode := mailMode(cfg)
+
+	var conn net.Conn
+	var err error
+	if mode == "ssl" {
+		d := &net.Dialer{Timeout: 12 * time.Second}
+		conn, err = tls.DialWithDialer(d, "tcp", addr, &tls.Config{
+			ServerName: cfg.Host,
+			MinVersion: tls.VersionTLS12,
+		})
+	} else {
+		conn, err = net.DialTimeout("tcp", addr, 12*time.Second)
+	}
+	if err != nil {
+		return smtpErrHint(fmt.Errorf("连不上邮局 %s：%v", addr, err))
+	}
+	defer conn.Close()
+	_ = conn.SetDeadline(time.Now().Add(40 * time.Second))
+
+	c, err := smtp.NewClient(conn, cfg.Host)
+	if err != nil {
+		return smtpErrHint(fmt.Errorf("跟邮局握手失败：%v", err))
+	}
+	defer func() { _ = c.Quit() }()
+
+	if err := c.Hello(heloName(cfg)); err != nil {
+		return fmt.Errorf("邮局不接受我们的机器名（EHLO %s）：%v", heloName(cfg), err)
 	}
 
-	switch strings.ToLower(cfg.TLS) {
-	case "ssl":
-		conn, err := tls.DialWithDialer(&net.Dialer{Timeout: 12 * time.Second},
-			"tcp", addr, &tls.Config{ServerName: cfg.Host, MinVersion: tls.VersionTLS12})
-		if err != nil {
-			return fmt.Errorf("连不上邮局：%v", err)
-		}
-		c, err := smtp.NewClient(conn, cfg.Host)
-		if err != nil {
-			_ = conn.Close()
-			return fmt.Errorf("握手失败：%v", err)
-		}
-		defer func() { _ = c.Quit(); _ = conn.Close() }()
-		if auth != nil {
-			if err := c.Auth(auth); err != nil {
-				return fmt.Errorf("账号密码不对：%v", err)
+	if mode != "ssl" {
+		ok, _ := c.Extension("STARTTLS")
+		if ok {
+			if err := c.StartTLS(&tls.Config{ServerName: cfg.Host, MinVersion: tls.VersionTLS12}); err != nil {
+				return smtpErrHint(fmt.Errorf("STARTTLS 升级失败：%v", err))
 			}
+		} else if mode == "starttls" {
+			return fmt.Errorf("邮局在 %d 端口没提供 STARTTLS：确认端口填对了；如果邮局给的是 465，加密方式请改成 SSL", cfg.Port)
 		}
-		if err := c.Mail(from); err != nil {
-			return err
-		}
-		if err := c.Rcpt(to); err != nil {
-			return fmt.Errorf("收件人被拒：%v", err)
-		}
-		w, err := c.Data()
-		if err != nil {
-			return err
-		}
-		if _, err := w.Write([]byte(sb.String())); err != nil {
-			return err
-		}
-		if err := w.Close(); err != nil {
-			return err
-		}
-		s.mailCountOne()
-		return nil
-	default: // starttls / none
-		c, err := smtp.Dial(addr)
-		if err != nil {
-			return fmt.Errorf("连不上邮局：%v", err)
-		}
-		defer func() { _ = c.Quit() }()
-		if ok, _ := c.Extension("STARTTLS"); ok && strings.ToLower(cfg.TLS) != "none" {
-			if err := c.StartTLS(&tls.Config{ServerName: cfg.Host}); err != nil {
-				return fmt.Errorf("STARTTLS 失败：%v", err)
-			}
-		}
-		if auth != nil {
-			if ok, _ := c.Extension("AUTH"); ok {
-				if err := c.Auth(auth); err != nil {
-					return fmt.Errorf("账号密码不对：%v", err)
-				}
-			}
-		}
-		if err := c.Mail(from); err != nil {
-			return err
-		}
-		if err := c.Rcpt(to); err != nil {
-			return fmt.Errorf("收件人被拒：%v", err)
-		}
-		w, err := c.Data()
-		if err != nil {
-			return err
-		}
-		if _, err := w.Write([]byte(sb.String())); err != nil {
-			return err
-		}
-		if err := w.Close(); err != nil {
-			return err
-		}
-		s.mailCountOne()
-		return nil
 	}
+
+	if cfg.User != "" {
+		if ok, mechs := c.Extension("AUTH"); ok {
+			a := pickAuth(cfg, mechs)
+			if a == nil {
+				return fmt.Errorf("邮局要求的认证方式不认识（%s），一般是 PLAIN 或 LOGIN", mechs)
+			}
+			if err := c.Auth(a); err != nil {
+				return fmt.Errorf("认证失败（%v）：用户名要整段复制（中间有 / 也算），密码用邮局生成的 SMTP 密钥，不是登录密码", err)
+			}
+		}
+	}
+
+	if err := c.Mail(cfg.From); err != nil {
+		return fmt.Errorf("发件地址被拒（%s）：这个域名要在邮局里验证通过：%v", cfg.From, err)
+	}
+	if err := c.Rcpt(to); err != nil {
+		return fmt.Errorf("收件人被拒（%s）：%v", to, err)
+	}
+	w, err := c.Data()
+	if err != nil {
+		return fmt.Errorf("邮局不收这封信：%v", err)
+	}
+	if _, err := w.Write([]byte(msg)); err != nil {
+		return fmt.Errorf("写正文失败：%v", err)
+	}
+	if err := w.Close(); err != nil {
+		return fmt.Errorf("投递失败：%v", err)
+	}
+	return nil
 }
 
 // ==================== 邮件模板 ====================
