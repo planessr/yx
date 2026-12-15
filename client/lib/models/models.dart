@@ -257,6 +257,7 @@ class Message {
     if (type == 'audio') return '[语音]';
     if (type == 'file') return '[文件] ${media?.name ?? ''}'.trim();
     if (type == 'call') return CallRecord.previewOf(text);
+    if (type == 'sticker') return '[贴纸]';
     return text;
   }
 }

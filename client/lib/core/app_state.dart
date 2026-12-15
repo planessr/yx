@@ -1518,6 +1518,64 @@ class AppState extends ChangeNotifier {
 
   /// 发送附件。[kind] 取 image / video / audio / file。
   /// [original] 只在图片上生效，为 true 表示按原图发送。
+  /// 发一张贴纸。正文只放贴纸编号，素材在两边 App 里，不占存储也不走流量。
+  Future<void> sendSticker(
+    int chatId,
+    String stickerId, {
+    int replyTo = 0,
+  }) async {
+    if (stickerId.isEmpty) return;
+    final clientId = 'c${DateTime.now().microsecondsSinceEpoch}';
+    final list = messages[chatId] ??= [];
+    final temp = Message(
+      id: 0,
+      chatId: chatId,
+      senderId: me!.id,
+      clientMsgId: clientId,
+      type: 'sticker',
+      text: stickerId,
+      replyTo: replyTo,
+      createdAt: DateTime.now().millisecondsSinceEpoch,
+      status: MsgStatus.sending,
+    );
+    list.add(temp);
+    notifyListeners();
+
+    try {
+      final saved = await api.sendMessage(
+        chatId,
+        stickerId,
+        clientMsgId: clientId,
+        replyTo: replyTo,
+        type: 'sticker',
+      );
+      SendFeedback.play();
+      final i = list.indexWhere((x) => x.clientMsgId == clientId);
+      if (i >= 0) list[i] = saved;
+      final ci = chats.indexWhere((c) => c.id == chatId);
+      if (ci >= 0) {
+        chats[ci] = chats[ci].copyWith(
+          lastMessage: saved,
+          updatedAt: saved.createdAt,
+        );
+      }
+      notifyListeners();
+    } catch (e) {
+      final why = _whyOf(e);
+      final i = list.indexWhere((x) => x.clientMsgId == clientId);
+      if (i >= 0) {
+        if (_isBlockedReason(why)) {
+          list.removeAt(i);
+        } else {
+          list[i] = list[i].copyWith(status: MsgStatus.failed);
+        }
+      }
+      lastError = why;
+      notifyListeners();
+      throw ApiException(why);
+    }
+  }
+
   Future<void> sendMedia(
     int chatId,
     File file, {

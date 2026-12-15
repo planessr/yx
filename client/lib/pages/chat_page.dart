@@ -14,6 +14,7 @@ import 'package:speech_to_text/speech_recognition_result.dart';
 import 'package:speech_to_text/speech_to_text.dart';
 
 import '../core/call_record.dart';
+import '../core/stickers.dart';
 import '../core/app_state.dart';
 import '../core/native_bridge.dart';
 import '../core/theme.dart';
@@ -109,6 +110,7 @@ class _ChatPageState extends State<ChatPage> {
 
   /// emoji 面板展开
   bool _emojiOpen = false;
+  int _panelTab = 0;
 
   /// 按住说话的整个过程（含中途切成转文字）
   bool _holding = false;
@@ -546,6 +548,7 @@ class _ChatPageState extends State<ChatPage> {
 
   Widget _bubble(Message m, Chat chat) {
     if (m.type == 'call') return _callTile(m);
+    if (m.type == 'sticker') return _stickerBubble(m);
     final mine = m.senderId == widget.app.me?.id;
     final peerRead = widget.app.peerLastRead[chat.id] ?? 0;
     final read = mine && m.id != 0 && m.id <= peerRead;
@@ -1948,33 +1951,177 @@ class _ChatPageState extends State<ChatPage> {
     '🍺',
   ];
 
+  /// 贴纸气泡：没有底色、没有气泡边，就是一张贴纸加时间
+  Widget _stickerBubble(Message m) {
+    final mine = m.senderId == widget.app.me?.id;
+    final peer = widget.chat.peer;
+    const avatarSize = 30.0;
+    final avatar = mine
+        ? UserAvatar(
+            name: widget.app.me?.nickname ?? '我',
+            id: widget.app.me?.id ?? 0,
+            size: avatarSize,
+            avatar: widget.app.me?.avatar ?? '',
+          )
+        : _isTeam
+        ? TeamAvatar(size: avatarSize + 4)
+        : UserAvatar(
+            name: peer?.nickname ?? widget.chat.title,
+            id: peer?.id ?? widget.chat.id,
+            size: avatarSize,
+            avatar: peer?.avatar ?? '',
+          );
+
+    return Row(
+      mainAxisAlignment: mine ? MainAxisAlignment.end : MainAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.end,
+      children: [
+        if (!mine) ...[avatar, const SizedBox(width: 6)],
+        Flexible(
+          child: Builder(
+            builder: (bubbleCtx) => _tagBubble(
+              m,
+              bubbleCtx,
+              Padding(
+                padding: const EdgeInsets.only(bottom: 6),
+                child: Column(
+                  crossAxisAlignment: mine
+                      ? CrossAxisAlignment.end
+                      : CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    stickerImage(m.text),
+                    Padding(
+                      padding: const EdgeInsets.only(top: 1, right: 4, left: 4),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            bubbleTime(m.createdAt),
+                            style: TextStyle(
+                              fontSize: 10.5,
+                              color: const Color(0xFF9AA3AF),
+                            ),
+                          ),
+                          if (mine) ...[
+                            const SizedBox(width: 4),
+                            _statusIcon(m, false),
+                          ],
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+        if (mine) ...[const SizedBox(width: 6), avatar],
+      ],
+    );
+  }
+
+  Future<void> _sendSticker(String id) async {
+    HapticFeedback.selectionClick();
+    try {
+      await widget.app.sendSticker(widget.chat.id, id);
+    } catch (e) {
+      if (!mounted) return;
+      _toast(widget.app.errText(e));
+    }
+  }
+
   Widget _emojiPanel() {
     return Container(
-      height: 232,
+      height: 252,
       margin: const EdgeInsets.only(top: 8),
-      child: GridView.builder(
-        padding: const EdgeInsets.symmetric(vertical: 6),
-        gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-          crossAxisCount: 8,
-          mainAxisSpacing: 4,
-          crossAxisSpacing: 4,
-        ),
-        itemCount: _emojis.length,
-        itemBuilder: (context, i) {
-          final e = _emojis[i];
-          return GestureDetector(
-            onTap: () {
-              final t = _input.text;
-              _input.text = t + e;
-              _input.selection = TextSelection.collapsed(
-                offset: _input.text.length,
-              );
-              setState(() {});
-            },
-            child: Center(child: Text(e, style: const TextStyle(fontSize: 24))),
-          );
-        },
+      child: Column(
+        children: [
+          Row(
+            children: [
+              _panelTabBtn('表情', 0),
+              const SizedBox(width: 6),
+              _panelTabBtn('贴纸', 1),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Expanded(child: _panelTab == 0 ? _emojiGrid() : _stickerGrid()),
+        ],
       ),
+    );
+  }
+
+  Widget _panelTabBtn(String label, int index) {
+    final on = _panelTab == index;
+    return GestureDetector(
+      onTap: () => setState(() => _panelTab = index),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+        decoration: BoxDecoration(
+          color: on ? Yx.accent(context).withValues(alpha: 0.14) : null,
+          borderRadius: BorderRadius.circular(11),
+        ),
+        child: Text(
+          label,
+          style: TextStyle(
+            fontSize: 12.5,
+            fontWeight: on ? FontWeight.w600 : FontWeight.w400,
+            color: on ? Yx.accent(context) : Yx.dim(context),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _emojiGrid() {
+    return GridView.builder(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+        crossAxisCount: 8,
+        mainAxisSpacing: 4,
+        crossAxisSpacing: 4,
+      ),
+      itemCount: _emojis.length,
+      itemBuilder: (context, i) {
+        final e = _emojis[i];
+        return GestureDetector(
+          onTap: () {
+            final t = _input.text;
+            _input.text = t + e;
+            _input.selection = TextSelection.collapsed(
+              offset: _input.text.length,
+            );
+            setState(() {});
+          },
+          child: Center(child: Text(e, style: const TextStyle(fontSize: 24))),
+        );
+      },
+    );
+  }
+
+  Widget _stickerGrid() {
+    return GridView.builder(
+      padding: const EdgeInsets.symmetric(vertical: 2),
+      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+        crossAxisCount: 4,
+        mainAxisSpacing: 6,
+        crossAxisSpacing: 6,
+      ),
+      itemCount: kStickers.length,
+      itemBuilder: (context, i) {
+        final st = kStickers[i];
+        return GestureDetector(
+          onTap: () => _sendSticker(st.id),
+          child: Tooltip(
+            message: st.name,
+            child: Image.asset(
+              st.asset,
+              fit: BoxFit.contain,
+              filterQuality: FilterQuality.medium,
+            ),
+          ),
+        );
+      },
     );
   }
 
@@ -2446,6 +2593,8 @@ class _ChatPageState extends State<ChatPage> {
         return '[文件] ${m.media?.name ?? ''}'.trim();
       case 'call':
         return '[通话]';
+      case 'sticker':
+        return '[贴纸]';
       default:
         return m.text.replaceAll('\n', ' ');
     }
