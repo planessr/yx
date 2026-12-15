@@ -144,6 +144,9 @@ class _NotificationPageState extends State<NotificationPage> {
     String? offLabel,
     Future<void> Function()? onOff,
   }) async {
+    // 弹层里的选中态自己记：current 是打开那一刻的快照，
+    // 只靠外层 setState 是刷不动弹层的，圆点会一直停在上一次的选择上
+    var selected = current;
     await showModalBottomSheet<void>(
       context: context,
       backgroundColor: Colors.transparent,
@@ -183,8 +186,8 @@ class _NotificationPageState extends State<NotificationPage> {
                   for (final s in items)
                     InkWell(
                       onTap: () async {
+                        setSheet(() => selected = s.id as String);
                         await onPick(s.id as String);
-                        setSheet(() {});
                         if (mounted) setState(() {});
                       },
                       child: Padding(
@@ -195,11 +198,11 @@ class _NotificationPageState extends State<NotificationPage> {
                         child: Row(
                           children: [
                             Icon(
-                              current == s.id
+                              selected == s.id
                                   ? Icons.radio_button_checked
                                   : Icons.radio_button_unchecked,
                               size: 20,
-                              color: current == s.id
+                              color: selected == s.id
                                   ? const Color(0xFF4C8B2B)
                                   : Yx.dim(context),
                             ),
@@ -213,7 +216,7 @@ class _NotificationPageState extends State<NotificationPage> {
                                 ),
                               ),
                             ),
-                            if (current == s.id)
+                            if (selected == s.id)
                               Text(
                                 '正在用',
                                 style: TextStyle(
@@ -230,6 +233,7 @@ class _NotificationPageState extends State<NotificationPage> {
                     Divider(height: 1, color: Yx.line(context)),
                     InkWell(
                       onTap: () async {
+                        setSheet(() => selected = '');
                         await onOff?.call();
                         if (mounted) setState(() {});
                         if (c.mounted) Navigator.pop(c);
