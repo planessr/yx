@@ -481,6 +481,7 @@ class CallManager extends ChangeNotifier {
     if (_pc == null) return;
     await _pc!.setRemoteDescription(RTCSessionDescription(sdp, 'offer'));
     _remoteSet = true;
+    await _flushCands();
     final answer = await _pc!.createAnswer({'offerToReceiveAudio': true});
     await _pc!.setLocalDescription(answer);
     _answerSent = true;
@@ -513,21 +514,50 @@ class CallManager extends ChangeNotifier {
     _log('对方已应答，等待通道建立');
     try {
       await _pc!.setRemoteDescription(RTCSessionDescription(sdp, 'answer'));
+      _remoteSet = true;
+      await _flushCands();
     } catch (_) {}
   }
 
+  /// 还没设远端描述时先到的候选。
+  /// 以前这种直接 addCandidate 会抛异常然后被吞掉，候选就永久丢了：
+  /// 手机网络慢的时候一口气丢光，表现就是"一直正在接通"、最后超时。
+  final List<RTCIceCandidate> _pendingCands = [];
+
   Future<void> _onCandidate(Map<String, dynamic> d) async {
     final cand = d['candidate'] as String? ?? '';
-    if (cand.isEmpty || _pc == null) return;
+    if (cand.isEmpty) return;
+    final pc = _pc;
+    if (pc == null) return;
+    final c = RTCIceCandidate(
+      cand,
+      d['sdp_mid'] as String? ?? '',
+      (d['sdp_mline_index'] as num?)?.toInt() ?? 0,
+    );
+    // 远端描述还没设：先攒着，设完立刻补进去
+    if (!_remoteSet) {
+      if (_pendingCands.length < 60) _pendingCands.add(c);
+      return;
+    }
     try {
-      await _pc!.addCandidate(
-        RTCIceCandidate(
-          cand,
-          d['sdp_mid'] as String? ?? '',
-          (d['sdp_mline_index'] as num?)?.toInt() ?? 0,
-        ),
-      );
-    } catch (_) {}
+      await pc.addCandidate(c);
+    } catch (_) {
+      if (_pendingCands.length < 60) _pendingCands.add(c);
+    }
+  }
+
+  /// 远端描述设好之后，把攒下的候选补进连接
+  Future<void> _flushCands() async {
+    final pc = _pc;
+    if (pc == null || _pendingCands.isEmpty) return;
+    final list = List<RTCIceCandidate>.from(_pendingCands);
+    _pendingCands.clear();
+    for (final c in list) {
+      try {
+        await pc.addCandidate(c);
+      } catch (_) {}
+    }
+    _log('补上了 ${list.length} 条先到的候选');
   }
 
   // ---------------- 媒体 ----------------
@@ -819,6 +849,7 @@ class CallManager extends ChangeNotifier {
     _answerSent = false;
     _remoteSet = false;
     _earlyOffer = null;
+    _pendingCands.clear();
     _connectTimer?.cancel();
     _connectTimer = null;
     _acceptTimer?.cancel();
