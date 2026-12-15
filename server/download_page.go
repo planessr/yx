@@ -17,14 +17,14 @@ import (
 // 页面自带全部样式，不引用任何外部 CDN，断网也能打开。
 
 type downloadView struct {
-	Version  string
-	Date     string
-	Sha      string
-	ShortSha string
-	SizeMB   string
-	Notes    []string
+	Version   string
+	Date      string
+	Sha       string
+	ShortSha  string
+	SizeMB    string
+	Notes     []string
 	HasHosted bool
-	APKPath  string
+	APKPath   string
 }
 
 const downloadPageTpl = `<!DOCTYPE html>
@@ -246,6 +246,7 @@ func (s *Server) handleDownloadPage(w http.ResponseWriter, r *http.Request) {
 		log.Printf("[下载页] 渲染失败：%v", err)
 	}
 }
+
 // GET /api/v1/release  公开的版本信息（不需要登录）
 //
 // 独立下载页不放服务器上（国内服务器绑不了域名），页面和数据都在别处托管，
@@ -256,17 +257,43 @@ func (s *Server) handlePublicRelease(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	v := s.downloadViewData()
 	out := map[string]interface{}{
-		"version":  v.Version,
-		"date":     v.Date,
-		"sha":      v.Sha,
-		"size":     0,
-		"size_mb":  v.SizeMB,
-		"notes":    v.Notes,
-		"apk":      v.APKPath,
-		"hosted":   v.HasHosted,
+		"version": v.Version,
+		"date":    v.Date,
+		"sha":     v.Sha,
+		"size":    0,
+		"size_mb": v.SizeMB,
+		"notes":   v.Notes,
+		"apk":     v.APKPath,
+		"hosted":  v.HasHosted,
+		"via":     s.apkViaText(),
 	}
 	if rel := s.hostedRelease(); rel != nil {
 		out["size"] = rel.Size
 	}
 	ok(w, out)
+}
+
+// 安装包到底在哪：本机磁盘，还是对象存储。
+// 后台「安装包存储」配了 S3/COS 并且这一版确实推上去了，才算对象存储。
+type apkLocationKind int
+
+const (
+	apkOnServer apkLocationKind = iota
+	apkOnObject
+)
+
+func (s *Server) apkLocation() apkLocationKind {
+	key := s.store.GetSetting("release_key")
+	if key == "" || apkObj == nil || !apkObj.IsOn() {
+		return apkOnServer
+	}
+	return apkOnObject
+}
+
+// 给下载页用的文案：从哪儿下的
+func (s *Server) apkViaText() string {
+	if s.apkLocation() == apkOnObject {
+		return "object"
+	}
+	return "server"
 }
