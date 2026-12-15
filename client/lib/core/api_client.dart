@@ -348,6 +348,30 @@ class ApiClient {
     );
   }
 
+  // ---------- 一起养的萤火虫 ----------
+  Future<Map<String, dynamic>> petState(int chatId) async {
+    final j = await _request('GET', '/api/v1/chats/$chatId/pet');
+    return Map<String, dynamic>.from(j as Map);
+  }
+
+  Future<Map<String, dynamic>> petAction(int chatId, String kind) async {
+    final j = await _request(
+      'POST',
+      '/api/v1/chats/$chatId/pet/action',
+      body: {'kind': kind},
+    );
+    return Map<String, dynamic>.from(j as Map);
+  }
+
+  Future<Map<String, dynamic>> petName(int chatId, String name) async {
+    final j = await _request(
+      'POST',
+      '/api/v1/chats/$chatId/pet/name',
+      body: {'name': name},
+    );
+    return Map<String, dynamic>.from(j as Map);
+  }
+
   // ---------- 好友 ----------
 
   Future<List<User>> friends() async {

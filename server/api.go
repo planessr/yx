@@ -426,6 +426,10 @@ func (s *Server) deliverMessage(chatID, senderID int64, clientMsgID, typ, text s
 		msg.SenderAvatar = u.Avatar
 	}
 	s.hub.BroadcastChat(chatID, Event{Type: "message.new", Data: msg}, 0)
+	// 私聊里说话也算陪了萤火虫一会儿
+	if _, _, ok := s.store.petSlot(chatID, senderID); ok {
+		go s.store.petMessageExp(chatID)
+	}
 	return msg, nil
 }
 

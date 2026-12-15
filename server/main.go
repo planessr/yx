@@ -163,6 +163,11 @@ func main() {
 	// 双人小游戏的对局心跳（不落库）
 	mux.HandleFunc("POST /api/v1/chats/{id}/game", srv.authMiddleware(srv.handleGameRelay))
 
+	// 一起养的萤火虫：看状态、喂食/摸摸/逗它、改名
+	mux.HandleFunc("GET /api/v1/chats/{id}/pet", srv.authMiddleware(srv.handleGetPet))
+	mux.HandleFunc("POST /api/v1/chats/{id}/pet/action", srv.authMiddleware(srv.handlePetAction))
+	mux.HandleFunc("POST /api/v1/chats/{id}/pet/name", srv.authMiddleware(srv.handlePetName))
+
 	// 连麦配置：走不走自建中转服由这里决定
 	mux.HandleFunc("GET /api/v1/ice", srv.authMiddleware(func(w http.ResponseWriter, r *http.Request) {
 		srv.handleICE(w, r, uid(r))

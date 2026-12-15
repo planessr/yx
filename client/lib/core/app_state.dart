@@ -1064,6 +1064,35 @@ class AppState extends ChangeNotifier {
         final d = ev['data'] as Map<String, dynamic>? ?? {};
         onGameEvent?.call(d);
         break;
+      case 'pet':
+        // 另一半在那边喂了、摸了：这边页面也跟着变
+        final d = ev['data'] as Map<String, dynamic>? ?? {};
+        final cid = (d['chat_id'] as num?)?.toInt() ?? 0;
+        if (cid != 0) {
+          petEvent.value = d;
+          final old = pets[cid];
+          if (old != null) {
+            pets[cid] = PetState(
+              chatId: cid,
+              name: d['name'] as String? ?? old.name,
+              exp: (d['exp'] as num?)?.toInt() ?? old.exp,
+              level: (d['level'] as num?)?.toInt() ?? old.level,
+              cur: old.cur,
+              need: old.need,
+              vibe: (d['vibe'] as num?)?.toInt() ?? old.vibe,
+              streak: (d['streak'] as num?)?.toInt() ?? old.streak,
+              days: old.days,
+              feedsLeft: old.feedsLeft,
+              playsLeft: old.playsLeft,
+              canTouch: old.canTouch,
+              touchLeftMs: old.touchLeftMs,
+              gain: (d['gain'] as num?)?.toInt() ?? 0,
+              stage: old.stage,
+            );
+            notifyListeners();
+          }
+        }
+        break;
       case 'message.replace':
         final d = ev['data'] as Map<String, dynamic>;
         final cid = (d['chat_id'] as num).toInt();
@@ -1556,6 +1585,38 @@ class AppState extends ChangeNotifier {
       final v = p.getInt(k);
       if (id != null && v != null && v > 0) chatFirstAt[id] = v;
     }
+  }
+
+  /// 每个私聊里养的那只萤火虫（按会话缓着，进页面先拿服务端的）
+  final Map<int, PetState> pets = {};
+
+  /// 别人动了萤火虫时的通知，养成页面订阅它做动画
+  final ValueNotifier<Map<String, dynamic>?> petEvent =
+      ValueNotifier<Map<String, dynamic>?>(null);
+
+  Future<PetState> loadPet(int chatId) async {
+    final j = await api.petState(chatId);
+    final p = PetState.fromJson(j);
+    pets[chatId] = p;
+    notifyListeners();
+    return p;
+  }
+
+  /// 喂食 / 摸摸 / 逗它玩，返回动完之后的完整状态
+  Future<PetState> petAction(int chatId, String kind) async {
+    final j = await api.petAction(chatId, kind);
+    final p = PetState.fromJson(j);
+    pets[chatId] = p;
+    notifyListeners();
+    return p;
+  }
+
+  Future<PetState> renamePet(int chatId, String name) async {
+    final j = await api.petName(chatId, name);
+    final p = PetState.fromJson(j);
+    pets[chatId] = p;
+    notifyListeners();
+    return p;
   }
 
   /// 对局事件回调：跳一跳页面进来时挂上，退出时置空

@@ -27,7 +27,7 @@ import '../widgets/user_avatar.dart';
 import 'image_viewer_page.dart';
 import 'video_player_page.dart';
 import 'forward_sheet.dart';
-import 'jump_game_page.dart';
+import 'games_hub_page.dart';
 import '../widgets/yx_toast.dart';
 import '../widgets/frosted_action_menu.dart';
 import '../widgets/quoted_bubble.dart';
@@ -413,18 +413,14 @@ class _ChatPageState extends State<ChatPage> {
                                             color: Color(0xFF9AA3AF),
                                           ),
                                         ),
-                                        if (widget
-                                                .app
-                                                .chatFirstAt[chat.id] !=
+                                        if (widget.app.chatFirstAt[chat.id] !=
                                             0)
                                           Padding(
                                             padding: const EdgeInsets.only(
                                               top: 4,
                                             ),
                                             child: _anniversary(
-                                              widget
-                                                  .app
-                                                  .chatFirstAt[chat.id]!,
+                                              widget.app.chatFirstAt[chat.id]!,
                                             ),
                                           ),
                                       ],
@@ -625,82 +621,83 @@ class _ChatPageState extends State<ChatPage> {
                 bubbleCtx,
                 Column(
                   mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment:
-                      mine ? CrossAxisAlignment.end : CrossAxisAlignment.start,
+                  crossAxisAlignment: mine
+                      ? CrossAxisAlignment.end
+                      : CrossAxisAlignment.start,
                   children: [
-                Container(
-                  key: ValueKey('bubble-${m.id}-${m.clientMsgId}'),
-                  margin: const EdgeInsets.only(bottom: 6),
-                  padding: isMedia
-                      ? const EdgeInsets.all(4)
-                      : isVoice
-                      ? const EdgeInsets.fromLTRB(10, 8, 10, 6)
-                      : const EdgeInsets.fromLTRB(12, 8, 10, 6),
-                  decoration: BoxDecoration(
-                    color: mine ? Yx.bubbleIn(context) : kBrand,
-                    borderRadius: BorderRadius.only(
-                      topLeft: const Radius.circular(18),
-                      topRight: const Radius.circular(18),
-                      bottomLeft: Radius.circular(mine ? 18 : 5),
-                      bottomRight: Radius.circular(mine ? 5 : 18),
-                    ),
-                    boxShadow: [
-                      BoxShadow(
-                        color: Colors.black.withValues(alpha: 0.03),
-                        blurRadius: 3,
-                        offset: const Offset(0, 1),
-                      ),
-                    ],
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.end,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      if (m.replyTo > 0) _quoteBlock(m, mine),
-                      if (isMedia)
-                        _mediaContent(m, mine, bubbleCtx)
-                      else if (isVoice)
-                        _voiceContent(m, mine, bubbleCtx)
-                      else if (m.type == 'location')
-                        _locationContent(m, mine)
-                      else
-                        Text(
-                          m.text,
-                          style: TextStyle(
-                            fontSize: 15.5,
-                            height: 1.35,
-                            color: mine ? Yx.fg(context) : kBrandInk,
-                          ),
+                    Container(
+                      key: ValueKey('bubble-${m.id}-${m.clientMsgId}'),
+                      margin: const EdgeInsets.only(bottom: 6),
+                      padding: isMedia
+                          ? const EdgeInsets.all(4)
+                          : isVoice
+                          ? const EdgeInsets.fromLTRB(10, 8, 10, 6)
+                          : const EdgeInsets.fromLTRB(12, 8, 10, 6),
+                      decoration: BoxDecoration(
+                        color: mine ? Yx.bubbleIn(context) : kBrand,
+                        borderRadius: BorderRadius.only(
+                          topLeft: const Radius.circular(18),
+                          topRight: const Radius.circular(18),
+                          bottomLeft: Radius.circular(mine ? 18 : 5),
+                          bottomRight: Radius.circular(mine ? 5 : 18),
                         ),
-                      Padding(
-                        padding: isMedia
-                            ? const EdgeInsets.fromLTRB(6, 2, 6, 2)
-                            : EdgeInsets.zero,
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
+                        boxShadow: [
+                          BoxShadow(
+                            color: Colors.black.withValues(alpha: 0.03),
+                            blurRadius: 3,
+                            offset: const Offset(0, 1),
+                          ),
+                        ],
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.end,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (m.replyTo > 0) _quoteBlock(m, mine),
+                          if (isMedia)
+                            _mediaContent(m, mine, bubbleCtx)
+                          else if (isVoice)
+                            _voiceContent(m, mine, bubbleCtx)
+                          else if (m.type == 'location')
+                            _locationContent(m, mine)
+                          else
                             Text(
-                              m.editedAt > 0
-                                  ? '${bubbleTime(m.createdAt)} · 已编辑'
-                                  : bubbleTime(m.createdAt),
+                              m.text,
                               style: TextStyle(
-                                fontSize: 10.5,
-                                color: mine
-                                    ? const Color(0xFF9AA3AF)
-                                    : kBrandInk.withValues(alpha: 0.62),
+                                fontSize: 15.5,
+                                height: 1.35,
+                                color: mine ? Yx.fg(context) : kBrandInk,
                               ),
                             ),
-                            if (mine) ...[
-                              const SizedBox(width: 4),
-                              _statusIcon(m, read),
-                            ],
-                          ],
-                        ),
+                          Padding(
+                            padding: isMedia
+                                ? const EdgeInsets.fromLTRB(6, 2, 6, 2)
+                                : EdgeInsets.zero,
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(
+                                  m.editedAt > 0
+                                      ? '${bubbleTime(m.createdAt)} · 已编辑'
+                                      : bubbleTime(m.createdAt),
+                                  style: TextStyle(
+                                    fontSize: 10.5,
+                                    color: mine
+                                        ? const Color(0xFF9AA3AF)
+                                        : kBrandInk.withValues(alpha: 0.62),
+                                  ),
+                                ),
+                                if (mine) ...[
+                                  const SizedBox(width: 4),
+                                  _statusIcon(m, read),
+                                ],
+                              ],
+                            ),
+                          ),
+                        ],
                       ),
-                    ],
-                  ),
-                ),
-                if (m.reactions.isNotEmpty) _reactionChips(m, mine),
+                    ),
+                    if (m.reactions.isNotEmpty) _reactionChips(m, mine),
                   ],
                 ),
               ),
@@ -2002,9 +1999,11 @@ class _ChatPageState extends State<ChatPage> {
     final start = DateTime.fromMillisecondsSinceEpoch(firstAt);
     final now = DateTime.now();
     final days =
-        DateTime(now.year, now.month, now.day)
-            .difference(DateTime(start.year, start.month, start.day))
-            .inDays +
+        DateTime(
+          now.year,
+          now.month,
+          now.day,
+        ).difference(DateTime(start.year, start.month, start.day)).inDays +
         1;
     if (days <= 0) return const SizedBox.shrink();
     final milestone = days % 100 == 0;
@@ -2118,7 +2117,8 @@ class _ChatPageState extends State<ChatPage> {
                         height: 46,
                         alignment: Alignment.center,
                         decoration: BoxDecoration(
-                          color: (m.reactions[e] ?? const <int>[]).contains(myId)
+                          color:
+                              (m.reactions[e] ?? const <int>[]).contains(myId)
                               ? kBrand.withValues(alpha: 0.2)
                               : Yx.chip(context),
                           borderRadius: BorderRadius.circular(13),
@@ -3244,11 +3244,11 @@ class _ChatPageState extends State<ChatPage> {
                   ),
                   _attachItem(
                     Icons.sports_esports_rounded,
-                    '跳一跳',
+                    '游戏',
                     const Color(0xFF3FA9C9),
                     () {
                       Navigator.pop(ctx);
-                      _openJumpGame();
+                      _openGames();
                     },
                   ),
                 ],
@@ -3260,18 +3260,17 @@ class _ChatPageState extends State<ChatPage> {
     );
   }
 
-  /// 两个人一起跳一跳
-  void _openJumpGame() {
+  /// 游戏中心：跳绳、一起养萤火虫都在里面
+  void _openGames() {
     if (_isTeam) {
       _toast('公告频道玩不了这个');
       return;
     }
     Navigator.of(context).push(
       MaterialPageRoute(
-        builder: (_) => JumpGamePage(
+        builder: (_) => GamesHubPage(
           app: widget.app,
-          chatId: widget.chat.id,
-          myName: widget.app.me?.nickname ?? '我',
+          chat: widget.chat,
           peerName: widget.chat.peer?.nickname ?? widget.chat.title,
         ),
       ),

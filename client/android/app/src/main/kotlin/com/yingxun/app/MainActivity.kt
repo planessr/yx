@@ -186,6 +186,22 @@ class MainActivity : FlutterActivity() {
                         result.success(openMapAt(lat, lng, label))
                     }
 
+                    // 小游戏音效：音色是本地现合成的，单纯按名字播一下就完事
+                    "sfxWarm" -> {
+                        Sfx.warm(this)
+                        result.success(true)
+                    }
+
+                    "sfxPlay" -> {
+                        Sfx.play(this, call.argument<String>("name").orEmpty())
+                        result.success(true)
+                    }
+
+                    "sfxMute" -> {
+                        Sfx.setMuted(call.argument<Boolean>("muted") ?: false)
+                        result.success(true)
+                    }
+
                     "enterPip" -> result.success(enterPipNow())
 
                     "setCallActive" -> {

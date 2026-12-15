@@ -401,3 +401,32 @@ class NativeBridge {
     }
   }
 }
+
+/// 小游戏音效：安卓侧现合成、SoundPool 播放，其它平台静默跳过。
+class Sfx {
+  static const MethodChannel _channel = MethodChannel('com.yingxun.im/service');
+
+  static bool get _ok => NativeBridge.supported;
+
+  /// 进游戏页面先热一下，避免第一下点击没声音
+  static Future<void> warm() async {
+    if (!_ok) return;
+    try {
+      await _channel.invokeMethod('sfxWarm');
+    } catch (_) {}
+  }
+
+  static Future<void> play(String name) async {
+    if (!_ok) return;
+    try {
+      await _channel.invokeMethod('sfxPlay', {'name': name});
+    } catch (_) {}
+  }
+
+  static Future<void> mute(bool v) async {
+    if (!_ok) return;
+    try {
+      await _channel.invokeMethod('sfxMute', {'muted': v});
+    } catch (_) {}
+  }
+}

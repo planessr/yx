@@ -391,3 +391,60 @@ class FriendRequest {
         : User.fromJson(j['peer'] as Map<String, dynamic>),
   );
 }
+
+/// 一起养的萤火虫：两个人共养一只，成长值和心情都存在服务端
+class PetState {
+  final int chatId;
+  final String name;
+  final int exp;
+  final int level;
+  final int cur; // 这一级已经攒了多少
+  final int need; // 这一级还差多少
+  final int vibe; // 心情 0..100
+  final int streak; // 连续照料天数
+  final int days; // 一起养了多少天
+  final int feedsLeft;
+  final int playsLeft;
+  final bool canTouch;
+  final int touchLeftMs;
+  final int gain; // 刚刚这次动作涨了多少
+  final String stage;
+
+  const PetState({
+    required this.chatId,
+    required this.name,
+    required this.exp,
+    required this.level,
+    required this.cur,
+    required this.need,
+    required this.vibe,
+    required this.streak,
+    required this.days,
+    required this.feedsLeft,
+    required this.playsLeft,
+    required this.canTouch,
+    required this.touchLeftMs,
+    required this.gain,
+    required this.stage,
+  });
+
+  factory PetState.fromJson(Map<String, dynamic> j) => PetState(
+    chatId: (j['chat_id'] as num?)?.toInt() ?? 0,
+    name: j['name'] as String? ?? '小萤',
+    exp: (j['exp'] as num?)?.toInt() ?? 0,
+    level: (j['level'] as num?)?.toInt() ?? 1,
+    cur: (j['cur'] as num?)?.toInt() ?? 0,
+    need: (j['need'] as num?)?.toInt() ?? 120,
+    vibe: (j['vibe'] as num?)?.toInt() ?? 70,
+    streak: (j['streak'] as num?)?.toInt() ?? 1,
+    days: (j['days'] as num?)?.toInt() ?? 1,
+    feedsLeft: (j['feeds_left'] as num?)?.toInt() ?? 0,
+    playsLeft: (j['plays_left'] as num?)?.toInt() ?? 0,
+    canTouch: j['can_touch'] as bool? ?? false,
+    touchLeftMs: (j['touch_left_ms'] as num?)?.toInt() ?? 0,
+    gain: (j['gain'] as num?)?.toInt() ?? 0,
+    stage: j['stage'] as String? ?? '萤火',
+  );
+
+  double get progress => need <= 0 ? 1 : (cur / need).clamp(0.0, 1.0);
+}

@@ -97,6 +97,23 @@ CREATE TABLE IF NOT EXISTS admin_sessions (
 );
 
 -- 清理执行记录
+CREATE TABLE IF NOT EXISTS pets (
+  chat_id    INTEGER PRIMARY KEY,
+  name       TEXT NOT NULL DEFAULT '小萤',
+  exp        INTEGER NOT NULL DEFAULT 0,
+  vibe       INTEGER NOT NULL DEFAULT 72,
+  day        TEXT NOT NULL DEFAULT '',
+  feed_a     INTEGER NOT NULL DEFAULT 0,
+  feed_b     INTEGER NOT NULL DEFAULT 0,
+  play_a     INTEGER NOT NULL DEFAULT 0,
+  play_b     INTEGER NOT NULL DEFAULT 0,
+  day_msg    INTEGER NOT NULL DEFAULT 0,
+  last_touch INTEGER NOT NULL DEFAULT 0,
+  last_care  INTEGER NOT NULL DEFAULT 0,
+  streak     INTEGER NOT NULL DEFAULT 1,
+  last_day   TEXT NOT NULL DEFAULT '',
+  created_at INTEGER NOT NULL DEFAULT 0
+);
 CREATE TABLE IF NOT EXISTS cleanup_log (
   id               INTEGER PRIMARY KEY AUTOINCREMENT,
   ts               INTEGER NOT NULL,
