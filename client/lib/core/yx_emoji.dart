@@ -97,6 +97,28 @@ bool hasYxEmoji(String text) {
   return false;
 }
 
+/// 整条都是表情（最多 3 个）：气泡里该放大显示，别跟文字一个号
+bool isOnlyYxEmoji(String text, {int maxCount = 3}) {
+  final t = text.replaceAll(RegExp(r'\s'), '');
+  if (t.isEmpty) return false;
+  var i = 0;
+  var count = 0;
+  while (i < t.length) {
+    String? hit;
+    for (final k in _keys) {
+      if (t.startsWith(k, i)) {
+        hit = k;
+        break;
+      }
+    }
+    if (hit == null) return false;
+    count++;
+    if (count > maxCount) return false;
+    i += hit.length;
+  }
+  return count > 0;
+}
+
 /// 一段文字切成「普通文字 / 表情图片」两种片段
 List<InlineSpan> yxEmojiSpans(
   String text, {
@@ -104,7 +126,7 @@ List<InlineSpan> yxEmojiSpans(
   double? size,
   double opacity = 1,
 }) {
-  final px = size ?? (style?.fontSize ?? 15) * 1.18;
+  final px = size ?? (style?.fontSize ?? 15) * 1.45;
   final out = <InlineSpan>[];
   final buf = StringBuffer();
 
@@ -162,6 +184,7 @@ class YxEmojiText extends StatelessWidget {
     this.overflow,
     this.textAlign,
     this.opacity = 1,
+    this.growWhenOnlyEmoji = false,
   });
 
   final String text;
@@ -171,6 +194,9 @@ class YxEmojiText extends StatelessWidget {
   final TextOverflow? overflow;
   final TextAlign? textAlign;
   final double opacity;
+
+  /// 整条只有表情时放大到 2.4 倍，单发一个表情看着才不寒酸
+  final bool growWhenOnlyEmoji;
 
   @override
   Widget build(BuildContext context) {
@@ -183,8 +209,10 @@ class YxEmojiText extends StatelessWidget {
         textAlign: textAlign,
       );
     }
+    final only = growWhenOnlyEmoji && size == null && isOnlyYxEmoji(text);
+    final px = only ? (style?.fontSize ?? 15) * 2.4 : size;
     return Text.rich(
-      TextSpan(children: yxEmojiSpans(text, style: style, size: size, opacity: opacity)),
+      TextSpan(children: yxEmojiSpans(text, style: style, size: px, opacity: opacity)),
       maxLines: maxLines,
       overflow: overflow,
       textAlign: textAlign,
