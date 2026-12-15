@@ -6,12 +6,12 @@ import 'package:flutter_webrtc/flutter_webrtc.dart';
 import 'native_bridge.dart';
 
 enum CallState {
-  idle,       // 没有通话
-  outgoing,   // 我打出去，等对方接
-  incoming,   // 别人打进来，等我来接
+  idle, // 没有通话
+  outgoing, // 我打出去，等对方接
+  incoming, // 别人打进来，等我来接
   connecting, // 已接听，正在建立媒体通道
-  active,     // 通话中
-  ended,      // 刚结束，显示一下结果就回到空闲
+  active, // 通话中
+  ended, // 刚结束，显示一下结果就回到空闲
 }
 
 /// 语音通话管理：负责媒体通道和状态，界面只读这里的状态。
@@ -25,7 +25,11 @@ class CallManager extends ChangeNotifier {
   /// 把通话每一步报给服务端，接不通时能直接从服务器日志看出卡点
   final void Function(String callId, String step)? onDiag;
 
-  CallManager({required this.sendSignal, required this.fetchIceServers, this.onDiag});
+  CallManager({
+    required this.sendSignal,
+    required this.fetchIceServers,
+    this.onDiag,
+  });
 
   CallState state = CallState.idle;
   String? callId;
@@ -42,7 +46,9 @@ class CallManager extends ChangeNotifier {
   int connectedAt = 0;
   Duration get duration {
     if (connectedAt == 0) return Duration.zero;
-    return Duration(milliseconds: DateTime.now().millisecondsSinceEpoch - connectedAt);
+    return Duration(
+      milliseconds: DateTime.now().millisecondsSinceEpoch - connectedAt,
+    );
   }
 
   RTCPeerConnection? _pc;
@@ -68,9 +74,10 @@ class CallManager extends ChangeNotifier {
     if (diag.length > 30) diag.removeAt(0);
     notifyListeners();
   }
+
   String get lastDiag => diag.isEmpty ? '' : diag.last;
-  String? _earlyOffer;          // 响铃时就先到的 offer，接听时直接拿来用
-  String? _orphanOffer;         // 连"来电"都还没通知到就先到的 offer，等来电信息到了再认领
+  String? _earlyOffer; // 响铃时就先到的 offer，接听时直接拿来用
+  String? _orphanOffer; // 连"来电"都还没通知到就先到的 offer，等来电信息到了再认领
   bool _answerSent = false;
   bool _localOnly = false;
   bool _offerSent = false;
@@ -81,10 +88,7 @@ class CallManager extends ChangeNotifier {
   /// 拿不到服务端配置时的兜底，只放国内能访问到的探测地址
   static const List<Map<String, dynamic>> _fallbackIce = [
     {
-      'urls': [
-        'stun:stun.miwifi.com:3478',
-        'stun:stun.chat.bilibili.com:3478',
-      ],
+      'urls': ['stun:stun.miwifi.com:3478', 'stun:stun.chat.bilibili.com:3478'],
     },
   ];
 
@@ -92,8 +96,10 @@ class CallManager extends ChangeNotifier {
     if (_iceCache != null) return _iceCache!;
     try {
       // 拿中转配置不许拖太久，超时就用兜底地址，别把整通电话卡在这里
-      final list = await fetchIceServers()
-          .timeout(const Duration(seconds: 4), onTimeout: () => const []);
+      final list = await fetchIceServers().timeout(
+        const Duration(seconds: 4),
+        onTimeout: () => const [],
+      );
       _iceCache = list.isEmpty ? _fallbackIce : list;
     } catch (_) {
       _iceCache = _fallbackIce;
@@ -303,7 +309,8 @@ class CallManager extends ChangeNotifier {
         break;
 
       case 'call_accepted':
-        if (state != CallState.outgoing && state != CallState.connecting) return;
+        if (state != CallState.outgoing && state != CallState.connecting)
+          return;
         state = CallState.connecting;
         notifyListeners();
         _dialerFlow();
@@ -513,11 +520,13 @@ class CallManager extends ChangeNotifier {
     final cand = d['candidate'] as String? ?? '';
     if (cand.isEmpty || _pc == null) return;
     try {
-      await _pc!.addCandidate(RTCIceCandidate(
-        cand,
-        d['sdp_mid'] as String? ?? '',
-        (d['sdp_mline_index'] as num?)?.toInt() ?? 0,
-      ));
+      await _pc!.addCandidate(
+        RTCIceCandidate(
+          cand,
+          d['sdp_mid'] as String? ?? '',
+          (d['sdp_mline_index'] as num?)?.toInt() ?? 0,
+        ),
+      );
     } catch (_) {}
   }
 
@@ -652,7 +661,12 @@ class CallManager extends ChangeNotifier {
         return;
       }
       _audioChecks++;
-      final rx = await _inboundAudioPackets();
+      final st = await _audioStats();
+      final rx = st['rx'] as int;
+      final tx = st['tx'] as int;
+      // 把收发包数和走的通路都记下来：接不通时用户截个屏就能看出是没协商上、
+      // 只发不收（对方没声音），还是中继没生效
+      _log('声音自检第 $_audioChecks 次：收 $rx 包 / 发 $tx 包，通路 ${st['path']}');
       if (rx > 0) {
         if (audioHint.isNotEmpty) {
           audioHint = '';
@@ -662,34 +676,71 @@ class CallManager extends ChangeNotifier {
         return;
       }
       if (_audioChecks >= 3) {
-        audioHint = '已接通，但收不到对方的声音';
-        _log('声音自检：9 秒内一个语音包都没收到');
+        audioHint = tx == 0 ? '已接通，但两边都没在传声音' : '已接通，但收不到对方的声音';
         t.cancel();
         notifyListeners();
-      } else {
-        _log('声音自检第 $_audioChecks 次：还没收到语音包');
       }
     });
   }
 
-  Future<int> _inboundAudioPackets() async {
+  Future<Map<String, Object>> _audioStats() async {
     final pc = _pc;
-    if (pc == null) return 0;
+    if (pc == null) return {'rx': 0, 'tx': 0, 'path': '无连接'};
     try {
       final stats = await pc.getStats();
-      var packets = 0;
+      var rx = 0;
+      var tx = 0;
+      String? pairId;
+      final localIds = <String>{};
+      final remoteIds = <String>{};
+      final candType = <String, String>{};
       for (final raw in stats) {
         final m = Map<dynamic, dynamic>.from(raw as Map);
         final type = (m['type'] ?? '').toString();
         final kind = (m['kind'] ?? m['mediaType'] ?? '').toString();
         if (type == 'inbound-rtp' && kind == 'audio') {
           final v = m['packetsReceived'];
-          if (v is num) packets += v.toInt();
+          if (v is num) rx += v.toInt();
+        } else if (type == 'outbound-rtp' && kind == 'audio') {
+          final v = m['packetsSent'];
+          if (v is num) tx += v.toInt();
+        } else if (type == 'transport') {
+          final p = m['selectedCandidatePairId'];
+          if (p is String && p.isNotEmpty) pairId = p;
+        } else if (type == 'candidate-pair') {
+          final id = (m['id'] ?? '').toString();
+          final sel = m['selected'];
+          if (sel == true && pairId == null) pairId = id;
+          if (id == (m['id'] ?? '').toString()) {
+            final l = m['localCandidateId'];
+            final r = m['remoteCandidateId'];
+            if (l is String) localIds.add(l);
+            if (r is String) remoteIds.add(r);
+          }
+        } else if (type == 'local-candidate' || type == 'remote-candidate') {
+          final id = (m['id'] ?? '').toString();
+          final ct = (m['candidateType'] ?? '').toString();
+          if (ct.isNotEmpty) candType[id] = ct;
         }
       }
-      return packets;
+      var path = '未知';
+      if (pairId != null) {
+        final types = <String>{};
+        for (final id in [...localIds, ...remoteIds]) {
+          final t = candType[id];
+          if (t != null) types.add(t);
+        }
+        path = types.isEmpty
+            ? '已选中'
+            : types.contains('relay')
+            ? '中继 relay'
+            : types.contains('srflx')
+            ? '打洞 srflx'
+            : '直连 host';
+      }
+      return {'rx': rx, 'tx': tx, 'path': path};
     } catch (_) {
-      return 0;
+      return {'rx': 0, 'tx': 0, 'path': '取不到'};
     }
   }
 
@@ -702,7 +753,10 @@ class CallManager extends ChangeNotifier {
     _log('通道已连通');
     connectedAt = DateTime.now().millisecondsSinceEpoch;
     _ticker?.cancel();
-    _ticker = Timer.periodic(const Duration(seconds: 1), (_) => notifyListeners());
+    _ticker = Timer.periodic(
+      const Duration(seconds: 1),
+      (_) => notifyListeners(),
+    );
     notifyListeners();
     _afterConnected();
   }

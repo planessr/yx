@@ -164,39 +164,42 @@ class _SettingsPageState extends State<SettingsPage> {
     final v = await showModalBottomSheet<ThemeMode>(
       context: context,
       backgroundColor: Colors.transparent,
-      builder: (ctx) => Container(
-        decoration: BoxDecoration(
-          color: Yx.card(ctx),
-          borderRadius: const BorderRadius.vertical(top: Radius.circular(18)),
-        ),
-        padding: const EdgeInsets.fromLTRB(8, 12, 8, 20),
-        child: SafeArea(
-          top: false,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              for (final m in [
-                ThemeMode.system,
-                ThemeMode.light,
-                ThemeMode.dark,
-              ])
-                ListTile(
-                  title: Text(
-                    m == ThemeMode.system
-                        ? '跟随系统'
-                        : (m == ThemeMode.light ? '浅色' : '深色'),
-                    style: const TextStyle(fontSize: 15),
+      // 用 Material 而不是带颜色的 Container：ListTile 的水波纹要画在 Material 上，
+      // 中间隔一层有底色的 Container 会让点击没有反馈（debug 下还会直接报断言）
+      builder: (ctx) => Material(
+        color: Yx.card(ctx),
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(18)),
+        clipBehavior: Clip.antiAlias,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(8, 12, 8, 20),
+          child: SafeArea(
+            top: false,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (final m in [
+                  ThemeMode.system,
+                  ThemeMode.light,
+                  ThemeMode.dark,
+                ])
+                  ListTile(
+                    title: Text(
+                      m == ThemeMode.system
+                          ? '跟随系统'
+                          : (m == ThemeMode.light ? '浅色' : '深色'),
+                      style: const TextStyle(fontSize: 15),
+                    ),
+                    trailing: app.themeMode == m
+                        ? Icon(
+                            Icons.check_rounded,
+                            color: Yx.accent(context),
+                            size: 20,
+                          )
+                        : null,
+                    onTap: () => Navigator.pop(ctx, m),
                   ),
-                  trailing: app.themeMode == m
-                      ? Icon(
-                          Icons.check_rounded,
-                          color: Yx.accent(context),
-                          size: 20,
-                        )
-                      : null,
-                  onTap: () => Navigator.pop(ctx, m),
-                ),
-            ],
+              ],
+            ),
           ),
         ),
       ),

@@ -47,12 +47,16 @@ class _CaOverrides extends HttpOverrides {
 class YunxinApp extends StatefulWidget {
   const YunxinApp({super.key});
 
+  /// 全局唯一的状态对象。放在这里而不是 State 私有字段，
+  /// 是为了让测试能直接拿到同一份状态（外观、登录态都靠它）。
+  static final AppState instance = AppState();
+
   @override
   State<YunxinApp> createState() => _YunxinAppState();
 }
 
 class _YunxinAppState extends State<YunxinApp> {
-  final AppState _app = AppState();
+  final AppState _app = YunxinApp.instance;
   final GlobalKey<NavigatorState> _navKey = GlobalKey<NavigatorState>();
   int? _handledChatId;
   bool _callPageOpen = false;
@@ -83,10 +87,12 @@ class _YunxinAppState extends State<YunxinApp> {
     if (st != CallState.idle && !_callPageOpen) {
       _callPageOpen = true;
       nav
-          .push(MaterialPageRoute(
-            builder: (_) => CallPage(call: _app.call),
-            fullscreenDialog: true,
-          ))
+          .push(
+            MaterialPageRoute(
+              builder: (_) => CallPage(call: _app.call),
+              fullscreenDialog: true,
+            ),
+          )
           .then((_) => _callPageOpen = false);
     } else if (st == CallState.idle && _callPageOpen) {
       _callPageOpen = false;
@@ -164,7 +170,11 @@ class _YunxinAppState extends State<YunxinApp> {
       }
     }
     if (chat == null) return;
-    nav.push(MaterialPageRoute(builder: (_) => ChatPage(app: _app, chat: chat!)));
+    nav.push(
+      MaterialPageRoute(
+        builder: (_) => ChatPage(app: _app, chat: chat!),
+      ),
+    );
   }
 
   @override
@@ -180,6 +190,24 @@ class _YunxinAppState extends State<YunxinApp> {
         theme: AppTheme.light(),
         darkTheme: AppTheme.dark(),
         themeMode: _app.themeMode,
+        // 切换时不要过渡动画：200 毫秒的渐变在低端机上经常被切成半深半浅，
+        // 看着就像"点了没反应"
+        themeAnimationDuration: Duration.zero,
+        // 保险：再按当前状态显式给整棵界面套一层主题。
+        // 有的机型上 MaterialApp 自己挑主题会滞后，这个 builder 包在 Navigator 外面，
+        // 页面、弹窗、底部弹层全都吃这一层的主题，不会再出现"选了深色界面还是白的"
+        builder: (context, child) {
+          final dark = switch (_app.themeMode) {
+            ThemeMode.dark => true,
+            ThemeMode.light => false,
+            ThemeMode.system =>
+              MediaQuery.platformBrightnessOf(context) == Brightness.dark,
+          };
+          return Theme(
+            data: dark ? AppTheme.dark() : AppTheme.light(),
+            child: child ?? const SizedBox.shrink(),
+          );
+        },
         home: Builder(
           builder: (context) {
             if (_app.booting) {
