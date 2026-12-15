@@ -123,15 +123,8 @@ func main() {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", srv.handleHealth)
 
-	// 下载页：数据取自后台的"版本发布"，发完版刷新即可，不用另外维护页面
-	mux.HandleFunc("GET /download", srv.handleDownloadPage)
-	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
-		http.Redirect(w, r, "/download", http.StatusFound)
-	})
 	mux.HandleFunc("GET /download/{name}", srv.handleDownloadApk)
 	mux.HandleFunc("GET /api/v1/version", srv.handleVersion)
-	// 独立下载页的取数接口：公开、允许跨域，给定时任务刷新 release.json 用
-	mux.HandleFunc("GET /api/v1/release", srv.handlePublicRelease)
 	// 客户端上传前先问一句能传多大，别自己写死
 	mux.HandleFunc("GET /api/v1/limits", func(w http.ResponseWriter, r *http.Request) {
 		ok(w, srv.store.UploadLimits())

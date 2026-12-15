@@ -23,15 +23,6 @@ func (s *Server) handleDownloadApk(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// 安装包放在对象存储上就直接把请求交给对象存储：手机从 CDN 拉，
-	// 这台机器一个字节都不出。后台没配桶时下面的本地文件逻辑照旧。
-	if loc := s.apkLocation(); loc == apkOnObject {
-		if u := s.releaseCDNURL(); u != "" {
-			http.Redirect(w, r, u, http.StatusFound)
-			return
-		}
-	}
-
 	// 后台传上来的包优先，其次才是缓存和旧位置
 	candidates := []string{
 		s.releaseApkPath(),
