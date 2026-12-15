@@ -45,19 +45,19 @@ func (s *Server) handleMediaPresign(w http.ResponseWriter, r *http.Request, me i
 		return
 	}
 
-	// 腾讯云 COS 默认禁止直接下载 .apk/.ipa（DownloadForbidden），
-	// 所以安装包进桶时改名成 xxx.apk.zip，下载时再按安装包交给手机。
-	// 服务器自己转发下载不受影响，手机拿到的仍是正常的 apk。
-	keyExt := ext
-	if ext == ".apk" || ext == ".ipa" {
-		keyExt = ext + ".zip"
-	}
 	// 按文件类型选桶：分桶模式下图片视频进 COS，文件进 S3
 	st := objFor(kind)
 	if st == nil {
 		// 一律不允许落到服务器磁盘：存储没配好就让用户去后台配
 		fail(w, 503, "还没配置对象存储，图片和文件必须先配好存储才能发")
 		return
+	}
+	// 腾讯云 COS 默认禁止直接下载 .apk/.ipa（DownloadForbidden），只有在 COS 上
+	// 才需要把安装包改名成 xxx.apk.zip；自建 S3/MinIO 没这限制，按原名存，
+	// 桶里看到的就是 yingxun.apk，链接后缀也不用改。
+	keyExt := ext
+	if (ext == ".apk" || ext == ".ipa") && st.Kind() == "cos" {
+		keyExt = ext + ".zip"
 	}
 	key := cosKey(prefixOf(st), keyExt)
 	id, err := s.store.CreateMediaFile(key, st.Kind(), kind, req.Size, me, req.Role)
