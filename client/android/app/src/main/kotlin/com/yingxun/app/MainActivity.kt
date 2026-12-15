@@ -1,10 +1,7 @@
 package com.yingxun.app
 
 import android.Manifest
-import android.app.PictureInPictureParams
 import android.content.Context
-import android.content.res.Configuration
-import android.util.Rational
 import android.media.AudioManager
 import android.app.NotificationManager
 import android.content.ComponentName
@@ -217,10 +214,7 @@ class MainActivity : FlutterActivity() {
                         result.success(true)
                     }
 
-                    "enterPip" -> result.success(enterPipNow())
-
                     "setCallActive" -> {
-                        val was = callActive
                         callActive = call.argument<Boolean>("active") ?: false
                         // ringing=true 表示界面还停在"来电响铃"，这期间绝不能停铃，
                         // 否则电话刚响就被掐掉（上一版把两者混在一起，铃声直接不响了）。
@@ -235,14 +229,6 @@ class MainActivity : FlutterActivity() {
                             }
                             ImCallNotifications.cancelCall(this, cid.ifBlank { null })
                             SoundPlayer.stopRing()
-                        }
-                        applyPipParams()
-                        // 通话结束还停在小窗里：把小窗收掉，别留一个空的通话窗
-                        if (was && !callActive &&
-                            Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
-                            isInPictureInPictureMode
-                        ) {
-                            moveTaskToBack(true)
                         }
                         result.success(true)
                     }
@@ -631,46 +617,7 @@ class MainActivity : FlutterActivity() {
         this, Manifest.permission.CAMERA
     ) == PackageManager.PERMISSION_GRANTED
 
-    // ---------------- 通话小窗（画中画） ----------------
-
-    /** 通话中允许系统在离开界面时自动缩成小窗，Android 12 起才有这个开关 */
-    private fun applyPipParams() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
-        try {
-            val b = PictureInPictureParams.Builder().setAspectRatio(Rational(3, 4))
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                b.setAutoEnterEnabled(callActive)
-                b.setSeamlessResizeEnabled(false)
-            }
-            setPictureInPictureParams(b.build())
-        } catch (_: Throwable) {
-        }
-    }
-
-    private fun enterPipNow(): Boolean {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return false
-        return try {
-            enterPictureInPictureMode(
-                PictureInPictureParams.Builder().setAspectRatio(Rational(3, 4)).build()
-            )
-        } catch (_: Throwable) {
-            false
-        }
-    }
-
-    /** 低版本没有自动小窗，靠这个回调兜底 */
-    override fun onUserLeaveHint() {
-        super.onUserLeaveHint()
-        if (callActive) enterPipNow()
-    }
-
-    override fun onPictureInPictureModeChanged(isIn: Boolean, config: Configuration) {
-        super.onPictureInPictureModeChanged(isIn, config)
-        try {
-            eventSink?.success(mapOf("type" to "pip", "on" to isIn))
-        } catch (_: Throwable) {
-        }
-    }
+    // 通话小窗改由 Flutter 侧自绘浮层，系统画中画已彻底移除
 
     /** 声音自检：把系统真实状态读出来，别让用户自己瞎猜 */
     private fun diagAudio(): String {

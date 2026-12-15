@@ -89,6 +89,21 @@ class CallManager extends ChangeNotifier {
   bool _dialing = false;
   bool _restarting = false;
 
+  /// 通话缩成小窗挂着（App 内浮层，不再走系统画中画）
+  bool minimized = false;
+
+  void minimize() {
+    if (!inCall || minimized) return;
+    minimized = true;
+    notifyListeners();
+  }
+
+  void restore() {
+    if (!minimized) return;
+    minimized = false;
+    notifyListeners();
+  }
+
   bool get hasRemoteAudio => _remote != null;
   bool get inCall => state != CallState.idle;
 
@@ -974,6 +989,7 @@ class CallManager extends ChangeNotifier {
     audioHint = '';
     _offerSent = false;
     _offerSdp = null;
+    minimized = false;
   }
 
   @override

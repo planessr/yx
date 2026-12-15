@@ -14,6 +14,7 @@ import 'pages/chat_page.dart';
 import 'pages/home_page.dart';
 import 'pages/login_page.dart';
 import 'pages/video_call_page.dart';
+import 'widgets/voice_call_window.dart';
 import 'widgets/video_call_window.dart';
 
 Future<void> main() async {
@@ -127,7 +128,7 @@ class _YunxinAppState extends State<YunxinApp> {
     if (nav == null) return;
     final st = _app.call.state;
 
-    if (st != CallState.idle && !_callPageOpen) {
+    if (st != CallState.idle && !_callPageOpen && !_app.call.minimized) {
       _callPageOpen = true;
       nav
           .push(
@@ -145,6 +146,22 @@ class _YunxinAppState extends State<YunxinApp> {
       // 通话结束，不再保持"压在锁屏上层"
       NativeBridge.clearLockScreenFlag();
     }
+  }
+
+  /// 语音小窗点回来：先复位再推页
+  void _expandVoiceCall() {
+    final nav = _navKey.currentState;
+    if (nav == null || _callPageOpen) return;
+    _app.call.restore();
+    _callPageOpen = true;
+    nav
+        .push(
+          MaterialPageRoute(
+            builder: (_) => CallPage(call: _app.call),
+            fullscreenDialog: true,
+          ),
+        )
+        .then((_) => _callPageOpen = false);
   }
 
   /// 账号被顶下线 / 被管理员处理：弹一次说明，再退回登录页
@@ -256,6 +273,7 @@ class _YunxinAppState extends State<YunxinApp> {
             children: [
               base,
               VideoCallWindow(call: _app.vcall, onExpand: _expandVideoCall),
+              VoiceCallWindow(call: _app.call, onExpand: _expandVoiceCall),
             ],
           );
         },

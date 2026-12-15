@@ -117,71 +117,100 @@ class _CallPageState extends State<CallPage> {
           return;
         }
         // 通话中按返回 = 缩成小窗挂着，跟微信一样；挂断要点红色按钮
-        final pip = await NativeBridge.enterPip();
-        if (pip) return;
         if (s == CallState.outgoing) {
           c.cancel();
-        } else {
-          c.hangup();
+          return;
         }
+        c.minimize();
+        Navigator.of(context).pop();
       },
       child: Scaffold(
         backgroundColor: const Color(0xFF0B141C),
         body: SafeArea(
-          child: Column(
+          child: Stack(
             children: [
-              const Spacer(flex: 2),
-              _avatar(c, s),
-              const SizedBox(height: 28),
-              Text(
-                c.peerName.isEmpty ? '未知用户' : c.peerName,
-                style: const TextStyle(
-                  color: Colors.white,
-                  fontSize: 24,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-              const SizedBox(height: 10),
-              Text(
-                _statusText(),
-                style: TextStyle(
-                  color: Colors.white.withValues(alpha: 0.6),
-                  fontSize: 15,
-                  fontFeatures: const [FontFeature.tabularFigures()],
-                ),
-              ),
-              // 接通了却听不到：直接说出来，别让人对着屏幕猜
-              if (s == CallState.active && c.audioHint.isNotEmpty)
-                Padding(
-                  padding: const EdgeInsets.only(top: 8, left: 40, right: 40),
-                  child: Text(
-                    c.audioHint,
-                    textAlign: TextAlign.center,
+              Column(
+                children: [
+                  const Spacer(flex: 2),
+                  _avatar(c, s),
+                  const SizedBox(height: 28),
+                  Text(
+                    c.peerName.isEmpty ? '未知用户' : c.peerName,
                     style: const TextStyle(
-                      color: Color(0xFFFFB020),
-                      fontSize: 12,
+                      color: Colors.white,
+                      fontSize: 24,
+                      fontWeight: FontWeight.w600,
                     ),
                   ),
-                ),
-              // 接通不了的时候把最近一步显示出来，卡在哪一眼就知道
-              if ((s == CallState.connecting ||
-                      s == CallState.outgoing ||
-                      (s == CallState.active && c.audioHint.isNotEmpty)) &&
-                  c.lastDiag.isNotEmpty)
-                Padding(
-                  padding: const EdgeInsets.only(top: 8, left: 40, right: 40),
-                  child: Text(
-                    c.lastDiag,
-                    textAlign: TextAlign.center,
+                  const SizedBox(height: 10),
+                  Text(
+                    _statusText(),
                     style: TextStyle(
-                      color: Colors.white.withValues(alpha: 0.35),
-                      fontSize: 12,
+                      color: Colors.white.withValues(alpha: 0.6),
+                      fontSize: 15,
+                      fontFeatures: const [FontFeature.tabularFigures()],
                     ),
                   ),
+                  // 接通了却听不到：直接说出来，别让人对着屏幕猜
+                  if (s == CallState.active && c.audioHint.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(
+                        top: 8,
+                        left: 40,
+                        right: 40,
+                      ),
+                      child: Text(
+                        c.audioHint,
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(
+                          color: Color(0xFFFFB020),
+                          fontSize: 12,
+                        ),
+                      ),
+                    ),
+                  // 接通不了的时候把最近一步显示出来，卡在哪一眼就知道
+                  if ((s == CallState.connecting ||
+                          s == CallState.outgoing ||
+                          (s == CallState.active && c.audioHint.isNotEmpty)) &&
+                      c.lastDiag.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(
+                        top: 8,
+                        left: 40,
+                        right: 40,
+                      ),
+                      child: Text(
+                        c.lastDiag,
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          color: Colors.white.withValues(alpha: 0.35),
+                          fontSize: 12,
+                        ),
+                      ),
+                    ),
+                  const Spacer(flex: 3),
+                  _actions(c, s),
+                  const SizedBox(height: 42),
+                ],
+              ),
+              // 收起成小窗：跟返回键一个效果，但看得见摸得着
+              if (s == CallState.active || s == CallState.connecting)
+                Positioned(
+                  left: 4,
+                  top: 4,
+                  child: IconButton(
+                    tooltip: '收起成小窗',
+                    icon: Icon(
+                      Icons.keyboard_arrow_down_rounded,
+                      color: Colors.white.withValues(alpha: 0.75),
+                      size: 28,
+                    ),
+                    onPressed: () {
+                      c.minimize();
+                      Navigator.of(context).pop();
+                    },
+                  ),
                 ),
-              const Spacer(flex: 3),
-              _actions(c, s),
-              const SizedBox(height: 42),
             ],
           ),
         ),
