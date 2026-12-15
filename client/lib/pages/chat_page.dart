@@ -19,6 +19,7 @@ import '../core/call_record.dart';
 import '../core/stickers.dart';
 import '../core/app_state.dart';
 import '../core/native_bridge.dart';
+import '../core/call_manager.dart' show CallState;
 import '../core/theme.dart';
 import '../core/yx_emoji.dart';
 import '../models/models.dart';
@@ -314,12 +315,6 @@ class _ChatPageState extends State<ChatPage> {
               ],
             ),
             actions: [
-              if (!_isTeam)
-                IconButton(
-                  icon: const Icon(Icons.call_rounded),
-                  tooltip: '语音通话',
-                  onPressed: () => _startVoiceCall(chat),
-                ),
               if (!_isTeam)
                 IconButton(
                   icon: Icon(
@@ -3100,6 +3095,24 @@ class _ChatPageState extends State<ChatPage> {
                 childAspectRatio: 0.9,
                 children: [
                   _attachItem(
+                    Icons.call_rounded,
+                    '语音通话',
+                    const Color(0xFF30C48D),
+                    () {
+                      Navigator.pop(ctx);
+                      _startVoiceCall(widget.chat);
+                    },
+                  ),
+                  _attachItem(
+                    Icons.videocam_rounded,
+                    '视频通话',
+                    const Color(0xFF3FA9C9),
+                    () {
+                      Navigator.pop(ctx);
+                      _startVideoCall(widget.chat);
+                    },
+                  ),
+                  _attachItem(
                     Icons.camera_alt_rounded,
                     '拍摄',
                     const Color(0xFF6FBF3C),
@@ -3489,6 +3502,28 @@ class _ChatPageState extends State<ChatPage> {
       return;
     }
     widget.app.call.start(peer.id, chat.title);
+  }
+
+  /// 视频通话：和语音那套完全独立，走 app.vcall
+  Future<void> _startVideoCall(Chat chat) async {
+    final peer = chat.peer;
+    if (peer == null) {
+      _toast('群聊通话还没做，先在单聊里用');
+      return;
+    }
+    if (!widget.app.realtimeConnected) {
+      _toast('还没连上服务器，稍等一下再打');
+      return;
+    }
+    if (widget.app.call.inCall || widget.app.vcall.inCall) {
+      _toast('你已经在通话里了');
+      return;
+    }
+    await widget.app.vcall.start(peer.id, chat.title);
+    final why = widget.app.vcall.endReason;
+    if (why.isNotEmpty && widget.app.vcall.state == CallState.idle) {
+      _toast(why);
+    }
   }
 
   String _genderText(String g) {

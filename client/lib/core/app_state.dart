@@ -20,6 +20,7 @@ import '../models/models.dart';
 import 'account_book.dart';
 import 'api_client.dart';
 import 'call_manager.dart';
+import 'video_call.dart' hide CallState;
 import 'native_bridge.dart';
 import 'transport.dart';
 
@@ -92,6 +93,13 @@ class AppState extends ChangeNotifier {
 
   /// 语音通话状态机
   late final CallManager call = CallManager(
+    sendSignal: (type, data) => _rt?.sendEvent({'type': type, 'data': data}),
+    fetchIceServers: () => api.iceServers(),
+    onDiag: (callId, step) => api.callDiag(callId, step),
+  );
+
+  /// 视频通话：独立的一套状态机，语音那套（call）完全没动
+  late final VideoCallManager vcall = VideoCallManager(
     sendSignal: (type, data) => _rt?.sendEvent({'type': type, 'data': data}),
     fetchIceServers: () => api.iceServers(),
     onDiag: (callId, step) => api.callDiag(callId, step),
@@ -1001,6 +1009,18 @@ class AppState extends ChangeNotifier {
         } else if (data['action'] == 'reject') {
           if (call.inCall) call.reject();
         }
+        return;
+      }
+
+      // 视频通话的信令只交给 vcall：媒体类型是 video 的来电，
+      // 以及属于当前视频通话 call_id 的后续协商，全走这边
+      final videoInvite =
+          type == 'call_incoming' && (data['media'] ?? 'audio') == 'video';
+      final vId = vcall.callId;
+      final belongsToVideo =
+          videoInvite || (vId != null && data['call_id'] == vId);
+      if (belongsToVideo) {
+        vcall.handleEvent(type, data);
         return;
       }
 

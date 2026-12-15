@@ -251,6 +251,24 @@ class NativeBridge {
     }
   }
 
+  /// 视频通话要用相机：没有就当场申请，别让用户自己去设置里翻
+  static Future<bool> hasCameraPermission() async {
+    try {
+      return await _channel.invokeMethod<bool>('hasCameraPermission') ?? true;
+    } catch (_) {
+      return true;
+    }
+  }
+
+  static Future<bool> requestCameraPermission() async {
+    try {
+      return await _channel.invokeMethod<bool>('requestCameraPermission') ??
+          true;
+    } catch (_) {
+      return true;
+    }
+  }
+
   static Future<bool> requestMicPermission() async {
     try {
       return await _channel.invokeMethod<bool>('requestMicPermission') ?? true;

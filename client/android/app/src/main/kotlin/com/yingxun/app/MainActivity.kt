@@ -36,6 +36,7 @@ class MainActivity : FlutterActivity() {
         private const val CHANNEL_EVENT = "com.yingxun.im/events"
         private const val REQ_NOTIFICATION = 2001
         private const val REQ_MIC = 2002
+        private const val REQ_CAMERA = 2003
         private const val REQ_LOCATION = 2003
     }
 
@@ -45,6 +46,7 @@ class MainActivity : FlutterActivity() {
     private var callActive = false
     private var pendingPermissionResult: MethodChannel.Result? = null
     private var pendingMicResult: MethodChannel.Result? = null
+    private var pendingCameraResult: MethodChannel.Result? = null
     private var pendingLocateResult: MethodChannel.Result? = null
 
     private val busListener: (Map<String, Any?>) -> Unit = { event ->
@@ -137,6 +139,19 @@ class MainActivity : FlutterActivity() {
                     "isConnected" -> result.success(ImForegroundService.connected == true)
 
                     "hasMicPermission" -> result.success(hasMic())
+
+                    "hasCameraPermission" -> result.success(hasCamera())
+
+                    "requestCameraPermission" -> {
+                        if (hasCamera()) {
+                            result.success(true)
+                        } else {
+                            pendingCameraResult = result
+                            ActivityCompat.requestPermissions(
+                                this, arrayOf(Manifest.permission.CAMERA), REQ_CAMERA
+                            )
+                        }
+                    }
 
                     "requestMicPermission" -> {
                         if (hasMic()) {
@@ -449,6 +464,13 @@ class MainActivity : FlutterActivity() {
             )
             pendingMicResult = null
         }
+        if (requestCode == REQ_CAMERA) {
+            pendingCameraResult?.success(
+                grantResults.isNotEmpty() &&
+                    grantResults[0] == PackageManager.PERMISSION_GRANTED
+            )
+            pendingCameraResult = null
+        }
         if (requestCode == REQ_LOCATION) {
             val granted = grantResults.isNotEmpty() &&
                 grantResults[0] == PackageManager.PERMISSION_GRANTED
@@ -603,6 +625,10 @@ class MainActivity : FlutterActivity() {
 
     private fun hasMic(): Boolean = ContextCompat.checkSelfPermission(
         this, Manifest.permission.RECORD_AUDIO
+    ) == PackageManager.PERMISSION_GRANTED
+
+    private fun hasCamera(): Boolean = ContextCompat.checkSelfPermission(
+        this, Manifest.permission.CAMERA
     ) == PackageManager.PERMISSION_GRANTED
 
     // ---------------- 通话小窗（画中画） ----------------

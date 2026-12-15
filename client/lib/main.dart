@@ -13,6 +13,8 @@ import 'pages/call_page.dart';
 import 'pages/chat_page.dart';
 import 'pages/home_page.dart';
 import 'pages/login_page.dart';
+import 'pages/video_call_page.dart';
+import 'widgets/video_call_window.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -60,6 +62,7 @@ class _YunxinAppState extends State<YunxinApp> {
   final GlobalKey<NavigatorState> _navKey = GlobalKey<NavigatorState>();
   int? _handledChatId;
   bool _callPageOpen = false;
+  bool _videoCallPageOpen = false;
   bool _kickedShown = false;
 
   @override
@@ -67,6 +70,7 @@ class _YunxinAppState extends State<YunxinApp> {
     super.initState();
     _app.addListener(_onAppChanged);
     _app.call.addListener(_onCallChanged);
+    _app.vcall.addListener(_onVideoCallChanged);
     _app.init();
   }
 
@@ -74,8 +78,47 @@ class _YunxinAppState extends State<YunxinApp> {
   void dispose() {
     _app.removeListener(_onAppChanged);
     _app.call.removeListener(_onCallChanged);
+    _app.vcall.removeListener(_onVideoCallChanged);
     _app.dispose();
     super.dispose();
+  }
+
+  /// 视频通话：独立的一套页面，和语音那套的推页逻辑互不影响
+  void _onVideoCallChanged() {
+    final nav = _navKey.currentState;
+    if (nav == null) return;
+    final st = _app.vcall.state;
+    final minimized = _app.vcall.minimized;
+    if (st != CallState.idle && !_videoCallPageOpen && !minimized) {
+      _videoCallPageOpen = true;
+      nav
+          .push(
+            MaterialPageRoute(
+              builder: (_) => VideoCallPage(call: _app.vcall),
+              fullscreenDialog: true,
+            ),
+          )
+          .then((_) => _videoCallPageOpen = false);
+    } else if (st == CallState.idle && _videoCallPageOpen) {
+      _videoCallPageOpen = false;
+      nav.pop();
+    }
+  }
+
+  /// 小窗点回来：先复位再推页
+  void _expandVideoCall() {
+    final nav = _navKey.currentState;
+    if (nav == null || _videoCallPageOpen) return;
+    _app.vcall.restore();
+    _videoCallPageOpen = true;
+    nav
+        .push(
+          MaterialPageRoute(
+            builder: (_) => VideoCallPage(call: _app.vcall),
+            fullscreenDialog: true,
+          ),
+        )
+        .then((_) => _videoCallPageOpen = false);
   }
 
   /// 通话状态一变就把全屏界面推上来，结束后再收掉
@@ -203,9 +246,17 @@ class _YunxinAppState extends State<YunxinApp> {
             ThemeMode.system =>
               MediaQuery.platformBrightnessOf(context) == Brightness.dark,
           };
-          return Theme(
+          final base = Theme(
             data: dark ? AppTheme.dark() : AppTheme.light(),
             child: child ?? const SizedBox.shrink(),
+          );
+          if (!_app.loggedIn) return base;
+          // 视频通话小窗压在整个 App 之上，聊天、翻页都照用
+          return Stack(
+            children: [
+              base,
+              VideoCallWindow(call: _app.vcall, onExpand: _expandVideoCall),
+            ],
           );
         },
         home: Builder(
