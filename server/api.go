@@ -36,10 +36,14 @@ var usernameRe = regexp.MustCompile(`^[a-zA-Z0-9_]{3,32}$`)
 
 func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		Username string `json:"username"`
-		Password string `json:"password"`
-		Nickname string `json:"nickname"`
-		Invite   string `json:"invite"`
+		Username   string `json:"username"`
+		Password   string `json:"password"`
+		Nickname   string `json:"nickname"`
+		Invite     string `json:"invite"`
+		Email      string `json:"email"`
+		EmailCode  string `json:"email_code"`
+		DeviceID   string `json:"device_id"`
+		DeviceName string `json:"device_name"`
 	}
 	if err := decode(r, &req); err != nil {
 		fail(w, 400, "请求格式错误")
@@ -47,12 +51,21 @@ func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 	}
 	req.Username = strings.TrimSpace(req.Username)
 	req.Nickname = strings.TrimSpace(req.Nickname)
+	email := normEmail(req.Email)
 	if !usernameRe.MatchString(req.Username) {
 		fail(w, 400, "用户名需为 3-32 位字母、数字或下划线")
 		return
 	}
 	if len([]rune(req.Password)) < 6 {
 		fail(w, 400, "密码至少 6 位")
+		return
+	}
+	if !emailRe.MatchString(email) {
+		fail(w, 400, "请填写正确的邮箱地址")
+		return
+	}
+	if allowed, reason := s.emailAllowed(email); !allowed {
+		fail(w, 403, reason)
 		return
 	}
 	if req.Nickname == "" {
@@ -62,8 +75,16 @@ func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 		fail(w, 409, "该用户名已被注册")
 		return
 	}
-	// 有邀请码才能注册；系统里还没有任何用户时放行，方便你自己先注册
-	if s.store.CountUsers() > 0 {
+	if _, err := s.store.GetUserByEmail(email); err == nil {
+		fail(w, 409, "这个邮箱已经注册过了，直接登录就行")
+		return
+	}
+	if !s.checkCode(email, "register", strings.TrimSpace(req.EmailCode)) {
+		fail(w, 401, "邮箱验证码不对或已过期")
+		return
+	}
+	// 邀请码：后台开着就必填；系统里还没有任何用户时放行，方便你自己先注册
+	if s.store.CountUsers() > 0 && s.store.SettingGet("invite_required", "1") == "1" {
 		if err := s.store.ConsumeInvite(req.Invite); err != nil {
 			fail(w, 403, err.Error())
 			return
@@ -74,11 +95,13 @@ func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 		fail(w, 500, "密码处理失败")
 		return
 	}
-	u, err := s.store.CreateUser(req.Username, hash, req.Nickname)
+	u, err := s.store.CreateUserWithEmail(req.Username, hash, req.Nickname, email)
 	if err != nil {
 		fail(w, 500, "注册失败："+err.Error())
 		return
 	}
+	// 注册就是这个人在用这台设备，直接信任
+	s.store.TrustDevice(u.ID, req.DeviceID, req.DeviceName)
 	// 新账号自动进「萤讯团队」频道
 	s.store.JoinBroadcast(u.ID)
 	// 系统里的第一个账号直接成为管理员，省掉单独配账号的麻烦
@@ -88,37 +111,61 @@ func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 	}
 	sid := s.newSession(u.ID)
 	tok, _ := signToken(u.ID, sid)
+	u.fillEmail()
 	ok(w, map[string]interface{}{"token": tok, "user": u})
 }
 
 func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		Username string `json:"username"`
-		Password string `json:"password"`
+		Username   string `json:"username"`
+		Password   string `json:"password"`
+		DeviceID   string `json:"device_id"`
+		DeviceName string `json:"device_name"`
 	}
 	if err := decode(r, &req); err != nil {
 		fail(w, 400, "请求格式错误")
 		return
 	}
-	u, hash, err := s.store.GetUserForAuth(strings.TrimSpace(req.Username))
+	account := strings.TrimSpace(req.Username)
+	var u *User
+	var hash string
+	var err error
+	// 账号栏填邮箱也能登
+	if strings.Contains(account, "@") {
+		u, err = s.store.GetUserByEmail(account)
+		if err == nil {
+			_, hash, err = s.store.userHashByID(u.ID)
+		}
+	} else {
+		u, hash, err = s.store.GetUserForAuth(account)
+	}
 	if err != nil || !checkPassword(hash, req.Password) {
-		fail(w, 401, "用户名或密码不正确")
+		fail(w, 401, "账号或密码不正确")
 		return
 	}
 	if u.Status == "banned" {
 		fail(w, 403, "账号已被封禁，请联系管理员")
 		return
 	}
-	// 这台设备成为唯一在线的设备：先让老设备收到下场通知，再把它的 token 作废
-	if s.hub.Online(u.ID) {
-		s.hub.KickUser(u.ID, "你的账号在另一台设备上登录了")
+	// 新设备二次验证：账号绑了邮箱 + 自己开了这个开关 + 这台设备没见过，三条都满足才拦
+	email, verified, secure := s.store.UserEmail(u.ID)
+	if secure && verified && email != "" && !s.store.DeviceTrusted(u.ID, req.DeviceID) {
+		ticket := s.newLoginTicket(u.ID, req.DeviceID, req.DeviceName)
+		if err := s.issueCode(email, "device", u.ID); err != nil {
+			// 邮件发不出去不能把人锁死在外面，退化成密码直接登录
+			logMailErr("新设备验证码", err)
+		} else {
+			ok(w, map[string]interface{}{
+				"need_verify": true,
+				"ticket":      ticket,
+				"email":       maskEmail(email),
+				"ttl":         600,
+			})
+			return
+		}
 	}
-	sid := s.newSession(u.ID)
-	tok, _ := signToken(u.ID, sid)
-	// 上次把「萤讯团队」从列表里删掉的，重新登录才回来
-	s.store.ShowBroadcastChats(u.ID)
-	u.Online = s.hub.Online(u.ID)
-	ok(w, map[string]interface{}{"token": tok, "user": u})
+	s.store.TrustDevice(u.ID, req.DeviceID, req.DeviceName)
+	s.finishLogin(w, u)
 }
 
 func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) {

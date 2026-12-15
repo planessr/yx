@@ -271,7 +271,7 @@
     <div class="tabs">
       <button class="tab on" data-tab="users" onclick="switchTab('users')">用户管理</button>
       <button class="tab" data-tab="chats" onclick="switchTab('chats')">消息配置</button>
-      <button class="tab" data-tab="invites" onclick="switchTab('invites')">邀请码</button>
+      <button class="tab" data-tab="invites" onclick="switchTab('invites')">邮箱与注册</button>
       <button class="tab" data-tab="release" onclick="switchTab('release')">版本发布</button>
       <button class="tab" data-tab="sys" onclick="switchTab('sys')">系统</button>
     </div>
@@ -501,6 +501,46 @@
 
     <!-- 邀请码 -->
     <div id="tab-invites" class="hidden">
+
+      <div class="panel">
+        <h2>注册与邮箱策略</h2>
+        <div class="hint">新注册必须填邮箱并收验证码；邀请码是可选项，关掉之后谁都能注册。</div>
+        <div class="row" style="margin-top:14px;align-items:center;gap:10px">
+          <label style="display:flex;align-items:center;gap:8px;color:var(--dim);font-size:13px;cursor:pointer">
+            <input type="checkbox" id="inviteRequired" style="width:16px;height:16px;accent-color:var(--accent)">
+            注册必须填邀请码
+          </label>
+          <span class="grow"></span>
+          <button class="primary" onclick="saveRegPolicy()">保存</button>
+        </div>
+      </div>
+
+      <div class="panel">
+        <h2>注册邮箱白名单 / 黑名单</h2>
+        <div class="hint">
+          一行一个，填整段域名（<code>qq.com</code> 匹配所有 QQ 邮箱）或完整地址（<code>boss@qq.com</code>）。<br>
+          <b>白名单空着表示不限制</b>；白名单一填，就只有名单里的能注册。黑名单优先级最高，写在黑名单里的一律不让注册。<br>
+          登录不受影响，已经注册的账号照常登录。
+        </div>
+        <div class="row" style="margin-top:14px;align-items:flex-start;gap:14px;flex-wrap:wrap">
+          <div class="grow" style="min-width:260px">
+            <label>白名单（只允许这些）</label>
+            <textarea id="mailWhite" rows="5" placeholder="qq.com&#10;163.com&#10;boss@company.com"
+              style="width:100%;background:var(--bg2);border:1px solid var(--line);border-radius:10px;padding:10px 12px;color:var(--text);font-family:ui-monospace,monospace;font-size:13px;line-height:1.7"></textarea>
+          </div>
+          <div class="grow" style="min-width:260px">
+            <label>黑名单（禁止这些）</label>
+            <textarea id="mailBlack" rows="5" placeholder="tempmail.com&#10;10minutemail.com"
+              style="width:100%;background:var(--bg2);border:1px solid var(--line);border-radius:10px;padding:10px 12px;color:var(--text);font-family:ui-monospace,monospace;font-size:13px;line-height:1.7"></textarea>
+          </div>
+        </div>
+        <div class="row" style="margin-top:12px">
+          <button class="primary" onclick="saveRegPolicy()">保存名单</button>
+          <span class="grow"></span>
+          <button class="ghost" onclick="clearLists()">清空两个名单</button>
+        </div>
+      </div>
+
       <div class="panel">
         <h2>生成邀请码</h2>
         <div class="hint">注册必须填邀请码。生成后发给对方即可，用完或过期自动失效。</div>
@@ -518,6 +558,58 @@
           <thead><tr><th>邀请码</th><th>已用/总数</th><th>有效期</th><th>备注</th><th></th></tr></thead>
           <tbody id="invRows"></tbody>
         </table>
+      </div>
+
+      <div class="panel">
+        <h2>邮局（SMTP）</h2>
+        <div class="hint">填你自己邮局的发信参数。465 端口用 SSL，587 端口用 STARTTLS；改完立刻生效，不用重启。
+          <span id="mailStat" style="color:var(--dim)"></span></div>
+        <div class="row" style="margin-top:14px;flex-wrap:wrap;gap:12px">
+          <div style="width:240px"><label>SMTP 服务器</label><input id="smtpHost" placeholder="smtp.yourdomain.com"></div>
+          <div style="width:100px"><label>端口</label><input id="smtpPort" type="number" placeholder="465"></div>
+          <div style="width:130px"><label>加密方式</label>
+            <select id="smtpTls"><option value="ssl">SSL</option><option value="starttls">STARTTLS</option><option value="none">不加密</option></select>
+          </div>
+          <div style="width:200px"><label>发信账号</label><input id="smtpUser" placeholder="noreply@yourdomain.com"></div>
+          <div style="width:200px"><label>授权码 / 密码</label><input id="smtpPass" type="password" placeholder="不填表示不修改"></div>
+        </div>
+        <div class="row" style="margin-top:12px;flex-wrap:wrap;gap:12px">
+          <div style="width:200px"><label>发信地址</label><input id="smtpFrom" placeholder="留空就用发信账号"></div>
+          <div style="width:150px"><label>发信人名称</label><input id="smtpName" placeholder="萤讯"></div>
+          <div style="width:140px"><label>每日上限</label><input id="smtpLimit" type="number" placeholder="500"></div>
+        </div>
+        <div class="row" style="margin-top:12px;flex-wrap:wrap;gap:10px">
+          <button class="primary" onclick="saveMail()">保存配置</button>
+          <span class="grow"></span>
+          <input id="mailTestTo" placeholder="收测试信的邮箱" style="width:240px">
+          <button class="ghost" onclick="testMail()">发送测试邮件</button>
+        </div>
+      </div>
+
+      <div class="panel">
+        <h2>邮件模板</h2>
+        <div class="hint">每种邮件都能单独改标题和正文。正文里可以用 <code>{code}</code> 验证码、<code>{action}</code> 本次操作、<code>{title}</code> 标题、<code>{minutes}</code> 有效分钟、<code>{app}</code> 应用名、<code>{site_block}</code> 官网地址行、<code>{year}</code> 年份。</div>
+        <div class="row" style="margin-top:14px;flex-wrap:wrap;gap:12px">
+          <div style="width:200px"><label>邮件类型</label><select id="tplPurpose" onchange="switchTpl()"></select></div>
+          <div class="grow" style="min-width:260px"><label>邮件标题</label><input id="tplSubject" placeholder="{app} · 注册萤讯"></div>
+          <div style="width:260px"><label>官网地址（可留空）</label><input id="mailSite" placeholder="https://yingxun.app"></div>
+        </div>
+        <div class="row" style="margin-top:12px;align-items:flex-start;gap:14px;flex-wrap:wrap">
+          <div class="grow" style="min-width:280px">
+            <label>正文 HTML</label>
+            <textarea id="tplBody" rows="12" style="width:100%;background:var(--bg2);border:1px solid var(--line);border-radius:10px;padding:10px 12px;color:var(--text);font-family:ui-monospace,monospace;font-size:12.5px;line-height:1.7"></textarea>
+          </div>
+          <div style="width:320px;max-width:100%">
+            <label>预览</label>
+            <iframe id="tplPreview" style="width:100%;height:420px;border:1px solid var(--line);border-radius:10px;background:#0E1621"></iframe>
+          </div>
+        </div>
+        <div class="row" style="margin-top:12px;flex-wrap:wrap;gap:10px">
+          <button class="primary" onclick="saveTpl()">保存模板</button>
+          <button class="ghost" onclick="previewTpl()">刷新预览</button>
+          <span class="grow"></span>
+          <button class="ghost" onclick="resetTpl()">恢复默认</button>
+        </div>
       </div>
     </div>
     <!-- 版本发布 -->
@@ -1225,7 +1317,7 @@ function switchTab(name){
     if(btn) btn.classList.toggle('on', t===name);
   });
   if(name === 'chats'){ loadLimits(); loadCleanup(); loadStorage(); loadMirrors(); initPmDate(); }
-  if(name === 'invites') loadInvites();
+  if(name === 'invites'){ loadInvites(); loadMail(); loadTpls(); }
   if(name === 'release'){ loadRelease(); loadReleaseStorage(); }
   if(name === 'sys'){ loadSys(); loadSecurity(); loadTurn(); startSysPoll(); testSysNet(null); } else stopSysPoll();
 }
@@ -1528,6 +1620,150 @@ async function loadInvites(){
       </tr>`;
     }).join('') : '<tr><td colspan="5" style="color:var(--dim);text-align:center;padding:20px">还没有邀请码</td></tr>';
   }catch(e){}
+}
+
+/* ---------- 注册策略 / 邮局 / 模板 ---------- */
+let MAIL = null, TPLS = [], TPLVARS = [];
+
+async function loadMail(){
+  try{
+    const d = await api('/mail');
+    MAIL = d;
+    document.getElementById('smtpHost').value = d.config.host || '';
+    document.getElementById('smtpPort').value = d.config.port || 465;
+    document.getElementById('smtpTls').value = d.config.tls || 'ssl';
+    document.getElementById('smtpUser').value = d.config.user || '';
+    document.getElementById('smtpPass').value = d.config.pass || '';
+    document.getElementById('smtpFrom').value = d.config.from || '';
+    document.getElementById('smtpName').value = d.config.from_name || '萤讯';
+    document.getElementById('smtpLimit').value = d.config.daily_limit || 500;
+    document.getElementById('inviteRequired').checked = !!d.invite_required;
+    document.getElementById('mailWhite').value = d.whitelist || '';
+    document.getElementById('mailBlack').value = d.blacklist || '';
+    document.getElementById('mailSite').value = d.site_url || '';
+    const st = document.getElementById('mailStat');
+    st.textContent = d.ready
+      ? `　状态：已配置，今天发了 ${d.sent_today || 0} 封`
+      : '　状态：还没配，注册和找回密码的验证码发不出去';
+    st.style.color = d.ready ? 'var(--accent)' : '#e08a8a';
+    if(!document.getElementById('mailTestTo').value && d.config.from) {
+      document.getElementById('mailTestTo').value = d.config.from;
+    }
+  }catch(e){}
+}
+
+async function saveRegPolicy(){
+  const body = {
+    invite_required: document.getElementById('inviteRequired').checked,
+    whitelist: document.getElementById('mailWhite').value,
+    blacklist: document.getElementById('mailBlack').value
+  };
+  try{
+    await api('/mail', {method:'POST', body});
+    toast('已保存', 'ok');
+    loadMail();
+  }catch(e){ toast(e.message, 'err'); }
+}
+
+function clearLists(){
+  document.getElementById('mailWhite').value = '';
+  document.getElementById('mailBlack').value = '';
+  saveRegPolicy();
+}
+
+async function saveMail(){
+  const body = {
+    host: document.getElementById('smtpHost').value.trim(),
+    port: parseInt(document.getElementById('smtpPort').value) || 465,
+    tls: document.getElementById('smtpTls').value,
+    user: document.getElementById('smtpUser').value.trim(),
+    pass: document.getElementById('smtpPass').value,
+    from: document.getElementById('smtpFrom').value.trim(),
+    from_name: document.getElementById('smtpName').value.trim(),
+    daily_limit: parseInt(document.getElementById('smtpLimit').value) || 500,
+    site_url: document.getElementById('mailSite').value.trim()
+  };
+  try{
+    await api('/mail', {method:'POST', body});
+    toast('邮局配置已保存', 'ok');
+    loadMail();
+  }catch(e){ toast(e.message, 'err'); }
+}
+
+async function testMail(){
+  const to = document.getElementById('mailTestTo').value.trim();
+  if(!to){ toast('先填一个收信邮箱', 'err'); return; }
+  toast('正在发…');
+  try{
+    const d = await api('/mail/test', {method:'POST', body:{to}});
+    toast('已发到 ' + d.to + '，去收件箱看看（可能进垃圾箱）', 'ok');
+    loadMail();
+  }catch(e){ toast(e.message, 'err'); }
+}
+
+async function loadTpls(){
+  try{
+    const d = await api('/mail/templates');
+    TPLS = d.templates || []; TPLVARS = d.vars || [];
+    const sel = document.getElementById('tplPurpose');
+    const cur = sel.value;
+    sel.innerHTML = TPLS.map(t=>`<option value="${t.purpose}">${esc(t.name)}</option>`).join('');
+    if(cur) sel.value = cur;
+    switchTpl();
+  }catch(e){}
+}
+
+function curTpl(){
+  const p = document.getElementById('tplPurpose').value;
+  return TPLS.find(t=>t.purpose===p);
+}
+
+function switchTpl(){
+  const t = curTpl();
+  if(!t) return;
+  document.getElementById('tplSubject').value = t.subject || '';
+  document.getElementById('tplBody').value = t.body || '';
+  previewTpl();
+}
+
+async function previewTpl(){
+  const p = document.getElementById('tplPurpose').value;
+  if(!p) return;
+  try{
+    const d = await api('/mail/preview', {method:'POST', body:{
+      purpose: p,
+      subject: document.getElementById('tplSubject').value,
+      body: document.getElementById('tplBody').value
+    }});
+    document.getElementById('tplPreview').srcdoc = d.html;
+  }catch(e){}
+}
+
+async function saveTpl(){
+  const p = document.getElementById('tplPurpose').value;
+  const body = {
+    purpose: p,
+    subject: document.getElementById('tplSubject').value,
+    body: document.getElementById('tplBody').value,
+    site_url: document.getElementById('mailSite').value.trim()
+  };
+  try{
+    await api('/mail/templates', {method:'POST', body});
+    toast('模板已保存', 'ok');
+    // 官网地址同一份，顺带存到邮局配置里
+    await api('/mail', {method:'POST', body:{site_url: body.site_url}}).catch(()=>{});
+    loadTpls();
+  }catch(e){ toast(e.message, 'err'); }
+}
+
+async function resetTpl(){
+  const p = document.getElementById('tplPurpose').value;
+  if(!confirm('把这个类型恢复成默认模板？')) return;
+  try{
+    await api('/mail/templates', {method:'POST', body:{purpose:p, reset:true}});
+    toast('已恢复默认', 'ok');
+    loadTpls();
+  }catch(e){ toast(e.message, 'err'); }
 }
 
 async function createInvite(){

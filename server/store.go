@@ -177,14 +177,35 @@ func (s *Store) ensureColumn(table, column, def string) error {
 // ---------- 用户 ----------
 
 func (s *Store) CreateUser(username, hash, nickname string) (*User, error) {
+	return s.CreateUserWithEmail(username, hash, nickname, "")
+}
+
+// 新注册都带邮箱，邮箱即已验证（注册时过了验证码）
+func (s *Store) CreateUserWithEmail(username, hash, nickname, email string) (*User, error) {
 	ts := nowMS()
-	res, err := s.db.Exec(`INSERT INTO users(username,password_hash,nickname,created_at,last_seen) VALUES(?,?,?,?,?)`,
-		username, hash, nickname, ts, ts)
+	email = normEmail(email)
+	verified := 0
+	if email != "" {
+		verified = 1
+	}
+	res, err := s.db.Exec(`INSERT INTO users(username,password_hash,nickname,created_at,last_seen,email,email_verified)
+		VALUES(?,?,?,?,?,?,?)`, username, hash, nickname, ts, ts, email, verified)
 	if err != nil {
 		return nil, err
 	}
 	id, _ := res.LastInsertId()
-	return &User{ID: id, Username: username, Nickname: nickname, CreatedAt: ts, LastSeen: ts}, nil
+	u := &User{ID: id, Username: username, Nickname: nickname, CreatedAt: ts, LastSeen: ts,
+		emailRaw: email, emailVerified: verified == 1, SecureLogin: true}
+	u.fillEmail()
+	return u, nil
+}
+
+// 按 id 拿密码哈希，改密码时校验旧密码用
+func (s *Store) userHashByID(id int64) (string, string, error) {
+	var hash string
+	var email string
+	err := s.db.QueryRow(`SELECT password_hash, COALESCE(email,'') FROM users WHERE id=?`, id).Scan(&hash, &email)
+	return email, hash, err
 }
 
 func (s *Store) GetUserByUsername(username string) (*User, string, error) {
@@ -211,13 +232,15 @@ func (s *Store) GetUserByID(id int64) (*User, error) {
 	var isAdmin int
 	err := s.db.QueryRow(`SELECT id,username,nickname,avatar,created_at,last_seen,
 		COALESCE(status,'active'),COALESCE(is_admin,0),
-		COALESCE(age,0),COALESCE(region,''),COALESCE(gender,'') FROM users WHERE id=?`, id).
+		COALESCE(age,0),COALESCE(region,''),COALESCE(gender,''),
+		COALESCE(email,''),COALESCE(email_verified,0),COALESCE(secure_login,1) FROM users WHERE id=?`, id).
 		Scan(&u.ID, &u.Username, &u.Nickname, &u.Avatar, &u.CreatedAt, &u.LastSeen, &u.Status, &isAdmin,
-			&u.Age, &u.Region, &u.Gender)
+			&u.Age, &u.Region, &u.Gender, &u.emailRaw, &u.emailVerified, &u.SecureLogin)
 	if err != nil {
 		return nil, err
 	}
 	u.IsAdmin = isAdmin == 1
+	u.fillEmail()
 	return &u, nil
 }
 

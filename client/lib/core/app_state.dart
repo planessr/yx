@@ -1,4 +1,5 @@
 import 'build_info.dart';
+
 import 'dart:async';
 import 'dart:io';
 
@@ -8,6 +9,7 @@ import 'package:flutter/material.dart' show ThemeMode;
 import 'local_cache.dart';
 import 'send_feedback.dart';
 import 'update_service.dart';
+
 import 'package:flutter_image_compress/flutter_image_compress.dart';
 import 'package:video_compress/video_compress.dart';
 import 'package:path_provider/path_provider.dart';
@@ -20,6 +22,15 @@ import 'call_manager.dart';
 import 'native_bridge.dart';
 import 'transport.dart';
 
+/// 新设备登录：密码对了但设备没被信任，需要再补一次邮箱验证码
+class NeedVerifyException implements Exception {
+  final String ticket;
+  final String email;
+  NeedVerifyException(this.ticket, this.email);
+  @override
+  String toString() => '这是一台新设备，需要邮箱验证';
+}
+
 class AppState extends ChangeNotifier {
   static const _kServer = 'server_url';
   // 内置地址改一次就把版本号 +1，老手机上存的旧地址会自动作废
@@ -31,6 +42,7 @@ class AppState extends ChangeNotifier {
 
   /// 内置服务器地址，界面上不再展示也不允许普通用户改
   static const kServer = 'https://47.108.151.153:8080';
+
   /// 当前实际在用的地址，换服务器后这里跟着变
   static String currentServer = kServer;
 
@@ -48,6 +60,7 @@ class AppState extends ChangeNotifier {
     await _prefs?.setString('theme_mode', m.name);
     notifyListeners();
   }
+
   bool get loggedIn => api.token != null && me != null;
   bool connecting = false;
 
@@ -61,6 +74,7 @@ class AppState extends ChangeNotifier {
   User? me;
 
   List<Chat> chats = [];
+
   /// 本机置顶的会话 id
   final Set<int> pinnedIds = {};
   final Map<int, List<Message>> messages = {};
@@ -225,7 +239,9 @@ class AppState extends ChangeNotifier {
       case 'file':
         final n = m.media?.name ?? '';
         final i = n.lastIndexOf('.');
-        return i > 0 && n.length - i <= 6 ? n.substring(i + 1).toLowerCase() : 'bin';
+        return i > 0 && n.length - i <= 6
+            ? n.substring(i + 1).toLowerCase()
+            : 'bin';
       default:
         return 'jpg';
     }
@@ -258,23 +274,28 @@ class AppState extends ChangeNotifier {
       final ext = _extFor(m);
       final path = '${dir.path}/${media.id}.$ext';
       final f = File(path);
-      final ok = await f.exists() && (media.size <= 0 || await f.length() == media.size);
+      final ok =
+          await f.exists() &&
+          (media.size <= 0 || await f.length() == media.size);
       if (!ok) {
         // 先把进度归零挂上去：点下去立刻就能看到圈在转，
         // 不至于「点了没反应，过一会儿文件突然出现」。
         downloadProgress[media.id] = 0;
         notifyListeners();
         var lastTick = 0;
-        await api.downloadMedia(media.id, path,
-            onProgress: (p) {
-          // 和上传一样压一下频率，画面上才看得出百分比在走
-          final now = DateTime.now().millisecondsSinceEpoch;
-          if (p >= 1 || now - lastTick >= 80) {
-            lastTick = now;
-            downloadProgress[media.id] = p.clamp(0.0, 1.0);
-            notifyListeners();
-          }
-        });
+        await api.downloadMedia(
+          media.id,
+          path,
+          onProgress: (p) {
+            // 和上传一样压一下频率，画面上才看得出百分比在走
+            final now = DateTime.now().millisecondsSinceEpoch;
+            if (p >= 1 || now - lastTick >= 80) {
+              lastTick = now;
+              downloadProgress[media.id] = p.clamp(0.0, 1.0);
+              notifyListeners();
+            }
+          },
+        );
       }
       _mediaPaths[media.id] = path;
       _mediaGone.remove(media.id);
@@ -391,7 +412,10 @@ class AppState extends ChangeNotifier {
     // （通知不出、界面卡、头像错乱……）。这里发现构建版本变了就先自动清一次本地缓存，
     // 登录状态和服务器上的聊天记录都不动，只是把本地的附件和临时数据重来一遍。
     final lastSha = _prefs?.getString('last_build_sha');
-    if (lastSha != null && lastSha.isNotEmpty && lastSha != 'dev' && lastSha != kBuildSha) {
+    if (lastSha != null &&
+        lastSha.isNotEmpty &&
+        lastSha != 'dev' &&
+        lastSha != kBuildSha) {
       await clearLocalCache();
     }
     if (kBuildSha != 'dev') {
@@ -572,15 +596,62 @@ class AppState extends ChangeNotifier {
   Future<void> login(String username, String password) async {
     await setServer(serverUrl);
     final data = await api.login(username.trim(), password);
+    // 新设备第一次登录，服务端要求补邮箱验证码，先把票据抛给界面
+    if (data['need_verify'] == true) {
+      throw NeedVerifyException(
+        data['ticket']?.toString() ?? '',
+        data['email']?.toString() ?? '',
+      );
+    }
     await _afterAuth(data);
   }
 
-  Future<void> register(String username, String password, String nickname,
-      {String invite = ''}) async {
+  /// 新设备二次验证，票据 + 验证码换登录态
+  Future<void> loginVerify(String ticket, String code) async {
     await setServer(serverUrl);
-    final data = await api.register(username.trim(), password, nickname.trim(),
-        invite: invite.trim());
+    await _afterAuth(await api.loginVerify(ticket, code.trim()));
+  }
+
+  /// 邮箱验证码免密登录
+  Future<void> loginWithEmail(String email, String code) async {
+    await setServer(serverUrl);
+    await _afterAuth(await api.loginWithEmail(email.trim(), code.trim()));
+  }
+
+  Future<void> register(
+    String username,
+    String password,
+    String nickname, {
+    String invite = '',
+    String email = '',
+    String emailCode = '',
+  }) async {
+    await setServer(serverUrl);
+    final data = await api.register(
+      username.trim(),
+      password,
+      nickname.trim(),
+      invite: invite.trim(),
+      email: email.trim(),
+      emailCode: emailCode.trim(),
+    );
     await _afterAuth(data);
+  }
+
+  /// 注册页要知道邀请码是不是必填、邮箱发信有没有配好
+  Future<Map<String, dynamic>> authConfig() async {
+    await setServer(serverUrl);
+    return api.authConfig();
+  }
+
+  /// 邮箱绑定 / 换绑之后刷新本机用户信息，让「我」页立刻显示新邮箱
+  Future<void> refreshMe() async {
+    if (api.token == null) return;
+    try {
+      me = await api.me();
+      await LocalCache.saveMe(me!);
+      notifyListeners();
+    } catch (_) {}
   }
 
   /// 改自己的文字消息，对方那边同步更新
@@ -589,7 +660,10 @@ class AppState extends ChangeNotifier {
     if (list != null) {
       final i = list.indexWhere((m) => m.id == id);
       if (i >= 0) {
-        list[i] = list[i].copyWith(text: text, editedAt: DateTime.now().millisecondsSinceEpoch);
+        list[i] = list[i].copyWith(
+          text: text,
+          editedAt: DateTime.now().millisecondsSinceEpoch,
+        );
 
         notifyListeners();
       }
@@ -781,13 +855,15 @@ class AppState extends ChangeNotifier {
   Future<void> _rememberMe() async {
     final u = me;
     if (u == null) return;
-    savedAccounts = await AccountBook.upsert(SavedAccount(
-      id: u.id,
-      username: u.username,
-      nickname: u.nickname,
-      avatar: u.avatar,
-      token: api.token ?? '',
-    ));
+    savedAccounts = await AccountBook.upsert(
+      SavedAccount(
+        id: u.id,
+        username: u.username,
+        nickname: u.nickname,
+        avatar: u.avatar,
+        token: api.token ?? '',
+      ),
+    );
   }
 
   /// 点头像直接登录：先用本机存的凭证试一次，通了就进，不用敲密码
@@ -833,7 +909,8 @@ class AppState extends ChangeNotifier {
   Future<void> switchAccount() => _leave(keepCredential: true);
 
   /// 退出登录：清掉本机凭证（账号还留在列表里，下次点一下补密码就能回来）
-  Future<void> logout({bool keepCredential = false}) => _leave(keepCredential: keepCredential);
+  Future<void> logout({bool keepCredential = false}) =>
+      _leave(keepCredential: keepCredential);
 
   Future<void> _leave({required bool keepCredential}) async {
     final id = me?.id;
@@ -892,7 +969,9 @@ class AppState extends ChangeNotifier {
     final type = ev['type'] as String? ?? '';
     if (type.startsWith('call_') || type.startsWith('webrtc_')) {
       final d = ev['data'];
-      final data = d is Map ? Map<String, dynamic>.from(d) : <String, dynamic>{};
+      final data = d is Map
+          ? Map<String, dynamic>.from(d)
+          : <String, dynamic>{};
 
       // 从通知栏点了"接听"。冷启动时来电事件可能还没到，先记下来
       if (type == 'call_action') {
@@ -928,7 +1007,8 @@ class AppState extends ChangeNotifier {
         final at = _pendingAcceptAt;
         final pid = _pendingAcceptCallId;
         final id = data['call_id'] as String? ?? '';
-        final fresh = at != null &&
+        final fresh =
+            at != null &&
             DateTime.now().difference(at) < const Duration(seconds: 12);
         if (fresh && pid != null && (pid.isEmpty || pid == id)) {
           _pendingAcceptCallId = null;
@@ -962,7 +1042,8 @@ class AppState extends ChangeNotifier {
           if (i >= 0) {
             list[i] = list[i].copyWith(
               text: d['text'] as String? ?? list[i].text,
-              editedAt: (d['edited_at'] as num?)?.toInt() ??
+              editedAt:
+                  (d['edited_at'] as num?)?.toInt() ??
                   DateTime.now().millisecondsSinceEpoch,
             );
             notifyListeners();
@@ -978,10 +1059,13 @@ class AppState extends ChangeNotifier {
           final i = list.indexWhere((m) => m.id == mid);
           if (i >= 0) {
             final raw = d['media'];
-            final nm = raw is Map ? Media.fromJson(Map<String, dynamic>.from(raw)) : null;
+            final nm = raw is Map
+                ? Media.fromJson(Map<String, dynamic>.from(raw))
+                : null;
             list[i] = list[i].copyWith(
               media: nm,
-              editedAt: (d['edited_at'] as num?)?.toInt() ??
+              editedAt:
+                  (d['edited_at'] as num?)?.toInt() ??
                   DateTime.now().millisecondsSinceEpoch,
             );
             notifyListeners();
@@ -1001,7 +1085,9 @@ class AppState extends ChangeNotifier {
       case 'kicked':
         // 刚登录完这一刻收到的「被顶下线」，是上一轮自己那条旧连接留下的，
         // 不是真有人在别处登录，直接丢掉
-        final since = _loginAt == null ? null : DateTime.now().difference(_loginAt!);
+        final since = _loginAt == null
+            ? null
+            : DateTime.now().difference(_loginAt!);
         if (since != null && since.inSeconds < 20) break;
         // 账号在别的设备登录了，或者被管理员处理了：先弹原因，再退出
         final kd = (ev['data'] as Map<String, dynamic>?) ?? {};
@@ -1066,12 +1152,12 @@ class AppState extends ChangeNotifier {
         final region = pd['region'] as String?;
         final gender = pd['gender'] as String?;
         User withExtra(User u) => u.copyWith(
-              nickname: nick,
-              avatar: av,
-              age: age,
-              region: region,
-              gender: gender,
-            );
+          nickname: nick,
+          avatar: av,
+          age: age,
+          region: region,
+          gender: gender,
+        );
         if (uid > 0) {
           for (var i = 0; i < friends.length; i++) {
             if (friends[i].id == uid) {
@@ -1099,7 +1185,11 @@ class AppState extends ChangeNotifier {
         final uid = (d['user_id'] as num).toInt();
         final online = d['online'] as bool? ?? false;
         chats = chats
-            .map((c) => c.peer?.id == uid ? c.copyWith(peer: c.peer!.copyWith(online: online)) : c)
+            .map(
+              (c) => c.peer?.id == uid
+                  ? c.copyWith(peer: c.peer!.copyWith(online: online))
+                  : c,
+            )
             .toList();
         notifyListeners();
         break;
@@ -1130,13 +1220,19 @@ class AppState extends ChangeNotifier {
     final list = messages[m.chatId] ??= [];
     // 用 client_msg_id 或 id 去重（多端同步会收到自己发的消息）
     final idx = list.indexWhere(
-      (x) => (x.id != 0 && x.id == m.id) || (m.clientMsgId.isNotEmpty && x.clientMsgId == m.clientMsgId),
+      (x) =>
+          (x.id != 0 && x.id == m.id) ||
+          (m.clientMsgId.isNotEmpty && x.clientMsgId == m.clientMsgId),
     );
     if (idx >= 0) {
       list[idx] = m;
     } else {
       list.add(m);
-      list.sort((a, b) => a.createdAt != b.createdAt ? a.createdAt.compareTo(b.createdAt) : a.id.compareTo(b.id));
+      list.sort(
+        (a, b) => a.createdAt != b.createdAt
+            ? a.createdAt.compareTo(b.createdAt)
+            : a.id.compareTo(b.id),
+      );
     }
 
     final isMine = m.senderId == me?.id;
@@ -1149,7 +1245,9 @@ class AppState extends ChangeNotifier {
       chats[ci] = c.copyWith(
         lastMessage: m,
         updatedAt: m.createdAt,
-        unreadCount: (!isMine && !isOpen) ? c.unreadCount + 1 : (isOpen ? 0 : c.unreadCount),
+        unreadCount: (!isMine && !isOpen)
+            ? c.unreadCount + 1
+            : (isOpen ? 0 : c.unreadCount),
       );
       sortChats();
     } else {
@@ -1183,7 +1281,6 @@ class AppState extends ChangeNotifier {
       _applyLocalPins();
       sortChats();
       notifyListeners();
-
     } catch (e) {
       if (!silent) {
         lastError = e.toString();
@@ -1235,7 +1332,11 @@ class AppState extends ChangeNotifier {
     currentChatId = null;
   }
 
-  Future<void> loadMessages(int chatId, {int beforeId = 0, bool silent = false}) async {
+  Future<void> loadMessages(
+    int chatId, {
+    int beforeId = 0,
+    bool silent = false,
+  }) async {
     try {
       final local = messages[chatId] ?? [];
       final lastId = local.isEmpty ? 0 : local.last.id;
@@ -1266,7 +1367,11 @@ class AppState extends ChangeNotifier {
       for (final m in page.messages) {
         if (!list.any((x) => x.id == m.id)) list.add(m);
       }
-      list.sort((a, b) => a.createdAt != b.createdAt ? a.createdAt.compareTo(b.createdAt) : a.id.compareTo(b.id));
+      list.sort(
+        (a, b) => a.createdAt != b.createdAt
+            ? a.createdAt.compareTo(b.createdAt)
+            : a.id.compareTo(b.id),
+      );
       // 对方在这个会话里最后说过话，就说明那条之前的消息她已经读过了
       int? lastPeerMsgId;
       for (final m in list.reversed) {
@@ -1321,15 +1426,22 @@ class AppState extends ChangeNotifier {
     notifyListeners();
 
     try {
-      final saved = await api.sendMessage(chatId, t,
-          clientMsgId: clientId, replyTo: replyTo);
+      final saved = await api.sendMessage(
+        chatId,
+        t,
+        clientMsgId: clientId,
+        replyTo: replyTo,
+      );
       // 真的发到服务器了才响一声、震一下
       SendFeedback.play();
       final i = list.indexWhere((x) => x.clientMsgId == clientId);
       if (i >= 0) list[i] = saved;
       final ci = chats.indexWhere((c) => c.id == chatId);
       if (ci >= 0) {
-        chats[ci] = chats[ci].copyWith(lastMessage: saved, updatedAt: saved.createdAt);
+        chats[ci] = chats[ci].copyWith(
+          lastMessage: saved,
+          updatedAt: saved.createdAt,
+        );
       }
 
       notifyListeners();
@@ -1531,12 +1643,12 @@ class AppState extends ChangeNotifier {
         final ext = kind == 'image'
             ? 'jpg'
             : (displayName != null && displayName.contains('.'))
-                ? displayName.split('.').last
-                : kind == 'video'
-                    ? 'mp4'
-                    : kind == 'audio'
-                        ? 'm4a'
-                        : 'bin';
+            ? displayName.split('.').last
+            : kind == 'video'
+            ? 'mp4'
+            : kind == 'audio'
+            ? 'm4a'
+            : 'bin';
         final path = '${dir.path}/$mediaId.$ext';
         await toSend.copy(path);
         _mediaPaths[mediaId] = path;
@@ -1554,9 +1666,11 @@ class AppState extends ChangeNotifier {
       if (i >= 0) list[i] = saved;
       final ci = chats.indexWhere((c) => c.id == chatId);
       if (ci >= 0) {
-        chats[ci] = chats[ci].copyWith(lastMessage: saved, updatedAt: saved.createdAt);
+        chats[ci] = chats[ci].copyWith(
+          lastMessage: saved,
+          updatedAt: saved.createdAt,
+        );
       }
-
     } catch (e) {
       final why = _whyOf(e);
       final i = list.indexWhere((x) => x.clientMsgId == clientId);
@@ -1623,8 +1737,12 @@ class AppState extends ChangeNotifier {
       }
 
       final size = await toSend.length();
-      await api.replaceMessageMedia(old.id, mediaId,
-          duration: duration, name: name);
+      await api.replaceMessageMedia(
+        old.id,
+        mediaId,
+        duration: duration,
+        name: name,
+      );
 
       // 新附件本地留一份，界面立刻能看到
       String? localPath = picked.path;
@@ -1633,8 +1751,8 @@ class AppState extends ChangeNotifier {
         final ext = kind == 'image'
             ? 'jpg'
             : kind == 'video'
-                ? 'mp4'
-                : (name.contains('.') ? name.split('.').last : 'bin');
+            ? 'mp4'
+            : (name.contains('.') ? name.split('.').last : 'bin');
         final path = '${dir.path}/$mediaId.$ext';
         await toSend.copy(path);
         _mediaPaths[mediaId] = path;
@@ -1672,7 +1790,8 @@ class AppState extends ChangeNotifier {
   Future<File?> _compressImage(File input) async {
     try {
       final dir = Directory.systemTemp;
-      final target = '${dir.path}/yx_${DateTime.now().microsecondsSinceEpoch}.jpg';
+      final target =
+          '${dir.path}/yx_${DateTime.now().microsecondsSinceEpoch}.jpg';
       final out = await FlutterImageCompress.compressAndGetFile(
         input.absolute.path,
         target,

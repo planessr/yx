@@ -22,6 +22,26 @@ type User struct {
 	AppVersion string `json:"app_version,omitempty"`
 	AppOS      string `json:"app_os,omitempty"`
 	ChatCount    int   `json:"chat_count,omitempty"`
+	// 邮箱：对外只给脱敏后的地址，明文留在 emailRaw 里给后端逻辑用
+	Email         string `json:"email,omitempty"`
+	EmailBound    bool   `json:"email_bound"`
+	SecureLogin   bool   `json:"secure_login"`
+	// 仅管理面板返回，明文邮箱方便排查
+	AdminEmail string `json:"admin_email,omitempty"`
+
+	emailRaw      string
+	emailVerified bool
+}
+
+// 把明文邮箱折叠成 ab***@qq.com 这种形式
+func (u *User) fillEmail() {
+	u.emailRaw = normEmail(u.emailRaw)
+	u.EmailBound = u.emailRaw != "" && u.emailVerified
+	if u.EmailBound {
+		u.Email = maskEmail(u.emailRaw)
+	} else {
+		u.Email = ""
+	}
 }
 
 // 消息

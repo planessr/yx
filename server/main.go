@@ -90,6 +90,12 @@ func main() {
 	if err := store.pinMigrate(); err != nil {
 		log.Printf("[置顶] 表结构检查失败：%v", err)
 	}
+	if err := store.emailMigrate(); err != nil {
+		log.Printf("[邮箱] 表结构检查失败：%v", err)
+	}
+	if err := store.emailMigrate(); err != nil {
+		log.Printf("[邮箱] 表结构检查失败：%v", err)
+	}
 	store.migrateExistingChatsToFriends()
 	store.JoinBroadcastAll()
 	store.messageMigrate()
@@ -126,6 +132,12 @@ func main() {
 
 	mux.HandleFunc("POST /api/v1/auth/register", srv.handleRegister)
 	mux.HandleFunc("POST /api/v1/auth/login", srv.handleLogin)
+	// 邮箱验证：发码、邮箱免密登录、新设备二次验证、找回密码
+	mux.HandleFunc("GET /api/v1/auth/config", srv.handleAuthConfig)
+	mux.HandleFunc("POST /api/v1/auth/email/code", srv.handleEmailCode)
+	mux.HandleFunc("POST /api/v1/auth/login/email", srv.handleEmailLogin)
+	mux.HandleFunc("POST /api/v1/auth/login/verify", srv.handleLoginVerify)
+	mux.HandleFunc("POST /api/v1/auth/password/reset", srv.handlePasswordReset)
 	mux.HandleFunc("GET /api/v1/me", srv.authMiddleware(srv.handleMe))
 	mux.HandleFunc("GET /api/v1/users", srv.authMiddleware(srv.handleSearchUsers))
 
@@ -198,6 +210,12 @@ func main() {
 	mux.HandleFunc("POST /api/v1/me/password", srv.authMiddleware(func(w http.ResponseWriter, r *http.Request) {
 		srv.handleChangePassword(w, r, uid(r))
 	}))
+	// 账号与安全：邮箱、新设备验证开关、登录设备
+	mux.HandleFunc("POST /api/v1/me/email/code", srv.authMiddleware(srv.handleMeEmailCode))
+	mux.HandleFunc("POST /api/v1/me/email/bind", srv.authMiddleware(srv.handleBindEmail))
+	mux.HandleFunc("POST /api/v1/me/security", srv.authMiddleware(srv.handleSecuritySwitch))
+	mux.HandleFunc("GET /api/v1/me/devices", srv.authMiddleware(srv.handleListDevices))
+	mux.HandleFunc("POST /api/v1/me/devices/remove", srv.authMiddleware(srv.handleRemoveDevice))
 	mux.HandleFunc("POST /api/v1/me/username", srv.authMiddleware(func(w http.ResponseWriter, r *http.Request) {
 		srv.handleUpdateUsername(w, r, uid(r))
 	}))
@@ -264,6 +282,12 @@ func main() {
 	mux.HandleFunc("POST /admin/api/user/delete", srv.adminAuth(srv.handleAdminDeleteUser))
 	mux.HandleFunc("POST /admin/api/user/admin", srv.adminAuth(srv.handleAdminSetAdmin))
 	mux.HandleFunc("POST /admin/api/user/profile", srv.adminAuth(srv.handleAdminUpdateUser))
+	mux.HandleFunc("GET /admin/api/mail", srv.adminAuth(srv.handleAdminMailGet))
+	mux.HandleFunc("POST /admin/api/mail", srv.adminAuth(srv.handleAdminMailSave))
+	mux.HandleFunc("POST /admin/api/mail/test", srv.adminAuth(srv.handleAdminMailTest))
+	mux.HandleFunc("GET /admin/api/mail/templates", srv.adminAuth(srv.handleAdminMailTemplates))
+	mux.HandleFunc("POST /admin/api/mail/templates", srv.adminAuth(srv.handleAdminMailTemplateSave))
+	mux.HandleFunc("POST /admin/api/mail/preview", srv.adminAuth(srv.handleAdminMailPreview))
 	mux.HandleFunc("GET /admin/api/invites", srv.adminAuth(srv.handleAdminInvites))
 	mux.HandleFunc("POST /admin/api/invites", srv.adminAuth(srv.handleAdminCreateInvite))
 	mux.HandleFunc("POST /admin/api/invites/delete", srv.adminAuth(srv.handleAdminDeleteInvite))

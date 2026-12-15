@@ -1,4 +1,5 @@
 import '../core/call_record.dart';
+
 class User {
   final int id;
   final String username;
@@ -10,8 +11,16 @@ class User {
   final int age;
   final String region;
   final String gender;
+
   /// 管理员：能往「萤讯团队」频道里发言
   final bool isAdmin;
+
+  /// 脱敏邮箱，如 ab***@qq.com；没绑就是空
+  final String email;
+  final bool emailBound;
+
+  /// 新设备登录是否需要邮箱验证
+  final bool secureLogin;
 
   const User({
     required this.id,
@@ -24,33 +33,42 @@ class User {
     this.region = '',
     this.gender = '',
     this.isAdmin = false,
+    this.email = '',
+    this.emailBound = false,
+    this.secureLogin = true,
   });
 
   factory User.fromJson(Map<String, dynamic> j) => User(
-        id: (j['id'] as num).toInt(),
-        username: j['username'] as String? ?? '',
-        nickname: j['nickname'] as String? ?? '',
-        avatar: j['avatar'] as String? ?? '',
-        online: j['online'] as bool? ?? false,
-        lastSeen: (j['last_seen'] as num?)?.toInt() ?? 0,
-        age: (j['age'] as num?)?.toInt() ?? 0,
-        region: j['region'] as String? ?? '',
-        gender: j['gender'] as String? ?? '',
-        isAdmin: j['is_admin'] as bool? ?? false,
-      );
+    id: (j['id'] as num).toInt(),
+    username: j['username'] as String? ?? '',
+    nickname: j['nickname'] as String? ?? '',
+    avatar: j['avatar'] as String? ?? '',
+    online: j['online'] as bool? ?? false,
+    lastSeen: (j['last_seen'] as num?)?.toInt() ?? 0,
+    age: (j['age'] as num?)?.toInt() ?? 0,
+    region: j['region'] as String? ?? '',
+    gender: j['gender'] as String? ?? '',
+    isAdmin: j['is_admin'] as bool? ?? false,
+    email: j['email'] as String? ?? '',
+    emailBound: j['email_bound'] as bool? ?? false,
+    secureLogin: j['secure_login'] as bool? ?? true,
+  );
 
   Map<String, dynamic> toJson() => {
-        'id': id,
-        'username': username,
-        'nickname': nickname,
-        'avatar': avatar,
-        'online': online,
-        'last_seen': lastSeen,
-        if (age > 0) 'age': age,
-        if (region.isNotEmpty) 'region': region,
-        if (gender.isNotEmpty) 'gender': gender,
-        if (isAdmin) 'is_admin': true,
-      };
+    'id': id,
+    'username': username,
+    'nickname': nickname,
+    'avatar': avatar,
+    'online': online,
+    'last_seen': lastSeen,
+    if (age > 0) 'age': age,
+    if (region.isNotEmpty) 'region': region,
+    if (gender.isNotEmpty) 'gender': gender,
+    if (isAdmin) 'is_admin': true,
+    if (email.isNotEmpty) 'email': email,
+    'email_bound': emailBound,
+    'secure_login': secureLogin,
+  };
 
   User copyWith({
     bool? online,
@@ -58,21 +76,27 @@ class User {
     String? nickname,
     String? avatar,
     String? username,
+    String? email,
+    bool? emailBound,
+    bool? secureLogin,
     int? age,
     String? region,
     String? gender,
-  }) =>
-      User(
-        id: id,
-        username: username ?? this.username,
-        nickname: nickname ?? this.nickname,
-        avatar: avatar ?? this.avatar,
-        online: online ?? this.online,
-        lastSeen: lastSeen ?? this.lastSeen,
-        age: age ?? this.age,
-        region: region ?? this.region,
-        gender: gender ?? this.gender,
-      );
+  }) => User(
+    id: id,
+    username: username ?? this.username,
+    nickname: nickname ?? this.nickname,
+    avatar: avatar ?? this.avatar,
+    online: online ?? this.online,
+    lastSeen: lastSeen ?? this.lastSeen,
+    age: age ?? this.age,
+    region: region ?? this.region,
+    gender: gender ?? this.gender,
+    isAdmin: isAdmin,
+    email: email ?? this.email,
+    emailBound: emailBound ?? this.emailBound,
+    secureLogin: secureLogin ?? this.secureLogin,
+  );
 }
 
 /// 图片或视频附件
@@ -100,39 +124,45 @@ class Media {
   });
 
   factory Media.fromJson(Map<String, dynamic> j) => Media(
-        id: (j['id'] as num?)?.toInt() ?? 0,
-        url: j['url'] as String? ?? '',
-        width: (j['width'] as num?)?.toInt() ?? 0,
-        height: (j['height'] as num?)?.toInt() ?? 0,
-        size: (j['size'] as num?)?.toInt() ?? 0,
-        duration: (j['duration'] as num?)?.toInt() ?? 0,
-        thumbId: (j['thumb_id'] as num?)?.toInt() ?? 0,
-        original: j['original'] as bool? ?? false,
-        name: j['name'] as String? ?? '',
-      );
+    id: (j['id'] as num?)?.toInt() ?? 0,
+    url: j['url'] as String? ?? '',
+    width: (j['width'] as num?)?.toInt() ?? 0,
+    height: (j['height'] as num?)?.toInt() ?? 0,
+    size: (j['size'] as num?)?.toInt() ?? 0,
+    duration: (j['duration'] as num?)?.toInt() ?? 0,
+    thumbId: (j['thumb_id'] as num?)?.toInt() ?? 0,
+    original: j['original'] as bool? ?? false,
+    name: j['name'] as String? ?? '',
+  );
 
   Map<String, dynamic> toJson() => {
-        'id': id,
-        'url': url,
-        'width': width,
-        'height': height,
-        'size': size,
-        'duration': duration,
-        if (thumbId > 0) 'thumb_id': thumbId,
-        'original': original,
-        if (name.isNotEmpty) 'name': name,
-      };
+    'id': id,
+    'url': url,
+    'width': width,
+    'height': height,
+    'size': size,
+    'duration': duration,
+    if (thumbId > 0) 'thumb_id': thumbId,
+    'original': original,
+    if (name.isNotEmpty) 'name': name,
+  };
 
-  Media copyWith({int? id, int? width, int? height, int? size, bool? original}) => Media(
-        id: id ?? this.id,
-        url: url,
-        thumbId: thumbId,
-        width: width ?? this.width,
-        height: height ?? this.height,
-        size: size ?? this.size,
-        duration: duration,
-        original: original ?? this.original,
-      );
+  Media copyWith({
+    int? id,
+    int? width,
+    int? height,
+    int? size,
+    bool? original,
+  }) => Media(
+    id: id ?? this.id,
+    url: url,
+    thumbId: thumbId,
+    width: width ?? this.width,
+    height: height ?? this.height,
+    size: size ?? this.size,
+    duration: duration,
+    original: original ?? this.original,
+  );
 }
 
 enum MsgStatus { sending, sent, failed }
@@ -146,10 +176,12 @@ class Message {
   final String text;
   final int replyTo;
   final int createdAt;
+
   /// 改过的时间，0 表示没改过
   final int editedAt;
   final MsgStatus status;
   final Media? media;
+
   /// 本地文件路径，只在发送过程中用，用来显示缩略图
   final String? localPath;
 
@@ -169,45 +201,54 @@ class Message {
   });
 
   factory Message.fromJson(Map<String, dynamic> j) => Message(
-        id: (j['id'] as num).toInt(),
-        chatId: (j['chat_id'] as num).toInt(),
-        senderId: (j['sender_id'] as num).toInt(),
-        clientMsgId: j['client_msg_id'] as String? ?? '',
-        type: j['type'] as String? ?? 'text',
-        text: j['text'] as String? ?? '',
-        replyTo: (j['reply_to'] as num?)?.toInt() ?? 0,
-        createdAt: (j['created_at'] as num).toInt(),
-        editedAt: (j['edited_at'] as num?)?.toInt() ?? 0,
-        media: j['media'] == null ? null : Media.fromJson(j['media'] as Map<String, dynamic>),
-      );
+    id: (j['id'] as num).toInt(),
+    chatId: (j['chat_id'] as num).toInt(),
+    senderId: (j['sender_id'] as num).toInt(),
+    clientMsgId: j['client_msg_id'] as String? ?? '',
+    type: j['type'] as String? ?? 'text',
+    text: j['text'] as String? ?? '',
+    replyTo: (j['reply_to'] as num?)?.toInt() ?? 0,
+    createdAt: (j['created_at'] as num).toInt(),
+    editedAt: (j['edited_at'] as num?)?.toInt() ?? 0,
+    media: j['media'] == null
+        ? null
+        : Media.fromJson(j['media'] as Map<String, dynamic>),
+  );
 
-  Message copyWith({int? id, MsgStatus? status, Media? media, String? localPath, String? text, int? editedAt}) => Message(
-        id: id ?? this.id,
-        chatId: chatId,
-        senderId: senderId,
-        clientMsgId: clientMsgId,
-        type: type,
-        text: text ?? this.text,
-        replyTo: replyTo,
-        createdAt: createdAt,
-        editedAt: editedAt ?? this.editedAt,
-        status: status ?? this.status,
-        media: media ?? this.media,
-        localPath: localPath ?? this.localPath,
-      );
+  Message copyWith({
+    int? id,
+    MsgStatus? status,
+    Media? media,
+    String? localPath,
+    String? text,
+    int? editedAt,
+  }) => Message(
+    id: id ?? this.id,
+    chatId: chatId,
+    senderId: senderId,
+    clientMsgId: clientMsgId,
+    type: type,
+    text: text ?? this.text,
+    replyTo: replyTo,
+    createdAt: createdAt,
+    editedAt: editedAt ?? this.editedAt,
+    status: status ?? this.status,
+    media: media ?? this.media,
+    localPath: localPath ?? this.localPath,
+  );
 
   Map<String, dynamic> toJson() => {
-        'id': id,
-        'chat_id': chatId,
-        'sender_id': senderId,
-        'client_msg_id': clientMsgId,
-        'type': type,
-        'text': text,
-        'reply_to': replyTo,
-        'created_at': createdAt,
-        'edited_at': editedAt,
-        if (media != null) 'media': media!.toJson(),
-      };
+    'id': id,
+    'chat_id': chatId,
+    'sender_id': senderId,
+    'client_msg_id': clientMsgId,
+    'type': type,
+    'text': text,
+    'reply_to': replyTo,
+    'created_at': createdAt,
+    'edited_at': editedAt,
+    if (media != null) 'media': media!.toJson(),
+  };
 
   /// 会话列表里显示的简短描述
   String get preview {
@@ -242,28 +283,30 @@ class Chat {
   });
 
   factory Chat.fromJson(Map<String, dynamic> j) => Chat(
-        id: (j['id'] as num).toInt(),
-        type: j['type'] as String? ?? 'direct',
-        title: j['title'] as String? ?? '',
-        peer: j['peer'] == null ? null : User.fromJson(j['peer'] as Map<String, dynamic>),
-        lastMessage: j['last_message'] == null
-            ? null
-            : Message.fromJson(j['last_message'] as Map<String, dynamic>),
-        unreadCount: (j['unread_count'] as num?)?.toInt() ?? 0,
-        updatedAt: (j['updated_at'] as num?)?.toInt() ?? 0,
-        pinned: j['pinned'] as bool? ?? false,
-      );
+    id: (j['id'] as num).toInt(),
+    type: j['type'] as String? ?? 'direct',
+    title: j['title'] as String? ?? '',
+    peer: j['peer'] == null
+        ? null
+        : User.fromJson(j['peer'] as Map<String, dynamic>),
+    lastMessage: j['last_message'] == null
+        ? null
+        : Message.fromJson(j['last_message'] as Map<String, dynamic>),
+    unreadCount: (j['unread_count'] as num?)?.toInt() ?? 0,
+    updatedAt: (j['updated_at'] as num?)?.toInt() ?? 0,
+    pinned: j['pinned'] as bool? ?? false,
+  );
 
   Map<String, dynamic> toJson() => {
-        'id': id,
-        'type': type,
-        'title': title,
-        if (peer != null) 'peer': peer!.toJson(),
-        if (lastMessage != null) 'last_message': lastMessage!.toJson(),
-        'unread_count': unreadCount,
-        'updated_at': updatedAt,
-        'pinned': pinned,
-      };
+    'id': id,
+    'type': type,
+    'title': title,
+    if (peer != null) 'peer': peer!.toJson(),
+    if (lastMessage != null) 'last_message': lastMessage!.toJson(),
+    'unread_count': unreadCount,
+    'updated_at': updatedAt,
+    'pinned': pinned,
+  };
 
   Chat copyWith({
     String? title,
@@ -272,17 +315,16 @@ class Chat {
     int? unreadCount,
     int? updatedAt,
     bool? pinned,
-  }) =>
-      Chat(
-        id: id,
-        type: type,
-        title: title ?? this.title,
-        peer: peer ?? this.peer,
-        lastMessage: lastMessage ?? this.lastMessage,
-        unreadCount: unreadCount ?? this.unreadCount,
-        updatedAt: updatedAt ?? this.updatedAt,
-        pinned: pinned ?? this.pinned,
-      );
+  }) => Chat(
+    id: id,
+    type: type,
+    title: title ?? this.title,
+    peer: peer ?? this.peer,
+    lastMessage: lastMessage ?? this.lastMessage,
+    unreadCount: unreadCount ?? this.unreadCount,
+    updatedAt: updatedAt ?? this.updatedAt,
+    pinned: pinned ?? this.pinned,
+  );
 }
 
 /// 好友申请
@@ -302,10 +344,12 @@ class FriendRequest {
   });
 
   factory FriendRequest.fromJson(Map<String, dynamic> j) => FriendRequest(
-        id: (j['id'] as num?)?.toInt() ?? 0,
-        fromId: (j['from_id'] as num?)?.toInt() ?? 0,
-        message: j['message'] as String? ?? '',
-        createdAt: (j['created_at'] as num?)?.toInt() ?? 0,
-        peer: j['peer'] == null ? null : User.fromJson(j['peer'] as Map<String, dynamic>),
-      );
+    id: (j['id'] as num?)?.toInt() ?? 0,
+    fromId: (j['from_id'] as num?)?.toInt() ?? 0,
+    message: j['message'] as String? ?? '',
+    createdAt: (j['created_at'] as num?)?.toInt() ?? 0,
+    peer: j['peer'] == null
+        ? null
+        : User.fromJson(j['peer'] as Map<String, dynamic>),
+  );
 }

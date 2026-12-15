@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'device_info.dart';
+
 import 'package:http/http.dart' as http;
 
 import '../models/models.dart';
@@ -41,12 +43,12 @@ class ApiClient {
   Uri _uri(String path) => Uri.parse('$baseUrl$path');
 
   Map<String, String> get _headers => {
-        'Content-Type': 'application/json; charset=utf-8',
-        // 服务端据此在后台显示每个人装的是哪个版本
-        'X-App-Version': kBuildSha,
-        'X-App-OS': 'android',
-        if (token != null) 'Authorization': 'Bearer $token',
-      };
+    'Content-Type': 'application/json; charset=utf-8',
+    // 服务端据此在后台显示每个人装的是哪个版本
+    'X-App-Version': kBuildSha,
+    'X-App-OS': 'android',
+    if (token != null) 'Authorization': 'Bearer $token',
+  };
 
   Future<dynamic> _request(String method, String path, {Object? body}) async {
     late http.Response res;
@@ -75,57 +77,229 @@ class ApiClient {
       throw ApiException('服务器开小差了，请稍后再试', res.statusCode);
     }
     if (json['ok'] != true) {
-      throw ApiException(
-        json['error']?.toString() ?? '请求失败',
-        res.statusCode,
-      );
+      throw ApiException(json['error']?.toString() ?? '请求失败', res.statusCode);
     }
     return json['data'];
   }
 
-  Future<Map<String, dynamic>> register(String username, String password, String nickname,
-      {String invite = ''}) async {
-    final data = await _request('POST', '/api/v1/auth/register', body: {
-      'username': username,
-      'password': password,
-      'nickname': nickname,
-      if (invite.isNotEmpty) 'invite': invite,
-    });
+  /// 注册页要用的开关：邀请码是否必填、邮局配好没有
+  Future<Map<String, dynamic>> authConfig() async {
+    final data = await _request('GET', '/api/v1/auth/config');
     return data as Map<String, dynamic>;
   }
 
-  Future<Map<String, dynamic>> login(String username, String password) async {
-    final data = await _request('POST', '/api/v1/auth/login', body: {
-      'username': username,
-      'password': password,
-    });
+  Future<Map<String, dynamic>> register(
+    String username,
+    String password,
+    String nickname, {
+    String invite = '',
+    String email = '',
+    String emailCode = '',
+  }) async {
+    final data = await _request(
+      'POST',
+      '/api/v1/auth/register',
+      body: {
+        'username': username,
+        'password': password,
+        'nickname': nickname,
+        if (invite.isNotEmpty) 'invite': invite,
+        if (email.isNotEmpty) 'email': email,
+        if (emailCode.isNotEmpty) 'email_code': emailCode,
+        'device_id': await DeviceInfo.id(),
+        'device_name': DeviceInfo.name,
+      },
+    );
     return data as Map<String, dynamic>;
+  }
+
+  /// 账号栏可以填用户名，也可以填邮箱
+  Future<Map<String, dynamic>> login(String username, String password) async {
+    final data = await _request(
+      'POST',
+      '/api/v1/auth/login',
+      body: {
+        'username': username,
+        'password': password,
+        'device_id': await DeviceInfo.id(),
+        'device_name': DeviceInfo.name,
+      },
+    );
+    return data as Map<String, dynamic>;
+  }
+
+  /// 新设备登录时提交邮箱验证码，换回 token
+  Future<Map<String, dynamic>> loginVerify(String ticket, String code) async {
+    final data = await _request(
+      'POST',
+      '/api/v1/auth/login/verify',
+      body: {
+        'ticket': ticket,
+        'code': code,
+        'device_id': await DeviceInfo.id(),
+        'device_name': DeviceInfo.name,
+      },
+    );
+    return data as Map<String, dynamic>;
+  }
+
+  /// 邮箱验证码免密登录
+  Future<Map<String, dynamic>> loginWithEmail(String email, String code) async {
+    final data = await _request(
+      'POST',
+      '/api/v1/auth/login/email',
+      body: {
+        'email': email,
+        'code': code,
+        'device_id': await DeviceInfo.id(),
+        'device_name': DeviceInfo.name,
+      },
+    );
+    return data as Map<String, dynamic>;
+  }
+
+  /// 发邮箱验证码：register / login / reset
+  Future<Map<String, dynamic>> sendEmailCode(
+    String email,
+    String purpose,
+  ) async {
+    final data = await _request(
+      'POST',
+      '/api/v1/auth/email/code',
+      body: {'email': email, 'purpose': purpose},
+    );
+    return data as Map<String, dynamic>;
+  }
+
+  /// 登录状态下发码：password / bind_old / bind_new
+  Future<Map<String, dynamic>> sendMyEmailCode(
+    String purpose, {
+    String email = '',
+  }) async {
+    final data = await _request(
+      'POST',
+      '/api/v1/me/email/code',
+      body: {'purpose': purpose, if (email.isNotEmpty) 'email': email},
+    );
+    return data as Map<String, dynamic>;
+  }
+
+  Future<void> resetPassword(
+    String email,
+    String code,
+    String newPassword,
+  ) async {
+    await _request(
+      'POST',
+      '/api/v1/auth/password/reset',
+      body: {'email': email, 'code': code, 'new_password': newPassword},
+    );
+  }
+
+  /// 改密码：绑了邮箱传 code，老账号传旧密码
+  Future<void> changePassword({
+    String code = '',
+    String oldPassword = '',
+    required String newPassword,
+  }) async {
+    await _request(
+      'POST',
+      '/api/v1/me/password',
+      body: {
+        'new_password': newPassword,
+        if (code.isNotEmpty) 'code': code,
+        if (oldPassword.isNotEmpty) 'old_password': oldPassword,
+      },
+    );
+  }
+
+  Future<void> bindEmail({
+    String oldCode = '',
+    required String newEmail,
+    required String newCode,
+  }) async {
+    await _request(
+      'POST',
+      '/api/v1/me/email/bind',
+      body: {
+        'new_email': newEmail,
+        'new_code': newCode,
+        if (oldCode.isNotEmpty) 'old_code': oldCode,
+      },
+    );
+  }
+
+  Future<bool> setSecureLogin(bool on) async {
+    final data = await _request(
+      'POST',
+      '/api/v1/me/security',
+      body: {'secure_login': on},
+    );
+    return (data as Map<String, dynamic>)['secure_login'] as bool? ?? on;
+  }
+
+  Future<List<Map<String, dynamic>>> listDevices() async {
+    final data = await _request('GET', '/api/v1/me/devices');
+    return ((data as Map<String, dynamic>)['devices'] as List? ?? [])
+        .map((e) => e as Map<String, dynamic>)
+        .toList();
+  }
+
+  Future<void> removeDevice(String deviceId) async {
+    await _request(
+      'POST',
+      '/api/v1/me/devices/remove',
+      body: {'device_id': deviceId},
+    );
   }
 
   Future<User> me() async {
-    return User.fromJson(await _request('GET', '/api/v1/me') as Map<String, dynamic>);
+    return User.fromJson(
+      await _request('GET', '/api/v1/me') as Map<String, dynamic>,
+    );
   }
 
   Future<List<User>> searchUsers(String q) async {
-    final data = await _request('GET', '/api/v1/users?q=${Uri.encodeComponent(q)}');
-    return (data as List).map((e) => User.fromJson(e as Map<String, dynamic>)).toList();
+    final data = await _request(
+      'GET',
+      '/api/v1/users?q=${Uri.encodeComponent(q)}',
+    );
+    return (data as List)
+        .map((e) => User.fromJson(e as Map<String, dynamic>))
+        .toList();
   }
 
   Future<List<Chat>> listChats() async {
     final data = await _request('GET', '/api/v1/chats');
-    return (data as List).map((e) => Chat.fromJson(e as Map<String, dynamic>)).toList();
+    return (data as List)
+        .map((e) => Chat.fromJson(e as Map<String, dynamic>))
+        .toList();
   }
 
   Future<Chat> createDirect(int peerId) async {
-    final data = await _request('POST', '/api/v1/chats/direct', body: {'peer_id': peerId});
+    final data = await _request(
+      'POST',
+      '/api/v1/chats/direct',
+      body: {'peer_id': peerId},
+    );
     return Chat.fromJson(data as Map<String, dynamic>);
   }
 
-  Future<MessagePage> messages(int chatId, {int beforeId = 0, int limit = 30, int afterId = 0}) async {
+  Future<MessagePage> messages(
+    int chatId, {
+    int beforeId = 0,
+    int limit = 30,
+    int afterId = 0,
+  }) async {
     final q = afterId > 0
         ? '?after_id=$afterId'
-        : (beforeId > 0 ? '?before_id=$beforeId&limit=$limit' : '?limit=$limit');
-    final data = await _request('GET', '/api/v1/chats/$chatId/messages$q') as Map<String, dynamic>;
+        : (beforeId > 0
+              ? '?before_id=$beforeId&limit=$limit'
+              : '?limit=$limit');
+    final data = await _request(
+      'GET',
+      '/api/v1/chats/$chatId/messages$q',
+    ) as Map<String, dynamic>;
     return MessagePage.fromJson(data);
   }
 
@@ -137,13 +311,17 @@ class ApiClient {
     String type = 'text',
     Media? media,
   }) async {
-    final data = await _request('POST', '/api/v1/chats/$chatId/messages', body: {
-      'client_msg_id': clientMsgId ?? '',
-      'type': type,
-      'text': text,
-      'reply_to': replyTo,
-      if (media != null) 'media': media.toJson(),
-    });
+    final data = await _request(
+      'POST',
+      '/api/v1/chats/$chatId/messages',
+      body: {
+        'client_msg_id': clientMsgId ?? '',
+        'type': type,
+        'text': text,
+        'reply_to': replyTo,
+        if (media != null) 'media': media.toJson(),
+      },
+    );
     return Message.fromJson(data as Map<String, dynamic>);
   }
 
@@ -156,19 +334,31 @@ class ApiClient {
   }
 
   Future<List<FriendRequest>> friendRequests() async {
-    final d = await _request('GET', '/api/v1/friends/requests') as Map<String, dynamic>;
+    final d = await _request(
+      'GET',
+      '/api/v1/friends/requests',
+    ) as Map<String, dynamic>;
     final list = (d['requests'] as List?) ?? [];
-    return list.map((e) => FriendRequest.fromJson(e as Map<String, dynamic>)).toList();
+    return list
+        .map((e) => FriendRequest.fromJson(e as Map<String, dynamic>))
+        .toList();
   }
 
   Future<bool> requestFriend(int userId, String message) async {
-    final d = await _request('POST', '/api/v1/friends/request',
-        body: {'user_id': userId, 'message': message}) as Map<String, dynamic>;
+    final d = await _request(
+      'POST',
+      '/api/v1/friends/request',
+      body: {'user_id': userId, 'message': message},
+    ) as Map<String, dynamic>;
     return d['auto_accepted'] == true;
   }
 
   Future<void> respondFriend(int id, bool accept) async {
-    await _request('POST', '/api/v1/friends/respond', body: {'id': id, 'accept': accept});
+    await _request(
+      'POST',
+      '/api/v1/friends/respond',
+      body: {'id': id, 'accept': accept},
+    );
   }
 
   /// 拉黑：服务端会顺手把好友关系断掉，之后双方都发不出消息、打不通电话
@@ -198,12 +388,19 @@ class ApiClient {
   }
 
   Future<Map<String, dynamic>> friendRelation(int userId) async {
-    final data = await _request('GET', '/api/v1/friends/relation?user_id=$userId');
+    final data = await _request(
+      'GET',
+      '/api/v1/friends/relation?user_id=$userId',
+    );
     return data as Map<String, dynamic>;
   }
 
   Future<void> unblockUser(int userId) async {
-    await _request('POST', '/api/v1/friends/unblock', body: {'user_id': userId});
+    await _request(
+      'POST',
+      '/api/v1/friends/unblock',
+      body: {'user_id': userId},
+    );
   }
 
   /// 删除聊天记录：both 为 true 时连对方那边一起清
@@ -212,7 +409,11 @@ class ApiClient {
   }
 
   Future<void> setChatPinned(int chatId, bool pinned) async {
-    await _request('POST', '/api/v1/chats/$chatId/pin', body: {'pinned': pinned});
+    await _request(
+      'POST',
+      '/api/v1/chats/$chatId/pin',
+      body: {'pinned': pinned},
+    );
   }
 
   Future<void> removeFriend(int userId) async {
@@ -228,14 +429,18 @@ class ApiClient {
     String? region,
     String? gender,
   }) async {
-    final d = await _request('POST', '/api/v1/me/profile', body: {
-      'nickname': nickname ?? '',
-      'avatar_media_id': avatarMediaId ?? 0,
-      // 不传就不动，传空就是清空
-      if (age != null) 'age': age,
-      if (region != null) 'region': region,
-      if (gender != null) 'gender': gender,
-    }) as Map<String, dynamic>;
+    final d = await _request(
+      'POST',
+      '/api/v1/me/profile',
+      body: {
+        'nickname': nickname ?? '',
+        'avatar_media_id': avatarMediaId ?? 0,
+        // 不传就不动，传空就是清空
+        if (age != null) 'age': age,
+        if (region != null) 'region': region,
+        if (gender != null) 'gender': gender,
+      },
+    ) as Map<String, dynamic>;
     return User.fromJson(d['user'] as Map<String, dynamic>);
   }
 
@@ -255,17 +460,17 @@ class ApiClient {
     if (json['ok'] != true) {
       throw ApiException(json['error']?.toString() ?? '上传失败');
     }
-    return User.fromJson((json['data'] as Map<String, dynamic>)['user'] as Map<String, dynamic>);
-  }
-
-  Future<void> changePassword(String oldPwd, String newPwd) async {
-    await _request('POST', '/api/v1/me/password',
-        body: {'old_password': oldPwd, 'new_password': newPwd});
+    return User.fromJson(
+      (json['data'] as Map<String, dynamic>)['user'] as Map<String, dynamic>,
+    );
   }
 
   Future<User> updateUsername(String username) async {
-    final d = await _request('POST', '/api/v1/me/username',
-        body: {'username': username}) as Map<String, dynamic>;
+    final d = await _request(
+      'POST',
+      '/api/v1/me/username',
+      body: {'username': username},
+    ) as Map<String, dynamic>;
     return User.fromJson(d['user'] as Map<String, dynamic>);
   }
 
@@ -377,7 +582,11 @@ class ApiClient {
     );
     final req = http.StreamedRequest('PUT', Uri.parse(uploadUrl));
     req.contentLength = size;
-    stream.listen(req.sink.add, onDone: req.sink.close, onError: req.sink.addError);
+    stream.listen(
+      req.sink.add,
+      onDone: req.sink.close,
+      onError: req.sink.addError,
+    );
     http.StreamedResponse res;
     try {
       res = await req.send().timeout(const Duration(minutes: 15));
@@ -401,8 +610,11 @@ class ApiClient {
   /// 下载附件到本地，返回保存路径。
   /// 两条路都试一遍：先要服务端直接给对象存储的地址（手机自己的网络一般
   /// 能连上，服务器机房不一定能出网），拿不到再让服务端把内容转发过来。
-  Future<String> downloadMedia(int mediaId, String savePath,
-      {void Function(double)? onProgress}) async {
+  Future<String> downloadMedia(
+    int mediaId,
+    String savePath, {
+    void Function(double)? onProgress,
+  }) async {
     final routes = <String>[
       '/api/v1/media/$mediaId?direct=1',
       '/api/v1/media/$mediaId',
@@ -420,7 +632,10 @@ class ApiClient {
 
   /// 下一条路。成功返回 null，失败返回原因（直接拿去给用户看）。
   Future<String?> _downloadOnce(
-      String path, String savePath, void Function(double)? onProgress) async {
+    String path,
+    String savePath,
+    void Function(double)? onProgress,
+  ) async {
     http.StreamedResponse res;
     try {
       final req = http.Request('GET', _uri(path));
@@ -485,20 +700,27 @@ class ApiClient {
 
   /// 把一条消息转发到若干会话，返回成功条数
   Future<int> forwardMessage(int messageId, List<int> chatIds) async {
-    final data = await _request('POST', '/api/v1/messages/$messageId/forward',
-        body: {'chat_ids': chatIds});
+    final data = await _request(
+      'POST',
+      '/api/v1/messages/$messageId/forward',
+      body: {'chat_ids': chatIds},
+    );
     final d = data as Map<String, dynamic>?;
     return (d?['sent'] as num?)?.toInt() ?? 0;
   }
 
   /// 上报通话进度：接不通时能在服务端日志里看到卡在哪一步，不用猜
-  Future<void> callDiag(String callId, String step, [String detail = '']) async {
+  Future<void> callDiag(
+    String callId,
+    String step, [
+    String detail = '',
+  ]) async {
     try {
-      await _request('POST', '/api/v1/call/diag', body: {
-        'call_id': callId,
-        'step': step,
-        'detail': detail,
-      });
+      await _request(
+        'POST',
+        '/api/v1/call/diag',
+        body: {'call_id': callId, 'step': step, 'detail': detail},
+      );
     } catch (_) {
       // 诊断上报失败不影响通话本身
     }
@@ -519,15 +741,25 @@ class ApiClient {
 
   /// 删消息，对方那边也会消失
   /// 换掉媒体消息里的附件
-  Future<void> replaceMessageMedia(int id, int mediaId,
-      {int duration = 0, int width = 0, int height = 0, String name = ''}) async {
-    await _request('POST', '/api/v1/messages/$id/replace', body: {
-      'media_id': mediaId,
-      'duration': duration,
-      'width': width,
-      'height': height,
-      'name': name,
-    });
+  Future<void> replaceMessageMedia(
+    int id,
+    int mediaId, {
+    int duration = 0,
+    int width = 0,
+    int height = 0,
+    String name = '',
+  }) async {
+    await _request(
+      'POST',
+      '/api/v1/messages/$id/replace',
+      body: {
+        'media_id': mediaId,
+        'duration': duration,
+        'width': width,
+        'height': height,
+        'name': name,
+      },
+    );
   }
 
   Future<void> deleteMessage(int id) async {
@@ -545,11 +777,17 @@ class ApiClient {
   }
 
   Future<void> markRead(int chatId, int messageId) async {
-    await _request('POST', '/api/v1/chats/$chatId/read', body: {'message_id': messageId});
+    await _request(
+      'POST',
+      '/api/v1/chats/$chatId/read',
+      body: {'message_id': messageId},
+    );
   }
 
   String get wsUrl {
-    final u = baseUrl.replaceFirst('http://', 'ws://').replaceFirst('https://', 'wss://');
+    final u = baseUrl
+        .replaceFirst('http://', 'ws://')
+        .replaceFirst('https://', 'wss://');
     return '$u/ws?token=${Uri.encodeComponent(token ?? '')}';
   }
 }
@@ -559,13 +797,17 @@ class MessagePage {
   final bool hasMore;
   final int peerLastRead;
 
-  MessagePage({required this.messages, required this.hasMore, required this.peerLastRead});
+  MessagePage({
+    required this.messages,
+    required this.hasMore,
+    required this.peerLastRead,
+  });
 
   factory MessagePage.fromJson(Map<String, dynamic> j) => MessagePage(
-        messages: (j['messages'] as List? ?? [])
-            .map((e) => Message.fromJson(e as Map<String, dynamic>))
-            .toList(),
-        hasMore: j['has_more'] as bool? ?? false,
-        peerLastRead: (j['peer_last_read'] as num?)?.toInt() ?? 0,
-      );
+    messages: (j['messages'] as List? ?? [])
+        .map((e) => Message.fromJson(e as Map<String, dynamic>))
+        .toList(),
+    hasMore: j['has_more'] as bool? ?? false,
+    peerLastRead: (j['peer_last_read'] as num?)?.toInt() ?? 0,
+  );
 }

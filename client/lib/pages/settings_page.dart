@@ -11,7 +11,7 @@ import '../widgets/settings_tiles.dart';
 import '../widgets/update_dialog.dart';
 import '../widgets/user_avatar.dart';
 import 'notification_page.dart';
-import 'password_page.dart';
+import 'account_security_page.dart';
 import 'profile_edit_page.dart';
 import '../widgets/yx_toast.dart';
 
@@ -25,7 +25,6 @@ class SettingsPage extends StatefulWidget {
 
 class _SettingsPageState extends State<SettingsPage> {
   AppState get app => widget.app;
-
 
   /// 连点七次版本号才出现，平时用户看不到地址入口
 
@@ -41,9 +40,8 @@ class _SettingsPageState extends State<SettingsPage> {
   }
 
   Future<void> _openNotifications() async {
-    await Navigator.of(context).push(
-      MaterialPageRoute(builder: (_) => NotificationPage(app: app)),
-    );
+    await Navigator.of(context)
+        .push(MaterialPageRoute(builder: (_) => NotificationPage(app: app)));
     if (!mounted) return;
     final v = await NativeBridge.getMessageVibrate();
     if (mounted) setState(() => _vibrateOn = v);
@@ -131,18 +129,25 @@ class _SettingsPageState extends State<SettingsPage> {
           children: [
             PulseDot(color: kBrand, size: 7),
             const SizedBox(width: 4),
-            const Icon(Icons.arrow_circle_down_rounded, size: 21, color: kBrand),
+            const Icon(
+              Icons.arrow_circle_down_rounded,
+              size: 21,
+              color: kBrand,
+            ),
           ],
         );
       case _UpdState.latest:
         return Icon(Icons.check_circle_rounded, size: 20, color: Yx.dim(c));
       case _UpdState.failed:
-        return const Icon(Icons.error_outline_rounded, size: 20, color: Color(0xFFFF5A52));
+        return const Icon(
+          Icons.error_outline_rounded,
+          size: 20,
+          color: Color(0xFFFF5A52),
+        );
       default:
         return null;
     }
   }
-
 
   String get _themeLabel {
     switch (app.themeMode) {
@@ -170,14 +175,24 @@ class _SettingsPageState extends State<SettingsPage> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              for (final m in [ThemeMode.system, ThemeMode.light, ThemeMode.dark])
+              for (final m in [
+                ThemeMode.system,
+                ThemeMode.light,
+                ThemeMode.dark,
+              ])
                 ListTile(
                   title: Text(
-                    m == ThemeMode.system ? '跟随系统' : (m == ThemeMode.light ? '浅色' : '深色'),
+                    m == ThemeMode.system
+                        ? '跟随系统'
+                        : (m == ThemeMode.light ? '浅色' : '深色'),
                     style: const TextStyle(fontSize: 15),
                   ),
                   trailing: app.themeMode == m
-                      ? Icon(Icons.check_rounded, color: Yx.accent(context), size: 20)
+                      ? Icon(
+                          Icons.check_rounded,
+                          color: Yx.accent(context),
+                          size: 20,
+                        )
                       : null,
                   onTap: () => Navigator.pop(ctx, m),
                 ),
@@ -261,11 +276,19 @@ class _SettingsPageState extends State<SettingsPage> {
                 ),
               ),
               SettingsTile(
-                icon: Icons.lock_outline_rounded,
-                title: '修改密码',
-                onTap: () => Navigator.of(context).push(
-                  MaterialPageRoute(builder: (_) => PasswordPage(app: app)),
-                ),
+                icon: Icons.shield_outlined,
+                title: '账号与安全',
+                subtitle: me?.emailBound == true
+                    ? '邮箱 ${me!.email}'
+                    : '绑定邮箱、改密码、登录保护',
+                onTap: () async {
+                  await Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (_) => AccountSecurityPage(app: app),
+                    ),
+                  );
+                  if (mounted) setState(() {});
+                },
               ),
             ],
           ),
@@ -357,11 +380,16 @@ class _SettingsPageState extends State<SettingsPage> {
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('清理图片视频缓存'),
-        content: const Text('聊天文字只存在云端，本机不留，所以清理不会丢任何记录。'
-            '这里清的是已经下载到手机的图片、视频、语音文件和头像，'
-            '清完再打开会从云端重新取。'),
+        content: const Text(
+          '聊天文字只存在云端，本机不留，所以清理不会丢任何记录。'
+          '这里清的是已经下载到手机的图片、视频、语音文件和头像，'
+          '清完再打开会从云端重新取。',
+        ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('取消')),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('取消'),
+          ),
           FilledButton(
             onPressed: () => Navigator.pop(ctx, true),
             child: const Text('清除'),
@@ -402,33 +430,39 @@ class _SettingsPageState extends State<SettingsPage> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text('退出登录',
-                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
+              const Text(
+                '退出登录',
+                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+              ),
               const SizedBox(height: 4),
-              Text('这台手机记住的账号不会丢，点头像就能回来',
-                  style: TextStyle(fontSize: 12.5, color: Yx.dim(context))),
+              Text(
+                '这台手机记住的账号不会丢，点头像就能回来',
+                style: TextStyle(fontSize: 12.5, color: Yx.dim(context)),
+              ),
               const SizedBox(height: 14),
               SettingsTile(
-                  icon: Icons.logout_rounded,
-                  title: '退出登录',
-                  subtitle: '账号还记在这台手机上，下次点一下补密码就能进',
-                  showChevron: true,
-                  onTap: () {
-                    Navigator.pop(ctx);
-                    app.logout();
-                  }),
+                icon: Icons.logout_rounded,
+                title: '退出登录',
+                subtitle: '账号还记在这台手机上，下次点一下补密码就能进',
+                showChevron: true,
+                onTap: () {
+                  Navigator.pop(ctx);
+                  app.logout();
+                },
+              ),
               SettingsTile(
-                  icon: Icons.delete_sweep_outlined,
-                  title: '清除本地缓存并退出',
-                  subtitle: '聊天记录、图片、视频、文件、头像全部删除',
-                  danger: true,
-                  showChevron: true,
-                  onTap: () async {
-                    Navigator.pop(ctx);
-                    final freed = await app.clearLocalCache(includeLogin: true);
-                    if (!context.mounted) return;
-                    yxToast(context, '已清除 ${_sizeText(freed)}，账号已退出');
-                  }),
+                icon: Icons.delete_sweep_outlined,
+                title: '清除本地缓存并退出',
+                subtitle: '聊天记录、图片、视频、文件、头像全部删除',
+                danger: true,
+                showChevron: true,
+                onTap: () async {
+                  Navigator.pop(ctx);
+                  final freed = await app.clearLocalCache(includeLogin: true);
+                  if (!context.mounted) return;
+                  yxToast(context, '已清除 ${_sizeText(freed)}，账号已退出');
+                },
+              ),
             ],
           ),
         ),

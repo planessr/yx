@@ -257,11 +257,12 @@ func (s *Server) handleAdminUpdateUser(w http.ResponseWriter, r *http.Request) {
 	ok(w, map[string]interface{}{"ok": true})
 }
 
-// 改自己的密码：要验旧密码
+// 改自己的密码：绑了邮箱就验邮箱验证码，没绑的老账号退回验旧密码
 func (s *Server) handleChangePassword(w http.ResponseWriter, r *http.Request, me int64) {
 	var req struct {
 		Old string `json:"old_password"`
 		New string `json:"new_password"`
+		Code string `json:"code"`
 	}
 	if err := decode(r, &req); err != nil {
 		fail(w, 400, "参数不对")
@@ -271,14 +272,22 @@ func (s *Server) handleChangePassword(w http.ResponseWriter, r *http.Request, me
 		fail(w, 400, "新密码至少 6 位")
 		return
 	}
-	var hash string
-	if err := s.store.db.QueryRow(`SELECT password_hash FROM users WHERE id=?`, me).Scan(&hash); err != nil {
-		fail(w, 500, "读取失败")
-		return
-	}
-	if !checkPassword(hash, req.Old) {
-		fail(w, 400, "旧密码不对")
-		return
+	email, verified, _ := s.store.UserEmail(me)
+	if verified && email != "" {
+		if !s.checkCode(email, "password", strings.TrimSpace(req.Code)) {
+			fail(w, 401, "邮箱验证码不对或已过期")
+			return
+		}
+	} else {
+		var hash string
+		if err := s.store.db.QueryRow(`SELECT password_hash FROM users WHERE id=?`, me).Scan(&hash); err != nil {
+			fail(w, 500, "读取失败")
+			return
+		}
+		if !checkPassword(hash, req.Old) {
+			fail(w, 400, "旧密码不对")
+			return
+		}
 	}
 	nh, err := hashPassword(req.New)
 	if err != nil {
