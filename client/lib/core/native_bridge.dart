@@ -8,7 +8,9 @@ import 'package:flutter/services.dart';
 /// 与 Android 原生层通信：启停前台服务、查询权限、接收原生推送的事件。
 class NativeBridge {
   static const MethodChannel _channel = MethodChannel('com.yingxun.im/service');
-  static const EventChannel _eventChannel = EventChannel('com.yingxun.im/events');
+  static const EventChannel _eventChannel = EventChannel(
+    'com.yingxun.im/events',
+  );
 
   /// 目前只有 Android 有原生常驻服务，其它平台走 Dart 侧长连接
   static bool get supported => !kIsWeb && Platform.isAndroid;
@@ -61,11 +63,16 @@ class NativeBridge {
     }
   }
 
-  /// 告诉原生现在是否在通话：决定离开界面时能不能自动缩成小窗
-  static Future<void> setCallActive(bool active) async {
+  /// 告诉原生现在是否在通话：决定离开界面时能不能自动缩成小窗。
+  /// [ringing] 表示界面还停在"来电响铃"这一步——这时候绝不能停铃，
+  /// 只有真正接通（connecting/active）才让原生闭嘴。
+  static Future<void> setCallActive(bool active, {bool ringing = false}) async {
     if (!supported) return;
     try {
-      await _channel.invokeMethod('setCallActive', {'active': active});
+      await _channel.invokeMethod('setCallActive', {
+        'active': active,
+        'ringing': ringing,
+      });
     } catch (_) {}
   }
 
@@ -111,7 +118,8 @@ class NativeBridge {
   static Future<bool> hasNotificationPermission() async {
     if (!supported) return true;
     try {
-      return await _channel.invokeMethod<bool>('hasNotificationPermission') ?? true;
+      return await _channel.invokeMethod<bool>('hasNotificationPermission') ??
+          true;
     } catch (_) {
       return true;
     }
@@ -120,7 +128,10 @@ class NativeBridge {
   static Future<bool> requestNotificationPermission() async {
     if (!supported) return true;
     try {
-      return await _channel.invokeMethod<bool>('requestNotificationPermission') ?? false;
+      return await _channel.invokeMethod<bool>(
+            'requestNotificationPermission',
+          ) ??
+          false;
     } catch (_) {
       return false;
     }
@@ -129,7 +140,10 @@ class NativeBridge {
   static Future<bool> isIgnoringBatteryOptimizations() async {
     if (!supported) return true;
     try {
-      return await _channel.invokeMethod<bool>('isIgnoringBatteryOptimizations') ?? true;
+      return await _channel.invokeMethod<bool>(
+            'isIgnoringBatteryOptimizations',
+          ) ??
+          true;
     } catch (_) {
       return true;
     }
@@ -145,7 +159,8 @@ class NativeBridge {
   static Future<bool> openAutoStartSettings() async {
     if (!supported) return false;
     try {
-      return await _channel.invokeMethod<bool>('openAutoStartSettings') ?? false;
+      return await _channel.invokeMethod<bool>('openAutoStartSettings') ??
+          false;
     } catch (_) {
       return false;
     }
@@ -188,7 +203,8 @@ class NativeBridge {
   static Future<bool> openNotificationSettings() async {
     if (!supported) return false;
     try {
-      return await _channel.invokeMethod<bool>('openNotificationSettings') ?? false;
+      return await _channel.invokeMethod<bool>('openNotificationSettings') ??
+          false;
     } catch (_) {
       return false;
     }
@@ -205,7 +221,8 @@ class NativeBridge {
   /// 安卓 14 起，"全屏通知"是单独一项权限，没开的话来电只会是一条横幅
   static Future<bool> canUseFullScreenIntent() async {
     try {
-      return await _channel.invokeMethod<bool>('canUseFullScreenIntent') ?? true;
+      return await _channel.invokeMethod<bool>('canUseFullScreenIntent') ??
+          true;
     } catch (_) {
       return true;
     }
@@ -310,7 +327,9 @@ class NativeBridge {
   static Future<void> sendCommand(Map<String, dynamic> command) async {
     if (!supported) return;
     try {
-      await _channel.invokeMethod('sendCommand', {'payload': jsonEncode(command)});
+      await _channel.invokeMethod('sendCommand', {
+        'payload': jsonEncode(command),
+      });
     } catch (_) {}
   }
 

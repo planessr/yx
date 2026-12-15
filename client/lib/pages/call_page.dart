@@ -39,8 +39,13 @@ class _CallPageState extends State<CallPage> {
 
   void _sync() {
     final s = widget.call.state;
-    // 通话期间允许原生把界面缩成小窗
-    NativeBridge.setCallActive(s != CallState.idle && s != CallState.ended);
+    // 通话期间允许原生把界面缩成小窗；
+    // ringing 单独传过去，原生靠它区分"正在响铃"和"已经接通"——
+    // 混在一起会导致来电刚响就被当成接通而停铃（上一版就是这么把铃声掐没的）
+    NativeBridge.setCallActive(
+      s != CallState.idle && s != CallState.ended,
+      ringing: s == CallState.incoming,
+    );
     final shouldRing = s == CallState.incoming;
     if (shouldRing && _ring == null) {
       _startRing();
