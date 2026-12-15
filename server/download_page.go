@@ -246,3 +246,27 @@ func (s *Server) handleDownloadPage(w http.ResponseWriter, r *http.Request) {
 		log.Printf("[下载页] 渲染失败：%v", err)
 	}
 }
+// GET /api/v1/release  公开的版本信息（不需要登录）
+//
+// 独立下载页不放服务器上（国内服务器绑不了域名），页面和数据都在别处托管，
+// 由一个定时任务拉这个接口刷新 release.json，页面只读同目录的 JSON。
+// 所以这里放开 CORS，谁都能取。
+func (s *Server) handlePublicRelease(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Access-Control-Allow-Origin", "*")
+	w.Header().Set("Cache-Control", "no-store")
+	v := s.downloadViewData()
+	out := map[string]interface{}{
+		"version":  v.Version,
+		"date":     v.Date,
+		"sha":      v.Sha,
+		"size":     0,
+		"size_mb":  v.SizeMB,
+		"notes":    v.Notes,
+		"apk":      v.APKPath,
+		"hosted":   v.HasHosted,
+	}
+	if rel := s.hostedRelease(); rel != nil {
+		out["size"] = rel.Size
+	}
+	ok(w, out)
+}
