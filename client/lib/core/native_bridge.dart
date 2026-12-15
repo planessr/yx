@@ -340,6 +340,13 @@ class NativeBridge {
     } catch (_) {}
   }
 
+  /// 停掉正在试听的铃声：退出设置页时调用，别让它在后台接着响
+  static Future<void> stopPreviewCallRing() async {
+    try {
+      await _channel.invokeMethod('stopPreviewCallRing');
+    } catch (_) {}
+  }
+
   /// 设置新消息通知的声音（bell / drop / wood / pop）
   static Future<void> setMessageSound(String id) async {
     try {

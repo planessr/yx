@@ -339,6 +339,11 @@ class MainActivity : FlutterActivity() {
                         result.success(true)
                     }
 
+                    "stopPreviewCallRing" -> {
+                        ImCallNotifications.stopPreview()
+                        result.success(true)
+                    }
+
                     "setMessageSound" -> {
                         ImNotifications.setMessageSound(this, call.argument<String>("id") ?: "bell")
                         result.success(true)

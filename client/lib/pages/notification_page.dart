@@ -28,6 +28,13 @@ class _NotificationPageState extends State<NotificationPage> {
   }
 
   @override
+  void dispose() {
+    // 退页面就闭嘴：试听中的提示音、铃声都不能跟着跑到别的界面去响
+    SendFeedback.stopPreview();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: const Text('通知')),
@@ -270,5 +277,7 @@ class _NotificationPageState extends State<NotificationPage> {
         );
       },
     );
+    // 弹层一关也收声，不然选完铃声它还会自己响到底
+    await SendFeedback.stopPreview();
   }
 }

@@ -196,6 +196,16 @@ class SendFeedback {
     await NativeBridge.previewCallRing(id);
   }
 
+  /// 退出试听界面时把声音收掉：Flutter 侧的提示音和原生的铃声都要停
+  static Future<void> stopPreview() async {
+    try {
+      await _player?.stop();
+    } catch (_) {}
+    try {
+      await NativeBridge.stopPreviewCallRing();
+    } catch (_) {}
+  }
+
   static Future<void> play() async {
     if (!enabled) return;
     // 震动不需要权限，毫秒级，手感比系统提示音自然
