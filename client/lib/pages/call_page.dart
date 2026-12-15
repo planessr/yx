@@ -46,6 +46,8 @@ class _CallPageState extends State<CallPage> {
       _startRing();
     } else if (!shouldRing) {
       _stopRing();
+      // 界面这一层也补一枪原生停铃：铃声是原生起的，Dart 侧漏一次就一边通话一边响
+      if (s != CallState.idle) NativeBridge.stopCallRing(widget.call.callId);
     }
     if (mounted) setState(() {});
   }
@@ -82,9 +84,7 @@ class _CallPageState extends State<CallPage> {
         final d = c.duration;
         final m = d.inMinutes.remainder(60).toString().padLeft(2, '0');
         final s = d.inSeconds.remainder(60).toString().padLeft(2, '0');
-        return d.inHours > 0
-            ? '${d.inHours}:$m:$s'
-            : '$m:$s';
+        return d.inHours > 0 ? '${d.inHours}:$m:$s' : '$m:$s';
       case CallState.ended:
         return c.endReason.isEmpty ? '通话结束' : c.endReason;
       case CallState.idle:
@@ -97,7 +97,8 @@ class _CallPageState extends State<CallPage> {
     final c = widget.call;
     final s = c.state;
 
-    final compact = MediaQuery.of(context).size.width < 340 &&
+    final compact =
+        MediaQuery.of(context).size.width < 340 &&
         MediaQuery.of(context).size.height < 520;
     if (compact) return _compactView(c, s);
 
@@ -150,7 +151,10 @@ class _CallPageState extends State<CallPage> {
                   child: Text(
                     c.audioHint,
                     textAlign: TextAlign.center,
-                    style: const TextStyle(color: Color(0xFFFFB020), fontSize: 12),
+                    style: const TextStyle(
+                      color: Color(0xFFFFB020),
+                      fontSize: 12,
+                    ),
                   ),
                 ),
               // 接通不了的时候把最近一步显示出来，卡在哪一眼就知道
@@ -230,8 +234,11 @@ class _CallPageState extends State<CallPage> {
                       color: Color(0xFFE5484D),
                       shape: BoxShape.circle,
                     ),
-                    child: const Icon(Icons.call_end_rounded,
-                        color: Colors.white, size: 22),
+                    child: const Icon(
+                      Icons.call_end_rounded,
+                      color: Colors.white,
+                      size: 22,
+                    ),
                   ),
                 ),
               ],
@@ -306,7 +313,9 @@ class _CallPageState extends State<CallPage> {
         children: [
           _RoundButton(
             icon: c.muted ? Icons.mic_off_rounded : Icons.mic_rounded,
-            color: c.muted ? Colors.white : Colors.white.withValues(alpha: 0.14),
+            color: c.muted
+                ? Colors.white
+                : Colors.white.withValues(alpha: 0.14),
             iconColor: c.muted ? const Color(0xFF14181F) : Colors.white,
             label: c.muted ? '已静音' : '静音',
             onTap: c.toggleMute,
@@ -314,7 +323,9 @@ class _CallPageState extends State<CallPage> {
           const SizedBox(width: 26),
           _RoundButton(
             icon: Icons.volume_up_rounded,
-            color: c.speaker ? Colors.white : Colors.white.withValues(alpha: 0.14),
+            color: c.speaker
+                ? Colors.white
+                : Colors.white.withValues(alpha: 0.14),
             iconColor: c.speaker ? const Color(0xFF14181F) : Colors.white,
             label: c.speaker ? '免提中' : '免提',
             onTap: c.toggleSpeaker,
@@ -365,7 +376,10 @@ class _RoundButton extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 10),
-        Text(label, style: const TextStyle(color: Colors.white70, fontSize: 12)),
+        Text(
+          label,
+          style: const TextStyle(color: Colors.white70, fontSize: 12),
+        ),
       ],
     );
   }
@@ -386,8 +400,10 @@ class _RippleState extends State<_Ripple> with SingleTickerProviderStateMixin {
   @override
   void initState() {
     super.initState();
-    _ctl = AnimationController(vsync: this, duration: const Duration(seconds: 2))
-      ..repeat();
+    _ctl = AnimationController(
+      vsync: this,
+      duration: const Duration(seconds: 2),
+    )..repeat();
   }
 
   @override
@@ -405,21 +421,23 @@ class _RippleState extends State<_Ripple> with SingleTickerProviderStateMixin {
           alignment: Alignment.center,
           children: [
             for (final offset in [0.0, 0.5])
-              Builder(builder: (context) {
-                final t = ((_ctl.value + offset) % 1.0);
-                final size = 116 + t * 46;
-                return Opacity(
-                  opacity: (1 - t) * 0.28,
-                  child: Container(
-                    width: size,
-                    height: size,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      border: Border.all(color: kBrand, width: 2),
+              Builder(
+                builder: (context) {
+                  final t = ((_ctl.value + offset) % 1.0);
+                  final size = 116 + t * 46;
+                  return Opacity(
+                    opacity: (1 - t) * 0.28,
+                    child: Container(
+                      width: size,
+                      height: size,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        border: Border.all(color: kBrand, width: 2),
+                      ),
                     ),
-                  ),
-                );
-              }),
+                  );
+                },
+              ),
             widget.child,
           ],
         );

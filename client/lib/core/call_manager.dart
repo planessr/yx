@@ -148,7 +148,12 @@ class CallManager extends ChangeNotifier {
       return;
     }
     if (state != CallState.idle && state != CallState.ended) {
-      // 真的在忙别的通话就不理会，服务端同一时间只放一通电话进来
+      // 真的在忙别的通话就不理会，服务端同一时间只放一通电话进来。
+      // 但这通自己的补推必须顺手把铃声掐掉：App 回前台服务端会补推正在响的来电，
+      // 原生那边会重新起铃，而这里状态已经不是"响铃中"，以前直接 return，铃声就一直响。
+      if (id.isNotEmpty && id == callId) {
+        NativeBridge.stopCallRing(callId);
+      }
       return;
     }
     _reset();
@@ -204,7 +209,7 @@ class CallManager extends ChangeNotifier {
     // 等不到就超时挂断，表现就是怎么点都接不上
     // 接了就把铃声停掉、通知撤掉。以前只有挂断才停，接听后铃声还在响，
     // 一边响铃一边通话，声音全被盖住了。
-    NativeBridge.stopCallRing(callId);
+    _silenceRing();
     state = CallState.connecting;
     notifyListeners();
     sendSignal('call_accept', {'call_id': callId});
@@ -231,6 +236,31 @@ class CallManager extends ChangeNotifier {
     } catch (e) {
       _fail('接听失败：$e');
     }
+  }
+
+  Timer? _ringKiller;
+
+  /// 把铃声掐死。原生那一路不一定一次就停掉：
+  /// 服务端在 App 回前台时会补推一次 call_incoming，原生会重新起铃；
+  /// 而这时 Flutter 的状态已经过了"响铃中"，没人再去停它 —— 表现就是接通了铃声还在响。
+  /// 所以这里连着补几枪（幂等），一直到真正进入通话中。
+  void _silenceRing() {
+    _log('接听，先把铃声掐掉');
+    NativeBridge.stopCallRing(callId);
+    _ringKiller?.cancel();
+    var n = 0;
+    _ringKiller = Timer.periodic(const Duration(milliseconds: 800), (t) {
+      n++;
+      NativeBridge.stopCallRing(callId);
+      final done =
+          state == CallState.active ||
+          state == CallState.ended ||
+          state == CallState.idle;
+      if (done || n >= 15) {
+        t.cancel();
+        _ringKiller = null;
+      }
+    });
   }
 
   /// 接听后迟迟连不上：先补发接听，再喊对方重发，最后自己主动发起
@@ -827,6 +857,8 @@ class CallManager extends ChangeNotifier {
     if (state == CallState.active) return;
     if (state != CallState.connecting && state != CallState.outgoing) return;
     state = CallState.active;
+    // 通道一通，铃声必须已经没了；原生那层收不到就靠这一枪
+    NativeBridge.stopCallRing(callId);
     _log('通道已连通');
     connectedAt = DateTime.now().millisecondsSinceEpoch;
     _ticker?.cancel();
@@ -862,6 +894,8 @@ class CallManager extends ChangeNotifier {
 
   void _finish(String reason) {
     endReason = reason;
+    _ringKiller?.cancel();
+    _ringKiller = null;
     // 先把原生铃声掐了：拒接、挂断、对方取消、超时，全走这里
     NativeBridge.stopCallRing(callId);
     if (state == CallState.idle) return;

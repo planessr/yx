@@ -124,6 +124,10 @@ object ImCallNotifications {
     fun showIncoming(ctx: Context, callId: String, fromName: String, fromId: Long) {
         if (deadCalls.contains(callId)) return
         if (callId.isEmpty()) return
+        // 同一通电话重复推送（App 回前台时服务端会补推一次）：已经响着就不再起一次铃声。
+        // 以前这里会重新 notify + 重新 startRing，App 回前台补推一下，铃声就又从头响一遍，
+        // 而这通电话可能已经接听了，Flutter 那边状态不是"响铃中"，没人再去停它 —— 一直响到 60 秒兜底。
+        if (ringingCallId == callId) return
         val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
 
         // 全屏拉起：只打开来电界面，绝不自动接听
@@ -187,6 +191,7 @@ object ImCallNotifications {
         val n = builder.build()
 
         try {
+            ringingCallId = callId
             nm.notify(CALL_NOTIFICATION_ID, n)
             // 同上：MIUI/HyperOS 不认 android.resource:// 的渠道铃声，自己循环播
             SoundPlayer.startRing(ctx, ringtone(ctx))
@@ -205,6 +210,10 @@ object ImCallNotifications {
     /** 已经处理过的通话：服务端偶尔会重推 call_incoming，不能让它把铃声又拉起来 */
     private val deadCalls = java.util.Collections.synchronizedSet(mutableSetOf<String>())
 
+    /** 当前正在响铃的那通（铃声只能有一份，重复推送不再起铃） */
+    @Volatile
+    private var ringingCallId: String = ""
+
     /**
      * 只把顶部那条来电横幅撤掉，铃声继续响。
      * 用户已经看着全屏来电界面了，再顶一条横幅纯属遮挡。
@@ -218,9 +227,11 @@ object ImCallNotifications {
     }
 
     fun cancelCall(ctx: Context, callId: String? = null) {
-        if (!callId.isNullOrBlank()) {
-            deadCalls.add(callId)
+        val target = callId?.takeIf { it.isNotBlank() } ?: ringingCallId
+        if (target.isNotEmpty()) {
+            deadCalls.add(target)
             if (deadCalls.size > 32) deadCalls.clear()
+            if (target == ringingCallId) ringingCallId = ""
         }
         val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         nm.cancel(CALL_NOTIFICATION_ID)

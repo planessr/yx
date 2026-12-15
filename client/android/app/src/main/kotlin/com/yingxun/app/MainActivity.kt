@@ -152,6 +152,13 @@ class MainActivity : FlutterActivity() {
                     "setCallActive" -> {
                         val was = callActive
                         callActive = call.argument<Boolean>("active") ?: false
+                        // 只要通话界面进入/离开"通话中"，原生这层无条件闭嘴一次。
+                        // 铃声是原生 MediaPlayer（小米系）+ 系统通知渠道两路起的，
+                        // 之前全指望 Dart 侧那一次 stopCallRing，丢一次就一边通话一边响铃。
+                        if (callActive) {
+                            ImCallNotifications.cancelCall(this)
+                        }
+                        SoundPlayer.stopRing()
                         applyPipParams()
                         // 通话结束还停在小窗里：把小窗收掉，别留一个空的通话窗
                         if (was && !callActive &&
