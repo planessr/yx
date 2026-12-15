@@ -123,6 +123,11 @@ func main() {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", srv.handleHealth)
 
+	// 下载页：数据取自后台的"版本发布"，发完版刷新即可，不用另外维护页面
+	mux.HandleFunc("GET /download", srv.handleDownloadPage)
+	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "/download", http.StatusFound)
+	})
 	mux.HandleFunc("GET /download/{name}", srv.handleDownloadApk)
 	mux.HandleFunc("GET /api/v1/version", srv.handleVersion)
 	// 客户端上传前先问一句能传多大，别自己写死
