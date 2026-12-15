@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../core/theme.dart';
+import '../core/yx_emoji.dart';
 
 /// 气泡里那块「引用」——左边一条竖线，上面是被引用人的名字，下面是摘要
 class QuotedBubble extends StatelessWidget {
@@ -49,7 +50,7 @@ class QuotedBubble extends StatelessWidget {
             ),
           ),
           if (text.isNotEmpty)
-            Text(
+            YxEmojiText(
               text,
               maxLines: 2,
               overflow: TextOverflow.ellipsis,

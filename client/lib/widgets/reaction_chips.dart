@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../core/theme.dart';
+import '../core/yx_emoji.dart';
 
 /// 消息上的表情回应：一排小胶囊。自己点过的亮一点，点一下切换。
 class ReactionChips extends StatelessWidget {
@@ -51,7 +52,11 @@ class ReactionChips extends StatelessWidget {
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Text(e.key, style: const TextStyle(fontSize: 12)),
+                    YxEmojiText(
+                      e.key,
+                      size: 16,
+                      style: const TextStyle(fontSize: 12),
+                    ),
                     if (e.value.length > 1) ...[
                       const SizedBox(width: 3),
                       Text(

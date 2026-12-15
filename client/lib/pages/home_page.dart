@@ -5,6 +5,7 @@ import '../core/app_state.dart';
 import '../core/update_service.dart';
 import '../core/native_bridge.dart';
 import '../core/theme.dart';
+import '../core/yx_emoji.dart';
 import '../utils/time_text.dart';
 import '../widgets/update_dialog.dart';
 import '../widgets/link_status.dart';
@@ -599,7 +600,7 @@ class _ChatTile extends StatelessWidget {
                       Row(
                         children: [
                           Expanded(
-                            child: Text(
+                            child: YxEmojiText(
                               preview,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,

@@ -20,6 +20,7 @@ import '../core/stickers.dart';
 import '../core/app_state.dart';
 import '../core/native_bridge.dart';
 import '../core/theme.dart';
+import '../core/yx_emoji.dart';
 import '../models/models.dart';
 import '../utils/time_text.dart';
 import '../widgets/team_avatar.dart';
@@ -48,7 +49,7 @@ class ChatPage extends StatefulWidget {
 const bool _kPressDiag = false;
 
 class _ChatPageState extends State<ChatPage> {
-  final _input = TextEditingController();
+  final _input = YxEmojiController();
 
   /// 正在引用的那条消息，null 表示没引用
   Message? _quoted;
@@ -661,7 +662,7 @@ class _ChatPageState extends State<ChatPage> {
                           else if (m.type == 'location')
                             _locationContent(m, mine)
                           else
-                            Text(
+                            YxEmojiText(
                               m.text,
                               style: TextStyle(
                                 fontSize: 15.5,
@@ -2076,7 +2077,7 @@ class _ChatPageState extends State<ChatPage> {
 
   /// 长按菜单里的「回应」：弹一排表情挑一个
   void _pickReaction(Message m) {
-    const choices = ['❤️', '😂', '😮', '😢', '👍', '🔥', '🌿', '✨'];
+    const choices = ['❤️', '😂', '😭', '😱', '👍', '🔥', '🤗', '⭐'];
     final myId = widget.app.me?.id ?? 0;
     showModalBottomSheet(
       context: context,
@@ -2123,7 +2124,7 @@ class _ChatPageState extends State<ChatPage> {
                               : Yx.chip(context),
                           borderRadius: BorderRadius.circular(13),
                         ),
-                        child: Text(e, style: const TextStyle(fontSize: 22)),
+                        child: YxEmojiText(e, style: const TextStyle(fontSize: 22)),
                       ),
                     ),
                 ],
@@ -2322,19 +2323,26 @@ class _ChatPageState extends State<ChatPage> {
         mainAxisSpacing: 4,
         crossAxisSpacing: 4,
       ),
-      itemCount: _emojis.length,
+      itemCount: kYxEmojis.length,
       itemBuilder: (context, i) {
-        final e = _emojis[i];
+        final e = kYxEmojis[i];
         return GestureDetector(
           onTap: () {
+            HapticFeedback.selectionClick();
             final t = _input.text;
-            _input.text = t + e;
+            final start = _input.selection.start;
+            final end = _input.selection.end;
+            // 有光标就插在光标处，不是无脑贴到末尾
+            final at = start < 0 ? t.length : start;
+            final tail = end > at ? _input.text.substring(end) : '';
+            final head = t.substring(0, at);
+            _input.text = head + e.char + tail;
             _input.selection = TextSelection.collapsed(
-              offset: _input.text.length,
+              offset: (head + e.char).length,
             );
             setState(() {});
           },
-          child: Center(child: Text(e, style: const TextStyle(fontSize: 24))),
+          child: Center(child: YxEmojiImage(e, size: 28)),
         );
       },
     );
