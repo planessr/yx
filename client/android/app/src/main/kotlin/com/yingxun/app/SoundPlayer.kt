@@ -82,6 +82,7 @@ object SoundPlayer {
             "drop" -> R.raw.msg_drop
             "wood" -> R.raw.msg_wood
             "pop" -> R.raw.msg_pop
+            "wechat" -> R.raw.msg_wechat
             else -> R.raw.msg_bell
         }
         try {
@@ -132,6 +133,7 @@ object SoundPlayer {
         val res = when (ringtone) {
             "uke" -> R.raw.ring_uke
             "edm" -> R.raw.ring_edm
+            "wechat" -> R.raw.ring_wechat
             else -> R.raw.ring_wood
         }
         stopRing()

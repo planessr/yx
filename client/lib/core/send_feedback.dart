@@ -24,6 +24,7 @@ class SendFeedback {
     SentSound('drop', '水滴'),
     SentSound('wood', '木鱼'),
     SentSound('pop', '气泡'),
+    SentSound('wechat', '微信'),
   ];
 
   /// 新消息：稍长一点，能听清
@@ -32,6 +33,7 @@ class SendFeedback {
     SentSound('drop', '水滴'),
     SentSound('wood', '木琴'),
     SentSound('pop', '气泡'),
+    SentSound('wechat', '微信'),
   ];
 
   /// 来电铃声：8 秒左右，循环感强一点，漏接概率低
@@ -39,6 +41,7 @@ class SendFeedback {
     SentSound('wood', '电子木琴'),
     SentSound('uke', '尤克里里'),
     SentSound('edm', '电子流行'),
+    SentSound('wechat', '微信风'),
   ];
 
   static const _kRing = 'call_ring';
@@ -64,8 +67,9 @@ class SendFeedback {
   static String get soundLabel =>
       sounds.firstWhere((s) => s.id == sound, orElse: () => sounds.first).label;
 
-  static String get callLabel =>
-      callSounds.firstWhere((s) => s.id == callRing, orElse: () => callSounds.first).label;
+  static String get callLabel => callSounds
+      .firstWhere((s) => s.id == callRing, orElse: () => callSounds.first)
+      .label;
 
   static String get incomingLabel => incomingSounds
       .firstWhere((s) => s.id == incoming, orElse: () => incomingSounds.first)
@@ -162,13 +166,16 @@ class SendFeedback {
     final asset = 'assets/sounds/$sound.wav';
     if (_loaded == asset) return;
     final p = _player ??= AudioPlayer();
-    p.setAsset(asset).then((_) async {
-      _loaded = asset;
-      await p.setVolume(0.55);
-    }).catchError((_) {
-      _failCount++;
-      _lastFailAt = DateTime.now().millisecondsSinceEpoch;
-    });
+    p
+        .setAsset(asset)
+        .then((_) async {
+          _loaded = asset;
+          await p.setVolume(0.55);
+        })
+        .catchError((_) {
+          _failCount++;
+          _lastFailAt = DateTime.now().millisecondsSinceEpoch;
+        });
   }
 
   /// 试听发送音

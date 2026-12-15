@@ -22,7 +22,7 @@ object ImNotifications {
     const val SERVICE_NOTIFICATION_ID = 1001
 
     /** 可选的新消息提示音：id 与 res/raw 里的文件名一致 */
-    val MESSAGE_SOUNDS = listOf("bell", "drop", "wood", "pop")
+    val MESSAGE_SOUNDS = listOf("bell", "drop", "wood", "pop", "wechat")
 
     private const val KEY_SOUND = "message_sound"
     private const val KEY_VIBRATE = "message_vibrate"
@@ -148,6 +148,7 @@ object ImNotifications {
             "drop" -> R.raw.msg_drop
             "wood" -> R.raw.msg_wood
             "pop" -> R.raw.msg_pop
+            "wechat" -> R.raw.msg_wechat
             else -> R.raw.msg_bell
         }
         val uri = if (resId != 0) {

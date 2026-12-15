@@ -26,7 +26,7 @@ object ImCallNotifications {
     private const val CHANNEL_PREFIX = "im_call_v4_"
 
     /** 可选来电铃声，id 对应 res/raw/ring_<id> */
-    val RING_SOUNDS = listOf("wood", "uke", "edm")
+    val RING_SOUNDS = listOf("wood", "uke", "edm", "wechat")
 
     fun ringtone(ctx: Context): String {
         val s = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -44,6 +44,7 @@ object ImCallNotifications {
     private fun resOf(id: String): Int = when (id) {
         "uke" -> R.raw.ring_uke
         "edm" -> R.raw.ring_edm
+        "wechat" -> R.raw.ring_wechat
         else -> R.raw.ring_wood
     }
 

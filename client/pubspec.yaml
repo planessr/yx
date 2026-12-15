@@ -49,3 +49,5 @@ flutter:
     - assets/sounds/msg_drop.wav
     - assets/sounds/msg_wood.wav
     - assets/sounds/msg_pop.wav
+    - assets/sounds/wechat.wav
+    - assets/sounds/msg_wechat.wav
