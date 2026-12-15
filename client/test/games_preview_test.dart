@@ -71,6 +71,17 @@ Widget _app(Widget child, {bool dark = true}) {
   );
 }
 
+/// golden 里 Image.asset 是异步解码的，要先预热一遍才能画出来
+Future<void> _preloadPet(WidgetTester tester) async {
+  final ctx = tester.element(find.byType(MaterialApp));
+  await tester.runAsync(() async {
+    for (var i = 1; i <= 5; i++) {
+      await precacheImage(AssetImage('assets/pet/f$i.png'), ctx);
+    }
+  });
+  await tester.pump(const Duration(milliseconds: 50));
+}
+
 void main() {
   setUpAll(() async {
     await _loadFonts();
@@ -88,7 +99,7 @@ void main() {
         ),
       ),
     );
-    await tester.pump(const Duration(milliseconds: 50));
+    await _preloadPet(tester);
     await expectLater(
       find.byType(PetPreview),
       matchesGoldenFile('pet_page.png'),
@@ -125,10 +136,35 @@ void main() {
         ),
       ),
     );
-    await tester.pump(const Duration(milliseconds: 50));
+    await _preloadPet(tester);
     await expectLater(
       find.byType(PetPreview),
       matchesGoldenFile('pet_feed.png'),
+    );
+  });
+
+  testWidgets('五个形态', (tester) async {
+    tester.view.physicalSize = const Size(980 * 2.0, 390 * 2.0);
+    tester.view.devicePixelRatio = 2.0;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(
+      _app(
+        RepaintBoundary(
+          child: SizedBox(
+            width: 980,
+            child: DefaultTextStyle.merge(
+              style: const TextStyle(fontFamily: 'CJK'),
+              child: PetFormsPreview(),
+            ),
+          ),
+        ),
+      ),
+    );
+    await _preloadPet(tester);
+    await expectLater(
+      find.byType(PetFormsPreview),
+      matchesGoldenFile('pet_forms.png'),
     );
   });
 
