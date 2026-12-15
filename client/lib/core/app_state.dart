@@ -1,6 +1,7 @@
 import 'build_info.dart';
 
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
@@ -405,6 +406,7 @@ class AppState extends ChangeNotifier {
 
   Future<void> init() async {
     _prefs = await SharedPreferences.getInstance();
+    loadFirstAts();
     savedAccounts = await AccountBook.load();
     SendFeedback.init();
 
@@ -791,6 +793,7 @@ class AppState extends ChangeNotifier {
     int? age,
     String? region,
     String? gender,
+    String? pokeSuffix,
   }) async {
     me = await api.updateProfile(
       nickname: nickname,
@@ -798,6 +801,7 @@ class AppState extends ChangeNotifier {
       age: age,
       region: region,
       gender: gender,
+      pokeSuffix: pokeSuffix,
     );
     notifyListeners();
   }
@@ -1049,6 +1053,16 @@ class AppState extends ChangeNotifier {
             notifyListeners();
           }
         }
+        break;
+      case 'message.react':
+        final d = ev['data'] as Map<String, dynamic>;
+        final cid = (d['chat_id'] as num).toInt();
+        final mid = (d['id'] as num).toInt();
+        applyReaction(mid, d['reactions'] as String? ?? '', chatId: cid);
+        break;
+      case 'game':
+        final d = ev['data'] as Map<String, dynamic>? ?? {};
+        onGameEvent?.call(d);
         break;
       case 'message.replace':
         final d = ev['data'] as Map<String, dynamic>;
@@ -1518,6 +1532,214 @@ class AppState extends ChangeNotifier {
 
   /// 发送附件。[kind] 取 image / video / audio / file。
   /// [original] 只在图片上生效，为 true 表示按原图发送。
+  /// 每个会话里最早一条消息的时间，用来算「认识第 N 天」。
+  /// 只往更早的方向更新，翻历史不会把日期改晚。
+  final Map<int, int> chatFirstAt = {};
+
+  void noteFirstMessage(int chatId, int createdAt) {
+    if (chatId <= 0 || createdAt <= 0) return;
+    final cur = chatFirstAt[chatId] ?? 0;
+    if (cur != 0 && createdAt >= cur) return;
+    chatFirstAt[chatId] = createdAt;
+    final p = _prefs;
+    if (p != null) {
+      unawaited(p.setInt('first_at_$chatId', createdAt));
+    }
+  }
+
+  void loadFirstAts() {
+    final p = _prefs;
+    if (p == null) return;
+    for (final k in p.getKeys()) {
+      if (!k.startsWith('first_at_')) continue;
+      final id = int.tryParse(k.substring('first_at_'.length));
+      final v = p.getInt(k);
+      if (id != null && v != null && v > 0) chatFirstAt[id] = v;
+    }
+  }
+
+  /// 对局事件回调：跳一跳页面进来时挂上，退出时置空
+  void Function(Map<String, dynamic> data)? onGameEvent;
+
+  /// 发给对方的对局动作（不落库，对方在线才收得到）
+  Future<void> gameRelay(
+    int chatId,
+    String kind,
+    Map<String, dynamic> payload,
+  ) async {
+    try {
+      await api.gameRelay(chatId, kind, payload);
+    } catch (_) {
+      // 对局心跳丢了不提示，下一拍会补上
+    }
+  }
+
+  /// 双击头像拍一拍
+  Future<void> sendPoke(int chatId) async {
+    final clientId = 'p${DateTime.now().microsecondsSinceEpoch}';
+    final list = messages[chatId] ??= [];
+    final temp = Message(
+      id: 0,
+      chatId: chatId,
+      senderId: me!.id,
+      clientMsgId: clientId,
+      type: 'poke',
+      text: '',
+      replyTo: 0,
+      createdAt: DateTime.now().millisecondsSinceEpoch,
+      status: MsgStatus.sending,
+    );
+    list.add(temp);
+    notifyListeners();
+    try {
+      final saved = await api.sendMessage(
+        chatId,
+        '',
+        clientMsgId: clientId,
+        type: 'poke',
+      );
+      final i = list.indexWhere((x) => x.clientMsgId == clientId);
+      if (i >= 0) list[i] = saved;
+      final ci = chats.indexWhere((c) => c.id == chatId);
+      if (ci >= 0) {
+        chats[ci] = chats[ci].copyWith(
+          lastMessage: saved,
+          updatedAt: saved.createdAt,
+        );
+      }
+      notifyListeners();
+    } catch (e) {
+      final why = _whyOf(e);
+      final i = list.indexWhere((x) => x.clientMsgId == clientId);
+      if (i >= 0) list.removeAt(i);
+      lastError = why;
+      notifyListeners();
+      throw ApiException(why);
+    }
+  }
+
+  /// 发一条位置：坐标放正文里，不传附件
+  Future<void> sendLocation(
+    int chatId,
+    double lat,
+    double lng, {
+    double accuracy = 0,
+    String label = '',
+  }) async {
+    final clientId = 'l${DateTime.now().microsecondsSinceEpoch}';
+    final body = jsonEncode({
+      'lat': double.parse(lat.toStringAsFixed(6)),
+      'lng': double.parse(lng.toStringAsFixed(6)),
+      if (accuracy > 0) 'acc': accuracy.round(),
+      if (label.isNotEmpty) 'label': label,
+    });
+    final list = messages[chatId] ??= [];
+    final temp = Message(
+      id: 0,
+      chatId: chatId,
+      senderId: me!.id,
+      clientMsgId: clientId,
+      type: 'location',
+      text: body,
+      replyTo: 0,
+      createdAt: DateTime.now().millisecondsSinceEpoch,
+      status: MsgStatus.sending,
+    );
+    list.add(temp);
+    notifyListeners();
+    try {
+      final saved = await api.sendMessage(
+        chatId,
+        body,
+        clientMsgId: clientId,
+        type: 'location',
+      );
+      final i = list.indexWhere((x) => x.clientMsgId == clientId);
+      if (i >= 0) list[i] = saved;
+      final ci = chats.indexWhere((c) => c.id == chatId);
+      if (ci >= 0) {
+        chats[ci] = chats[ci].copyWith(
+          lastMessage: saved,
+          updatedAt: saved.createdAt,
+        );
+      }
+      notifyListeners();
+    } catch (e) {
+      final why = _whyOf(e);
+      final i = list.indexWhere((x) => x.clientMsgId == clientId);
+      if (i >= 0) list.removeAt(i);
+      lastError = why;
+      notifyListeners();
+      throw ApiException(why);
+    }
+  }
+
+  /// 给一条消息点表情，同一个人同一个表情再点一次是取消
+  Future<void> react(Message m, String emoji) async {
+    final list = messages[m.chatId];
+    if (list == null || m.id == 0) return;
+    final i = list.indexWhere((x) => x.id == m.id);
+    if (i < 0) return;
+    final before = list[i].reactions;
+    final next = <String, List<int>>{
+      for (final e in before.entries) e.key: List<int>.from(e.value),
+    };
+    final ids = next[emoji] ?? <int>[];
+    final myId = me?.id ?? 0;
+    if (ids.contains(myId)) {
+      ids.remove(myId);
+    } else {
+      ids.add(myId);
+    }
+    if (ids.isEmpty) {
+      next.remove(emoji);
+    } else {
+      next[emoji] = ids;
+    }
+    list[i] = list[i].copyWith(reactions: next);
+    notifyListeners();
+    try {
+      await api.react(m.id, emoji);
+    } catch (e) {
+      final j = list.indexWhere((x) => x.id == m.id);
+      if (j >= 0) {
+        list[j] = list[j].copyWith(reactions: before);
+        lastError = _whyOf(e);
+        notifyListeners();
+      }
+    }
+  }
+
+  /// 把服务端下发的 reactions 原始 JSON 贴到对应消息上
+  void applyReaction(int msgId, String raw, {int chatId = 0}) {
+    Iterable<int> keys = chatId > 0 ? [chatId] : messages.keys;
+    for (final cid in keys) {
+      final list = messages[cid];
+      if (list == null) continue;
+      final i = list.indexWhere((x) => x.id == msgId);
+      if (i < 0) continue;
+      final parsed = <String, List<int>>{};
+      if (raw.trim().isNotEmpty) {
+        try {
+          final m = jsonDecode(raw) as Map<String, dynamic>;
+          m.forEach((k, v) {
+            if (v is List) {
+              final ids = v
+                  .whereType<num>()
+                  .map((e) => e.toInt())
+                  .where((e) => e > 0)
+                  .toList();
+              if (ids.isNotEmpty) parsed[k] = ids;
+            }
+          });
+        } catch (_) {}
+      }
+      list[i] = list[i].copyWith(reactions: parsed);
+      notifyListeners();
+      return;
+    }
+  }
+
   /// 发一张贴纸。正文只放贴纸编号，素材在两边 App 里，不占存储也不走流量。
   Future<void> sendSticker(
     int chatId,

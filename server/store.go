@@ -42,7 +42,8 @@ CREATE TABLE IF NOT EXISTS users (
   region        TEXT NOT NULL DEFAULT '',
   gender        TEXT NOT NULL DEFAULT '',
   created_at    INTEGER NOT NULL,
-  last_seen     INTEGER NOT NULL DEFAULT 0
+  last_seen     INTEGER NOT NULL DEFAULT 0,
+  poke_suffix   TEXT NOT NULL DEFAULT ''
 );
 CREATE TABLE IF NOT EXISTS chats (
   id         INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -73,7 +74,8 @@ CREATE TABLE IF NOT EXISTS messages (
   type          TEXT NOT NULL DEFAULT 'text',
   text          TEXT NOT NULL DEFAULT '',
   reply_to      INTEGER NOT NULL DEFAULT 0,
-  created_at    INTEGER NOT NULL
+  created_at    INTEGER NOT NULL,
+  reactions     TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS idx_msg_chat ON messages(chat_id, id);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_msg_idem ON messages(sender_id, client_msg_id) WHERE client_msg_id <> '';
@@ -120,6 +122,14 @@ CREATE TABLE IF NOT EXISTS cleanup_log (
 		return err
 	}
 	if err := s.ensureColumn("users", "is_admin", "INTEGER NOT NULL DEFAULT 0"); err != nil {
+		return err
+	}
+	// 拍一拍的自定义后缀：「拍了拍我的萤火虫翅膀」
+	if err := s.ensureColumn("users", "poke_suffix", "TEXT NOT NULL DEFAULT ''"); err != nil {
+		return err
+	}
+	// 表情回应：{"❤️":[1,2],"😂":[3]}
+	if err := s.ensureColumn("messages", "reactions", "TEXT NOT NULL DEFAULT ''"); err != nil {
 		return err
 	}
 	// 图片/视频消息的附件字段
@@ -233,9 +243,10 @@ func (s *Store) GetUserByID(id int64) (*User, error) {
 	err := s.db.QueryRow(`SELECT id,username,nickname,avatar,created_at,last_seen,
 		COALESCE(status,'active'),COALESCE(is_admin,0),
 		COALESCE(age,0),COALESCE(region,''),COALESCE(gender,''),
-		COALESCE(email,''),COALESCE(email_verified,0),COALESCE(secure_login,1) FROM users WHERE id=?`, id).
+		COALESCE(email,''),COALESCE(email_verified,0),COALESCE(secure_login,1),
+		COALESCE(poke_suffix,'') FROM users WHERE id=?`, id).
 		Scan(&u.ID, &u.Username, &u.Nickname, &u.Avatar, &u.CreatedAt, &u.LastSeen, &u.Status, &isAdmin,
-			&u.Age, &u.Region, &u.Gender, &u.emailRaw, &u.emailVerified, &u.SecureLogin)
+			&u.Age, &u.Region, &u.Gender, &u.emailRaw, &u.emailVerified, &u.SecureLogin, &u.PokeSuffix)
 	if err != nil {
 		return nil, err
 	}
@@ -458,7 +469,7 @@ const msgCols = `id,chat_id,sender_id,client_msg_id,type,text,reply_to,created_a
 	COALESCE(media_url,''),COALESCE(media_width,0),COALESCE(media_height,0),
 	COALESCE(media_size,0),COALESCE(media_duration,0),COALESCE(media_original,0),
 	COALESCE(media_id,0),COALESCE(media_thumb_id,0),COALESCE(media_name,''),
-	COALESCE(edited_at,0),COALESCE(deleted,0)`
+	COALESCE(edited_at,0),COALESCE(deleted,0),COALESCE(reactions,'')`
 
 type rowScanner interface {
 	Scan(dest ...interface{}) error
@@ -474,7 +485,7 @@ func scanMessage(sc rowScanner) (*Message, error) {
 	var edited, deleted int64
 	if err := sc.Scan(&m.ID, &m.ChatID, &m.SenderID, &m.ClientMsgID, &m.Type, &m.Text,
 		&m.ReplyTo, &m.CreatedAt, &url, &w, &h, &size, &dur, &orig, &mid, &mthumb, &mname,
-		&edited, &deleted); err != nil {
+		&edited, &deleted, &m.Reactions); err != nil {
 		return nil, err
 	}
 	// 库里存的是密文，往外一律给明文

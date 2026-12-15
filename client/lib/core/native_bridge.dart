@@ -293,6 +293,39 @@ class NativeBridge {
     }
   }
 
+  /// 取一次当前位置：只在点「位置」时调用，不跟踪、不常驻
+  static Future<({double lat, double lng, double acc})> locate() async {
+    if (!supported) {
+      throw Exception('这台设备不支持定位');
+    }
+    try {
+      final r = await _channel.invokeMethod<Map>('locate');
+      final m = Map<String, dynamic>.from(r as Map);
+      return (
+        lat: (m['lat'] as num).toDouble(),
+        lng: (m['lng'] as num).toDouble(),
+        acc: (m['acc'] as num?)?.toDouble() ?? 0,
+      );
+    } on PlatformException catch (e) {
+      throw Exception(e.message ?? '定位失败');
+    }
+  }
+
+  /// 用系统地图打开坐标，没装地图 App 会走网页版
+  static Future<bool> openMap(double lat, double lng, String label) async {
+    if (!supported) return false;
+    try {
+      return await _channel.invokeMethod<bool>('openMap', {
+            'lat': lat,
+            'lng': lng,
+            'label': label,
+          }) ??
+          false;
+    } catch (_) {
+      return false;
+    }
+  }
+
   /// 设置来电铃声（wave / marimba / chime / pulse）
   static Future<void> setCallRing(String id) async {
     try {

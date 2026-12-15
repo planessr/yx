@@ -1,5 +1,7 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 
 import 'package:flutter/services.dart';
 
@@ -28,6 +30,9 @@ import 'forward_sheet.dart';
 import '../widgets/yx_toast.dart';
 import '../widgets/frosted_action_menu.dart';
 import '../widgets/quoted_bubble.dart';
+import '../widgets/poke_line.dart';
+import '../widgets/location_card.dart';
+import '../widgets/reaction_chips.dart';
 
 class ChatPage extends StatefulWidget {
   final AppState app;
@@ -387,18 +392,41 @@ class _ChatPageState extends State<ChatPage> {
                               itemCount: list.length + 1,
                               itemBuilder: (context, i) {
                                 if (i == 0) {
+                                  // 顶部这一块顺便算「认识第 N 天」：拿会话里最早一条消息算
+                                  if (list.isNotEmpty) {
+                                    widget.app.noteFirstMessage(
+                                      chat.id,
+                                      list.first.createdAt,
+                                    );
+                                  }
                                   return Padding(
                                     padding: const EdgeInsets.only(bottom: 12),
-                                    child: Center(
-                                      child: Text(
-                                        chat.peer == null
-                                            ? ''
-                                            : '与 ${chat.title} 的对话',
-                                        style: const TextStyle(
-                                          fontSize: 11,
-                                          color: Color(0xFF9AA3AF),
+                                    child: Column(
+                                      children: [
+                                        Text(
+                                          chat.peer == null
+                                              ? ''
+                                              : '与 ${chat.title} 的对话',
+                                          style: const TextStyle(
+                                            fontSize: 11,
+                                            color: Color(0xFF9AA3AF),
+                                          ),
                                         ),
-                                      ),
+                                        if (widget
+                                                .app
+                                                .chatFirstAt[chat.id] !=
+                                            0)
+                                          Padding(
+                                            padding: const EdgeInsets.only(
+                                              top: 4,
+                                            ),
+                                            child: _anniversary(
+                                              widget
+                                                  .app
+                                                  .chatFirstAt[chat.id]!,
+                                            ),
+                                          ),
+                                      ],
                                     ),
                                   );
                                 }
@@ -549,6 +577,7 @@ class _ChatPageState extends State<ChatPage> {
   Widget _bubble(Message m, Chat chat) {
     if (m.type == 'call') return _callTile(m);
     if (m.type == 'sticker') return _stickerBubble(m);
+    if (m.type == 'poke') return _pokeTile(m, chat);
     final mine = m.senderId == widget.app.me?.id;
     final peerRead = widget.app.peerLastRead[chat.id] ?? 0;
     final read = mine && m.id != 0 && m.id <= peerRead;
@@ -557,6 +586,12 @@ class _ChatPageState extends State<ChatPage> {
 
     final peer = chat.peer;
     final avatarSize = 30.0;
+    final peerAvatar = UserAvatar(
+      name: peer?.nickname ?? chat.title,
+      id: peer?.id ?? chat.id,
+      size: avatarSize,
+      avatar: peer?.avatar ?? '',
+    );
     final avatar = mine
         ? UserAvatar(
             name: widget.app.me?.nickname ?? '我',
@@ -566,11 +601,11 @@ class _ChatPageState extends State<ChatPage> {
           )
         : _isTeam
         ? TeamAvatar(size: avatarSize + 4)
-        : UserAvatar(
-            name: peer?.nickname ?? chat.title,
-            id: peer?.id ?? chat.id,
-            size: avatarSize,
-            avatar: peer?.avatar ?? '',
+        // 双击对方头像就是拍一拍
+        : GestureDetector(
+            onDoubleTap: () => _poke(chat),
+            behavior: HitTestBehavior.opaque,
+            child: peerAvatar,
           );
 
     return Row(
@@ -587,6 +622,11 @@ class _ChatPageState extends State<ChatPage> {
               builder: (bubbleCtx) => _tagBubble(
                 m,
                 bubbleCtx,
+                Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment:
+                      mine ? CrossAxisAlignment.end : CrossAxisAlignment.start,
+                  children: [
                 Container(
                   key: ValueKey('bubble-${m.id}-${m.clientMsgId}'),
                   margin: const EdgeInsets.only(bottom: 6),
@@ -620,6 +660,8 @@ class _ChatPageState extends State<ChatPage> {
                         _mediaContent(m, mine, bubbleCtx)
                       else if (isVoice)
                         _voiceContent(m, mine, bubbleCtx)
+                      else if (m.type == 'location')
+                        _locationContent(m, mine)
                       else
                         Text(
                           m.text,
@@ -656,6 +698,9 @@ class _ChatPageState extends State<ChatPage> {
                       ),
                     ],
                   ),
+                ),
+                if (m.reactions.isNotEmpty) _reactionChips(m, mine),
+                  ],
                 ),
               ),
             ),
@@ -1951,6 +1996,201 @@ class _ChatPageState extends State<ChatPage> {
     '🍺',
   ];
 
+  /// 「认识第 N 天」那行小字；整百天会亮一点
+  Widget _anniversary(int firstAt) {
+    final start = DateTime.fromMillisecondsSinceEpoch(firstAt);
+    final now = DateTime.now();
+    final days =
+        DateTime(now.year, now.month, now.day)
+            .difference(DateTime(start.year, start.month, start.day))
+            .inDays +
+        1;
+    if (days <= 0) return const SizedBox.shrink();
+    final milestone = days % 100 == 0;
+    final accent = Yx.accent(context);
+    return Text(
+      milestone
+          ? '今天正好第 $days 天 ✨'
+          : '认识第 $days 天 · ${start.year} 年 ${start.month} 月 ${start.day} 日',
+      style: TextStyle(
+        fontSize: milestone ? 11.8 : 10.8,
+        color: milestone ? accent : const Color(0xFF9AA3AF),
+        fontWeight: milestone ? FontWeight.w600 : FontWeight.w400,
+      ),
+    );
+  }
+
+  /// 双击对方头像：拍一拍
+  Future<void> _poke(Chat chat) async {
+    HapticFeedback.mediumImpact();
+    try {
+      await widget.app.sendPoke(chat.id);
+    } catch (e) {
+      if (!mounted) return;
+      _toast(widget.app.errText(e));
+    }
+  }
+
+  /// 拍一拍：居中一行灰字，不做气泡
+  Widget _pokeTile(Message m, Chat chat) {
+    final mine = m.senderId == widget.app.me?.id;
+    final peer = chat.peer;
+    final myName = widget.app.me?.nickname ?? '我';
+    final peerName = peer?.nickname ?? chat.title;
+    final peerSuffix = _isTeam ? '' : (peer?.pokeSuffix ?? '');
+    final mySuffix = widget.app.me?.pokeSuffix ?? '';
+    String suffixOf(String s) => s.trim().isEmpty ? '' : '的${s.trim()}';
+
+    // 被拍的人是谁，后缀就用谁的
+    final text = mine
+        ? '我 拍了拍 $peerName${suffixOf(peerSuffix)}'
+        : '$peerName 拍了拍 我${suffixOf(mySuffix)}';
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 24),
+      child: Center(
+        child: PokeLine(
+          key: ValueKey('poke-${m.id}-${m.clientMsgId}'),
+          text: text,
+        ),
+      ),
+    );
+  }
+
+  /// 消息上的表情回应
+  Widget _reactionChips(Message m, bool mine) {
+    return ReactionChips(
+      reactions: m.reactions,
+      myId: widget.app.me?.id ?? 0,
+      alignEnd: mine,
+      onTap: (emoji) => widget.app.react(m, emoji),
+    );
+  }
+
+  /// 双击消息：直接给个 ❤️
+  void _quickReact(Message m) {
+    if (m.id == 0) return;
+    HapticFeedback.selectionClick();
+    widget.app.react(m, '❤️');
+  }
+
+  /// 长按菜单里的「回应」：弹一排表情挑一个
+  void _pickReaction(Message m) {
+    const choices = ['❤️', '😂', '😮', '😢', '👍', '🔥', '🌿', '✨'];
+    final myId = widget.app.me?.id ?? 0;
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => Container(
+        decoration: BoxDecoration(
+          color: Yx.card(context),
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(18)),
+        ),
+        padding: const EdgeInsets.fromLTRB(16, 14, 16, 18),
+        child: SafeArea(
+          top: false,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                '给这条消息点个表情',
+                style: TextStyle(
+                  fontSize: 13.5,
+                  color: Yx.dim(context),
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+              const SizedBox(height: 12),
+              Wrap(
+                spacing: 10,
+                runSpacing: 10,
+                children: [
+                  for (final e in choices)
+                    GestureDetector(
+                      onTap: () {
+                        Navigator.pop(ctx);
+                        widget.app.react(m, e);
+                      },
+                      child: Container(
+                        width: 46,
+                        height: 46,
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(
+                          color: (m.reactions[e] ?? const <int>[]).contains(myId)
+                              ? kBrand.withValues(alpha: 0.2)
+                              : Yx.chip(context),
+                          borderRadius: BorderRadius.circular(13),
+                        ),
+                        child: Text(e, style: const TextStyle(fontSize: 22)),
+                      ),
+                    ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// 位置消息：一张卡片，写清在哪、离对方上次发的位置多远
+  Widget _locationContent(Message m, bool mine) {
+    double lat = 0, lng = 0;
+    String label = '';
+    try {
+      final d = jsonDecode(m.text) as Map<String, dynamic>;
+      lat = (d['lat'] as num?)?.toDouble() ?? 0;
+      lng = (d['lng'] as num?)?.toDouble() ?? 0;
+      label = d['label'] as String? ?? '';
+    } catch (_) {}
+
+    // 对方最近一次发的位置，用来算直线距离
+    final list = widget.app.messages[widget.chat.id] ?? const <Message>[];
+    double? distKm;
+    for (final x in list.reversed) {
+      if (x.type != 'location' || x.id == m.id) continue;
+      if (x.senderId == m.senderId) continue;
+      try {
+        final d = jsonDecode(x.text) as Map<String, dynamic>;
+        final la = (d['lat'] as num).toDouble();
+        final ln = (d['lng'] as num).toDouble();
+        distKm = _distanceKm(lat, lng, la, ln);
+      } catch (_) {}
+      break;
+    }
+
+    return LocationCard(
+      lat: lat,
+      lng: lng,
+      label: label,
+      mine: mine,
+      distKm: distKm,
+      onOpen: () => NativeBridge.openMap(lat, lng, label.trim()),
+      onCopy: () {
+        Clipboard.setData(
+          ClipboardData(
+            text: '${lat.toStringAsFixed(6)},${lng.toStringAsFixed(6)}',
+          ),
+        );
+        _toast('坐标已复制');
+      },
+    );
+  }
+
+  /// 两个坐标之间的直线距离（公里）
+  double _distanceKm(double lat1, double lng1, double lat2, double lng2) {
+    const r = 6371.0;
+    double rad(double d) => d * 3.1415926535897932 / 180.0;
+    final dLat = rad(lat2 - lat1);
+    final dLng = rad(lng2 - lng1);
+    final a =
+        (1 - cos(dLat)) / 2 +
+        cos(rad(lat1)) * cos(rad(lat2)) * (1 - cos(dLng)) / 2;
+    final c = 2 * atan2(sqrt(a), sqrt(1 - a));
+    return r * c;
+  }
+
   /// 贴纸气泡：没有底色、没有气泡边，就是一张贴纸加时间
   Widget _stickerBubble(Message m) {
     final mine = m.senderId == widget.app.me?.id;
@@ -2317,6 +2557,8 @@ class _ChatPageState extends State<ChatPage> {
       behavior: HitTestBehavior.opaque,
       onTapDown: (d) => _startPress(m, ctx, d.globalPosition),
       onTapCancel: _pressCancel,
+      // 双击消息就是给个 ❤️，长按照旧弹菜单
+      onDoubleTap: () => _quickReact(m),
       child: child,
     );
   }
@@ -2418,6 +2660,14 @@ class _ChatPageState extends State<ChatPage> {
     final toGallery = m.type == 'image' || m.type == 'video';
 
     final actions = <MenuAction>[
+      MenuAction(
+        icon: Icons.add_reaction_outlined,
+        label: '回应',
+        onTap: () {
+          _closeMenu();
+          _pickReaction(m);
+        },
+      ),
       MenuAction(
         icon: Icons.reply_rounded,
         label: '引用',
@@ -2925,66 +3175,71 @@ class _ChatPageState extends State<ChatPage> {
                 style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
               ),
               const SizedBox(height: 16),
-              Row(
+              GridView.count(
+                crossAxisCount: 4,
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                mainAxisSpacing: 16,
+                crossAxisSpacing: 4,
+                childAspectRatio: 0.9,
                 children: [
-                  Expanded(
-                    child: _attachItem(
-                      Icons.camera_alt_rounded,
-                      '拍摄',
-                      const Color(0xFF6FBF3C),
-                      () {
-                        Navigator.pop(ctx);
-                        _shootPhoto();
-                      },
-                      onLongPress: () {
-                        Navigator.pop(ctx);
-                        _shootVideo();
-                      },
-                    ),
+                  _attachItem(
+                    Icons.camera_alt_rounded,
+                    '拍摄',
+                    const Color(0xFF6FBF3C),
+                    () {
+                      Navigator.pop(ctx);
+                      _shootPhoto();
+                    },
+                    onLongPress: () {
+                      Navigator.pop(ctx);
+                      _shootVideo();
+                    },
                   ),
-                  Expanded(
-                    child: _attachItem(
-                      Icons.videocam_rounded,
-                      '录像',
-                      const Color(0xFFE5533D),
-                      () {
-                        Navigator.pop(ctx);
-                        _shootVideo();
-                      },
-                    ),
+                  _attachItem(
+                    Icons.videocam_rounded,
+                    '录像',
+                    const Color(0xFFE5533D),
+                    () {
+                      Navigator.pop(ctx);
+                      _shootVideo();
+                    },
                   ),
-                  Expanded(
-                    child: _attachItem(
-                      Icons.photo_library_rounded,
-                      '图片',
-                      const Color(0xFF4C8DFF),
-                      () {
-                        Navigator.pop(ctx);
-                        _pickImage();
-                      },
-                    ),
+                  _attachItem(
+                    Icons.photo_library_rounded,
+                    '图片',
+                    const Color(0xFF4C8DFF),
+                    () {
+                      Navigator.pop(ctx);
+                      _pickImage();
+                    },
                   ),
-                  Expanded(
-                    child: _attachItem(
-                      Icons.video_library_rounded,
-                      '视频',
-                      const Color(0xFFFF8A4C),
-                      () {
-                        Navigator.pop(ctx);
-                        _pickVideo();
-                      },
-                    ),
+                  _attachItem(
+                    Icons.video_library_rounded,
+                    '视频',
+                    const Color(0xFFFF8A4C),
+                    () {
+                      Navigator.pop(ctx);
+                      _pickVideo();
+                    },
                   ),
-                  Expanded(
-                    child: _attachItem(
-                      Icons.insert_drive_file_rounded,
-                      '文件',
-                      const Color(0xFF7C5CFF),
-                      () {
-                        Navigator.pop(ctx);
-                        _pickFile();
-                      },
-                    ),
+                  _attachItem(
+                    Icons.insert_drive_file_rounded,
+                    '文件',
+                    const Color(0xFF7C5CFF),
+                    () {
+                      Navigator.pop(ctx);
+                      _pickFile();
+                    },
+                  ),
+                  _attachItem(
+                    Icons.location_on_rounded,
+                    '位置',
+                    const Color(0xFF2FA36B),
+                    () {
+                      Navigator.pop(ctx);
+                      _sendMyLocation();
+                    },
                   ),
                 ],
               ),
@@ -2993,6 +3248,54 @@ class _ChatPageState extends State<ChatPage> {
         ),
       ),
     );
+  }
+
+  /// 发「我在哪」：取一次定位，确认一下再发
+  Future<void> _sendMyLocation() async {
+    _showBusy('正在定位…');
+    double lat = 0, lng = 0, acc = 0;
+    try {
+      final p = await NativeBridge.locate();
+      lat = p.lat;
+      lng = p.lng;
+      acc = p.acc;
+    } catch (e) {
+      _hideBusy();
+      if (!mounted) return;
+      _toast(e.toString().replaceFirst('Exception: ', ''));
+      return;
+    }
+    _hideBusy();
+    if (!mounted) return;
+
+    final sure = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('发我的位置'),
+        content: Text(
+          '${lat.toStringAsFixed(5)}, ${lng.toStringAsFixed(5)}'
+          '${acc > 0 ? '（误差约 ${acc.round()} 米）' : ''}\n'
+          '对方点卡片就能用地图打开。',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('发送'),
+          ),
+        ],
+      ),
+    );
+    if (sure != true || !mounted) return;
+    try {
+      await widget.app.sendLocation(widget.chat.id, lat, lng, accuracy: acc);
+    } catch (e) {
+      if (!mounted) return;
+      _toast(widget.app.errText(e));
+    }
   }
 
   Widget _attachItem(

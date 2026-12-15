@@ -40,6 +40,8 @@ func (s *Server) handleUpdateProfile(w http.ResponseWriter, r *http.Request, me 
 		Age       *int    `json:"age"`
 		Region    *string `json:"region"`
 		Gender    *string `json:"gender"`
+		// 拍一拍后缀：对方双击头像时显示「拍了拍我的___」，空着就是默认
+		PokeSuffix *string `json:"poke_suffix"`
 	}
 	if err := decodeJSON(r, &req); err != nil {
 		fail(w, 400, "参数不对")
@@ -90,6 +92,17 @@ func (s *Server) handleUpdateProfile(w http.ResponseWriter, r *http.Request, me 
 			return
 		}
 		if _, err := s.store.db.Exec(`UPDATE users SET gender=? WHERE id=?`, g, me); err != nil {
+			fail(w, 500, "保存失败")
+			return
+		}
+	}
+	if req.PokeSuffix != nil {
+		sfx := strings.TrimSpace(*req.PokeSuffix)
+		if len([]rune(sfx)) > 20 {
+			fail(w, 400, "拍一拍后缀太长（20 字以内）")
+			return
+		}
+		if _, err := s.store.db.Exec(`UPDATE users SET poke_suffix=? WHERE id=?`, sfx, me); err != nil {
 			fail(w, 500, "保存失败")
 			return
 		}

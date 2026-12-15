@@ -36,6 +36,7 @@ class MainActivity : FlutterActivity() {
         private const val CHANNEL_EVENT = "com.yingxun.im/events"
         private const val REQ_NOTIFICATION = 2001
         private const val REQ_MIC = 2002
+        private const val REQ_LOCATION = 2003
     }
 
     private var eventSink: EventChannel.EventSink? = null
@@ -44,6 +45,7 @@ class MainActivity : FlutterActivity() {
     private var callActive = false
     private var pendingPermissionResult: MethodChannel.Result? = null
     private var pendingMicResult: MethodChannel.Result? = null
+    private var pendingLocateResult: MethodChannel.Result? = null
 
     private val busListener: (Map<String, Any?>) -> Unit = { event ->
         runOnUiThread {
@@ -145,6 +147,43 @@ class MainActivity : FlutterActivity() {
                                 this, arrayOf(Manifest.permission.RECORD_AUDIO), REQ_MIC
                             )
                         }
+                    }
+
+                    // 发「我在哪」用的单次定位：不跟踪、不常驻
+                    "locate" -> {
+                        if (!Locating.hasPermission(this)) {
+                            pendingLocateResult = result
+                            ActivityCompat.requestPermissions(
+                                this,
+                                arrayOf(
+                                    Manifest.permission.ACCESS_FINE_LOCATION,
+                                    Manifest.permission.ACCESS_COARSE_LOCATION
+                                ),
+                                REQ_LOCATION
+                            )
+                        } else {
+                            Locating.current(this) { loc, err ->
+                                if (loc == null) {
+                                    result.error("locate_failed", err ?: "定位失败", null)
+                                } else {
+                                    result.success(
+                                        mapOf(
+                                            "lat" to loc.latitude,
+                                            "lng" to loc.longitude,
+                                            "acc" to loc.accuracy.toDouble()
+                                        )
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    // 打开地图看位置：有地图 App 就深链，没有就退回浏览器
+                    "openMap" -> {
+                        val lat = call.argument<Double>("lat") ?: 0.0
+                        val lng = call.argument<Double>("lng") ?: 0.0
+                        val label = call.argument<String>("label") ?: "位置"
+                        result.success(openMapAt(lat, lng, label))
                     }
 
                     "enterPip" -> result.success(enterPipNow())
@@ -389,6 +428,29 @@ class MainActivity : FlutterActivity() {
             )
             pendingMicResult = null
         }
+        if (requestCode == REQ_LOCATION) {
+            val granted = grantResults.isNotEmpty() &&
+                grantResults[0] == PackageManager.PERMISSION_GRANTED
+            val r = pendingLocateResult
+            pendingLocateResult = null
+            if (!granted) {
+                r?.error("locate_denied", "你拒绝了定位权限，没法发位置", null)
+            } else {
+                Locating.current(this) { loc, err ->
+                    if (loc == null) {
+                        r?.error("locate_failed", err ?: "定位失败", null)
+                    } else {
+                        r?.success(
+                            mapOf(
+                                "lat" to loc.latitude,
+                                "lng" to loc.longitude,
+                                "acc" to loc.accuracy.toDouble()
+                            )
+                        )
+                    }
+                }
+            }
+        }
         if (requestCode == REQ_NOTIFICATION) {
             val granted = grantResults.isNotEmpty() &&
                 grantResults[0] == PackageManager.PERMISSION_GRANTED
@@ -398,6 +460,26 @@ class MainActivity : FlutterActivity() {
     }
 
     // ---------------- 通知点击 ----------------
+
+    /** 用系统地图打开一个坐标；没有装地图 App 就走网页版高德 */
+    private fun openMapAt(lat: Double, lng: Double, label: String): Boolean {
+        val flagged = Intent.FLAG_ACTIVITY_NEW_TASK
+        val geo = Uri.parse("geo:$lat,$lng?q=$lat,$lng(" + Uri.encode(label) + ")")
+        try {
+            startActivity(Intent(Intent.ACTION_VIEW, geo).addFlags(flagged))
+            return true
+        } catch (_: Exception) {
+        }
+        val web = Uri.parse(
+            "https://uri.amap.com/marker?position=$lng,$lat&name=" + Uri.encode(label)
+        )
+        return try {
+            startActivity(Intent(Intent.ACTION_VIEW, web).addFlags(flagged))
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
 
     /** 来电时要盖在锁屏上并点亮屏幕，否则全屏界面会被锁屏挡住 */
     private fun showOverLockScreen() {

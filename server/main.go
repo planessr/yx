@@ -156,6 +156,12 @@ func main() {
 		srv.handleReplaceMedia(w, r, uid(r))
 	}))
 	mux.HandleFunc("POST /api/v1/chats/{id}/read", srv.authMiddleware(srv.handleRead))
+	// 消息表情回应：同一个表情再点一次取消
+	mux.HandleFunc("POST /api/v1/messages/{id}/react", srv.authMiddleware(func(w http.ResponseWriter, r *http.Request) {
+		srv.handleReact(w, r, uid(r))
+	}))
+	// 双人小游戏的对局心跳（不落库）
+	mux.HandleFunc("POST /api/v1/chats/{id}/game", srv.authMiddleware(srv.handleGameRelay))
 
 	// 连麦配置：走不走自建中转服由这里决定
 	mux.HandleFunc("GET /api/v1/ice", srv.authMiddleware(func(w http.ResponseWriter, r *http.Request) {

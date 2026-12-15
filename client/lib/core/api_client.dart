@@ -325,6 +325,29 @@ class ApiClient {
     return Message.fromJson(data as Map<String, dynamic>);
   }
 
+  /// 给消息点一个表情回应；同一个表情再点一次就是取消
+  Future<String> react(int messageId, String emoji) async {
+    final d = await _request(
+      'POST',
+      '/api/v1/messages/$messageId/react',
+      body: {'emoji': emoji},
+    ) as Map<String, dynamic>;
+    return d['reactions'] as String? ?? '';
+  }
+
+  /// 双人对局心跳：把这一方的动作转给对方（不落库）
+  Future<void> gameRelay(
+    int chatId,
+    String kind,
+    Map<String, dynamic> payload,
+  ) async {
+    await _request(
+      'POST',
+      '/api/v1/chats/$chatId/game',
+      body: {'kind': kind, 'payload': payload},
+    );
+  }
+
   // ---------- 好友 ----------
 
   Future<List<User>> friends() async {
@@ -428,6 +451,7 @@ class ApiClient {
     int? age,
     String? region,
     String? gender,
+    String? pokeSuffix,
   }) async {
     final d = await _request(
       'POST',
@@ -439,6 +463,7 @@ class ApiClient {
         if (age != null) 'age': age,
         if (region != null) 'region': region,
         if (gender != null) 'gender': gender,
+        if (pokeSuffix != null) 'poke_suffix': pokeSuffix,
       },
     ) as Map<String, dynamic>;
     return User.fromJson(d['user'] as Map<String, dynamic>);

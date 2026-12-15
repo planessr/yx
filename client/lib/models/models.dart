@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import '../core/call_record.dart';
 
 class User {
@@ -22,6 +24,9 @@ class User {
   /// 新设备登录是否需要邮箱验证
   final bool secureLogin;
 
+  /// 拍一拍后缀：别人双击我头像时显示「拍了拍我的___」
+  final String pokeSuffix;
+
   const User({
     required this.id,
     required this.username,
@@ -36,6 +41,7 @@ class User {
     this.email = '',
     this.emailBound = false,
     this.secureLogin = true,
+    this.pokeSuffix = '',
   });
 
   factory User.fromJson(Map<String, dynamic> j) => User(
@@ -52,6 +58,7 @@ class User {
     email: j['email'] as String? ?? '',
     emailBound: j['email_bound'] as bool? ?? false,
     secureLogin: j['secure_login'] as bool? ?? true,
+    pokeSuffix: j['poke_suffix'] as String? ?? '',
   );
 
   Map<String, dynamic> toJson() => {
@@ -182,6 +189,9 @@ class Message {
   final MsgStatus status;
   final Media? media;
 
+  /// 表情回应：{'❤️': [用户编号...], '😂': [...]}
+  final Map<String, List<int>> reactions;
+
   /// 本地文件路径，只在发送过程中用，用来显示缩略图
   final String? localPath;
 
@@ -198,6 +208,7 @@ class Message {
     this.status = MsgStatus.sent,
     this.media,
     this.localPath,
+    this.reactions = const {},
   });
 
   factory Message.fromJson(Map<String, dynamic> j) => Message(
@@ -213,7 +224,29 @@ class Message {
     media: j['media'] == null
         ? null
         : Media.fromJson(j['media'] as Map<String, dynamic>),
+    reactions: _parseReactions(j['reactions']),
   );
+
+  static Map<String, List<int>> _parseReactions(Object? raw) {
+    if (raw is! String || raw.trim().isEmpty) return const {};
+    try {
+      final m = jsonDecode(raw) as Map<String, dynamic>;
+      final out = <String, List<int>>{};
+      m.forEach((k, v) {
+        if (v is List) {
+          final ids = v
+              .whereType<num>()
+              .map((e) => e.toInt())
+              .where((e) => e > 0)
+              .toList();
+          if (ids.isNotEmpty) out[k] = ids;
+        }
+      });
+      return out;
+    } catch (_) {
+      return const {};
+    }
+  }
 
   Message copyWith({
     int? id,
@@ -222,6 +255,7 @@ class Message {
     String? localPath,
     String? text,
     int? editedAt,
+    Map<String, List<int>>? reactions,
   }) => Message(
     id: id ?? this.id,
     chatId: chatId,
@@ -235,6 +269,7 @@ class Message {
     status: status ?? this.status,
     media: media ?? this.media,
     localPath: localPath ?? this.localPath,
+    reactions: reactions ?? this.reactions,
   );
 
   Map<String, dynamic> toJson() => {
@@ -258,6 +293,8 @@ class Message {
     if (type == 'file') return '[文件] ${media?.name ?? ''}'.trim();
     if (type == 'call') return CallRecord.previewOf(text);
     if (type == 'sticker') return '[贴纸]';
+    if (type == 'poke') return '拍了拍你';
+    if (type == 'location') return '[位置]';
     return text;
   }
 }

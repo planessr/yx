@@ -4,6 +4,9 @@
     <!-- 自己震：小米把通知渠道的震动也一起吞掉，只能自己来 -->
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- 发「我在哪」用的定位，只在点「位置」时取一次 -->
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
 
     <!-- 前台服务：App 退到后台后保持消息长连接 -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />

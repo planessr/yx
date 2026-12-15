@@ -12,6 +12,8 @@ type User struct {
 	Gender string `json:"gender,omitempty"`
 	CreatedAt int64  `json:"created_at"`
 	LastSeen  int64  `json:"last_seen"`
+	// 拍一拍后缀：对方双击我头像时显示「拍了拍我的___」
+	PokeSuffix string `json:"poke_suffix,omitempty"`
 	Online    bool   `json:"online"`
 	// 账号状态：active 正常 / banned 已封禁
 	Status  string `json:"status,omitempty"`
@@ -55,6 +57,8 @@ type Message struct {
 	ReplyTo     int64  `json:"reply_to"`
 	CreatedAt   int64  `json:"created_at"`
 	EditedAt    int64  `json:"edited_at"`
+	// 表情回应，原样下发 JSON：{"❤️":[1],"😂":[2]}
+	Reactions string `json:"reactions,omitempty"`
 	Deleted     bool   `json:"deleted,omitempty"`
 	// 图片/视频消息的附件信息
 	Media *Media `json:"media,omitempty"`

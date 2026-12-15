@@ -22,6 +22,7 @@ class _ProfileEditPageState extends State<ProfileEditPage> {
   late final TextEditingController _user;
   late final TextEditingController _age;
   late final TextEditingController _region;
+  late final TextEditingController _poke;
   bool _savingNick = false;
   bool _savingUser = false;
   bool _savingExtra = false;
@@ -37,6 +38,7 @@ class _ProfileEditPageState extends State<ProfileEditPage> {
     final me = widget.app.me;
     _age = TextEditingController(text: (me?.age ?? 0) > 0 ? '${me!.age}' : '');
     _region = TextEditingController(text: me?.region ?? '');
+    _poke = TextEditingController(text: me?.pokeSuffix ?? '');
     _gender = me?.gender ?? '';
   }
 
@@ -46,6 +48,7 @@ class _ProfileEditPageState extends State<ProfileEditPage> {
     _user.dispose();
     _age.dispose();
     _region.dispose();
+    _poke.dispose();
     super.dispose();
   }
 
@@ -144,6 +147,7 @@ class _ProfileEditPageState extends State<ProfileEditPage> {
       await widget.app.updateProfile(
         age: age,
         region: region,
+        pokeSuffix: _poke.text.trim(),
         gender: _gender,
       );
       _toast('资料卡已更新');
@@ -374,6 +378,24 @@ class _ProfileEditPageState extends State<ProfileEditPage> {
                   maxLength: 40,
                   decoration: const InputDecoration(
                     hintText: '例如：四川 成都',
+                    counterText: '',
+                    border: OutlineInputBorder(),
+                    isDense: true,
+                  ),
+                ),
+                const SizedBox(height: 14),
+                const Text('拍一拍',
+                    style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                        color: Color(0xFF8A939F))),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: _poke,
+                  maxLength: 20,
+                  decoration: const InputDecoration(
+                    hintText: '例如：萤火虫翅膀',
+                    helperText: '别人双击你头像时显示「拍了拍 我的萤火虫翅膀」',
                     counterText: '',
                     border: OutlineInputBorder(),
                     isDense: true,
