@@ -1,0 +1,10 @@
+inserted
+    │         ^
+    ╵
+Formatted no files in 0.02 seconds.
+  error • Expected an identifier • lib/pages/chat_page.dart:648:23 • missing_identifier
+  error • Expected to find ']' • lib/pages/chat_page.dart:648:23 • expected_token
+  error • Expected an identifier • lib/pages/chat_page.dart:656:9 • missing_identifier
+  error • Expected to find ')' • lib/pages/chat_page.dart:656:9 • expected_token
+  error • Expected to find ',' • lib/pages/chat_page.dart:656:9 • expected_token
+ANALYZE_END

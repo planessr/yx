@@ -1,0 +1,3 @@
+  error • Undefined name 'bubbleCtx'. Try correcting the name to one that is defined, or defining the name • lib/pages/chat_page.dart:666:40 • undefined_identifier
+ANALYZE_END
+00:00 +0 -1: Some tests failed.

@@ -1,0 +1,14 @@
+[1] pending		传输加密:自签证书+同端口兼容http/https
+in_progress		传输加密:自签证书+同端口兼容http/h
+[2] pending		传输加密:自签证书+同端口兼容http/https
+in_progress		传输加密:自签证书+同端口兼容http/h
+[3] pending		传输加密:自签证书+同端口兼容http/https
+in_progress		传输加密:自签证书+同端口兼容http/h
+[4] pending		传输加密:自签证书+同端口兼容http/https
+in_progress		传输加密:自签证书+同端口兼容http/h
+[5] pending		传输加密:自签证书+同端口兼容http/https
+in_progress		传输加密:自签证书+同端口兼容http/h
+[6] in_progress		传输加密:自签证书+同端口兼容http/h
+completed	success	传输加密:自签证书+同端口兼容h
+[7] completed	success	传输加密:自签证书+同端口兼容h
+completed	success	传输加密:自签证书+同端口兼容h

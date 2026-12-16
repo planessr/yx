@@ -1,0 +1,13 @@
+  error • The name 'changePassword' is already defined. Try renaming one of the declarations • lib/core/api_client.dart:349:16 • duplicate_definition
+warning • The operand can't be 'null', so the condition is always 'true'. Remove the condition • lib/core/app_state.dart:1530:18 • unnecessary_null_comparison
+warning • Dead code. Try removing the code, or fixing the code before it so that it can be reached • lib/core/app_state.dart:1538:14 • dead_code
+warning • The operand can't be 'null', so the condition is always 'true'. Remove the condition • lib/core/app_state.dart:1657:18 • unnecessary_null_comparison
+warning • Dead code. Try removing the code, or fixing the code before it so that it can be reached • lib/core/app_state.dart:1665:14 • dead_code
+warning • The value of the field '_lastError' isn't used. Try removing the field, or using it • lib/core/call_manager.dart:59:10 • unused_field
+warning • Unused import: 'package:speech_to_text/speech_recognition_result.dart'. Try removing the import directive • lib/pages/chat_page.dart:13:8 • unused_import
+warning • The value of the field '_pressClock' isn't used. Try removing the field, or using it • lib/pages/chat_page.dart:59:13 • unused_field
+warning • The value of the field '_pressPointer' isn't used. Try removing the field, or using it • lib/pages/chat_page.dart:60:7 • unused_field
+warning • The value of the local variable 'fg' isn't used. Try removing the variable or using it • lib/pages/chat_page.dart:672:11 • unused_local_variable
+warning • The declaration '_fileExt' isn't referenced. Try removing the declaration of '_fileExt' • lib/pages/chat_page.dart:1456:10 • unused_element
+warning • The value of the local variable 'hit' isn't used. Try removing the variable or using it • lib/pages/chat_page.dart:2180:9 • unused_local_variable
+warning • The declaration '_pressDown' isn't referenced. Try removing the declaration of '_pressDown' • lib/pages/chat_page.dart:2195:8 • unused_element

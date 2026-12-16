@@ -1,0 +1,25 @@
+test/games_preview_test.dart:88:30: Error: 'RenderRepaintBoundary' isn't a type.
+  return tester.renderObject<RenderRepaintBoundary>(f);
+                             ^^^^^^^^^^^^^^^^^^^^^
+00:00 +0 -1: loading /home/user/Doubao/chats/38459631115949058/client/test/games_preview_test.dart [E]
+  Failed to load "/home/user/Doubao/chats/38459631115949058/client/test/games_preview_test.dart":
+  Compilation failed for testPath=/home/user/Doubao/chats/38459631115949058/client/test/games_preview_test.dart: test/games_preview_test.dart:86:1: Error: Type 'RenderRepaintBoundary' not found.
+  RenderRepaintBoundary _findRepaint(WidgetTester tester) {
+  ^^^^^^^^^^^^^^^^^^^^^
+  test/games_preview_test.dart:58:17: Error: Method not found: 'yxDarkTheme'.
+    theme: dark ? yxDarkTheme() : yxLightTheme(),
+                  ^^^^^^^^^^^
+  test/games_preview_test.dart:58:33: Error: Method not found: 'yxLightTheme'.
+    theme: dark ? yxDarkTheme() : yxLightTheme(),
+                                  ^^^^^^^^^^^^
+  test/games_preview_test.dart:71:35: Error: Undefined name 'ImageByteFormat'.
+      return img.toByteData(format: ImageByteFormat.png);
+                                    ^^^^^^^^^^^^^^^
+  test/games_preview_test.dart:88:30: Error: 'RenderRepaintBoundary' isn't a type.
+    return tester.renderObject<RenderRepaintBoundary>(f);
+                               ^^^^^^^^^^^^^^^^^^^^^
+  .
+00:00 +0 -1: Some tests failed.
+
+Failing tests:
+  /home/user/Doubao/chats/38459631115949058/client/test/games_preview_test.dart: loading /home/user/Doubao/chats/38459631115949058/client/test/games_preview_test.dart

@@ -1,0 +1,11 @@
+f1 https://aka.doubaocdn.com/s/R4x2ZhrKrB
+f2 https://aka.doubaocdn.com/s/EmJwML3JGF
+f4 https://aka.doubaocdn.com/s/UdUAHba9jx
+f5 https://aka.doubaocdn.com/s/r4JnZNFV4A
+cp: '/dev/null' and '/dev/null' are the same file
+total 20
+-rw-r--r-- 1 user user 2 Dec 15 23:34 f1.png
+-rw-r--r-- 1 user user 2 Dec 15 23:34 f2.png
+-rw-r--r-- 1 user user 2 Dec 15 23:34 f3.png
+-rw-r--r-- 1 user user 2 Dec 15 23:34 f4.png
+-rw-r--r-- 1 user user 2 Dec 15 23:34 f5.png

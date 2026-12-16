@@ -1,0 +1,24 @@
+[1] pending		新增「萤讯团队」公告频道�
+queued		新增「萤讯团队」公告频道�
+[2] pending		新增「萤讯团队」公告频道�
+in_progress		新增「萤讯团队」公告频
+[3] pending		新增「萤讯团队」公告频道�
+in_progress		新增「萤讯团队」公告频
+[4] pending		新增「萤讯团队」公告频道�
+in_progress		新增「萤讯团队」公告频
+[5] pending		新增「萤讯团队」公告频道�
+in_progress		新增「萤讯团队」公告频
+[6] pending		新增「萤讯团队」公告频道�
+in_progress		新增「萤讯团队」公告频
+[7] pending		新增「萤讯团队」公告频道�
+in_progress		新增「萤讯团队」公告频
+[8] pending		新增「萤讯团队」公告频道�
+in_progress		新增「萤讯团队」公告频
+[9] pending		新增「萤讯团队」公告频道�
+in_progress		新增「萤讯团队」公告频
+[10] pending		新增「萤讯团队」公告频道�
+in_progress		新增「萤讯团队」公告频
+[11] pending		新增「萤讯团队」公告频道�
+in_progress		新增「萤讯团队」公告频
+[12] completed	success	新增「萤讯团队」公�
+completed	success	新增「萤讯团队」公�

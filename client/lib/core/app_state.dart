@@ -1012,19 +1012,22 @@ class AppState extends ChangeNotifier {
         return;
       }
 
-      // 视频通话的信令只交给 vcall：媒体类型是 video 的来电，
-      // 以及属于当前视频通话 call_id 的后续协商，全走这边
+      // 视频通话的信令只交给 vcall。这里最容易出错的一点：
+      // 主叫发出邀请后，服务端回执（call_ringing）才带来 call_id，
+      // 在那之前 vcall.callId 还是空的。以前只按 call_id 判断，
+      // 回执、接听通知全被语音那套吃掉了 —— 表现就是视频永远发不出连接请求，
+      // 还会把语音的状态机搞乱（接了电话铃声还在响就是这么来的）。
+      // 所以除了看媒体类型和 call_id，再加一条：谁正占着线就归谁。
       final videoInvite =
           type == 'call_incoming' && (data['media'] ?? 'audio') == 'video';
       final vId = vcall.callId;
-      // 拨打失败（对方不在线 / 正在通话中 / 被拉黑）这几种回包不带 call_id，
-      // 只看「谁在拨号」：视频在拨就归视频，否则仍归语音
-      final failedWhileVideo =
-          type == 'call_failed' && vcall.inCall && !call.inCall;
+      final signaling = type.startsWith('call_') || type.startsWith('webrtc_');
+      final videoBusy = vcall.inCall;
+      final audioBusy = call.inCall;
       final belongsToVideo =
           videoInvite ||
-          failedWhileVideo ||
-          (vId != null && data['call_id'] == vId);
+          (vId != null && data['call_id'] == vId) ||
+          (signaling && videoBusy && !audioBusy);
       if (belongsToVideo) {
         vcall.handleEvent(type, data);
         return;

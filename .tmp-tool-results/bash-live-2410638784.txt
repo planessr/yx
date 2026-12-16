@@ -1,0 +1,28 @@
+-rw-r--r-- 1 user user     4235 Dec 15 15:28 dist/upgrade.sh
+-rwxr-xr-x 1 user user 13021346 Dec 15 15:28 dist/yingxun-server-linux-amd64
+=== 等安卓包 ===
+3f47a21 in_progress 
+3f47a21 in_progress 
+3f47a21 in_progress 
+3f47a21 in_progress 
+3f47a21 in_progress 
+3f47a21 in_progress 
+3f47a21 in_progress 
+3f47a21 in_progress 
+3f47a21 in_progress 
+3f47a21 in_progress 
+3f47a21 in_progress 
+3f47a21 in_progress 
+3f47a21 in_progress 
+3f47a21 in_progress 
+3f47a21 in_progress 
+3f47a21 in_progress 
+3f47a21 in_progress 
+3f47a21 in_progress 
+3f47a21 in_progress 
+3f47a21 in_progress 
+3f47a21 in_progress 
+3f47a21 in_progress 
+3f47a21 in_progress 
+3f47a21 in_progress 
+3f47a21 completed success

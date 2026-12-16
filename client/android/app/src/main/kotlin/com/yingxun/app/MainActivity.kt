@@ -33,7 +33,7 @@ class MainActivity : FlutterActivity() {
         private const val CHANNEL_EVENT = "com.yingxun.im/events"
         private const val REQ_NOTIFICATION = 2001
         private const val REQ_MIC = 2002
-        private const val REQ_CAMERA = 2003
+        private const val REQ_CAMERA = 2004
         private const val REQ_LOCATION = 2003
     }
 
@@ -241,6 +241,10 @@ class MainActivity : FlutterActivity() {
                     "stopCallRing" -> {
                         val cid = call.argument<String>("callId").orEmpty()
                         ImCallNotifications.cancelCall(this, cid.ifBlank { null })
+                        // 关键：铃声是原生 MediaPlayer 起的，只撤通知不会闭嘴。
+                        // Dart 侧每 700ms 补的这一枪以前只撤通知，所以一旦铃声
+                        // 被（补推来电）重新拉起，就再没人能停 —— 接通后一直响。
+                        SoundPlayer.stopRing()
                         result.success(true)
                     }
 

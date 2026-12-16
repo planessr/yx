@@ -1,0 +1,540 @@
+  File "<string>", line 1
+    import sys,json;d=json.load(sys.stdin);print(" | ".join(f"{x[\"name\"]}:{x[\"status\"]}/{x[\"conclusion\"]}" for x in d if x.get("headSha","").startswith("4672cbd")))
+                                                                  ^
+SyntaxError: unexpected character after line continuation character
+Traceback (most recent call last):
+  File "<string>", line 1, in <module>
+  File "/opt/python3.12/lib/python3.12/json/__init__.py", line 293, in load
+    return loads(fp.read(),
+           ^^^^^^^^^^^^^^^^
+  File "/opt/python3.12/lib/python3.12/json/__init__.py", line 346, in loads
+    return _default_decoder.decode(s)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/python3.12/lib/python3.12/json/decoder.py", line 338, in decode
+    obj, end = self.raw_decode(s, idx=_w(s, 0).end())
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/python3.12/lib/python3.12/json/decoder.py", line 356, in raw_decode
+    raise JSONDecodeError("Expecting value", s, err.value) from None
+json.decoder.JSONDecodeError: Expecting value: line 2 column 1 (char 1)
+  File "<string>", line 1
+    import sys,json;d=json.load(sys.stdin);print(" | ".join(f"{x[\"name\"]}:{x[\"status\"]}/{x[\"conclusion\"]}" for x in d if x.get("headSha","").startswith("4672cbd")))
+                                                                  ^
+SyntaxError: unexpected character after line continuation character
+Traceback (most recent call last):
+  File "<string>", line 1, in <module>
+  File "/opt/python3.12/lib/python3.12/json/__init__.py", line 293, in load
+    return loads(fp.read(),
+           ^^^^^^^^^^^^^^^^
+  File "/opt/python3.12/lib/python3.12/json/__init__.py", line 346, in loads
+    return _default_decoder.decode(s)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/python3.12/lib/python3.12/json/decoder.py", line 338, in decode
+    obj, end = self.raw_decode(s, idx=_w(s, 0).end())
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/python3.12/lib/python3.12/json/decoder.py", line 356, in raw_decode
+    raise JSONDecodeError("Expecting value", s, err.value) from None
+json.decoder.JSONDecodeError: Expecting value: line 2 column 1 (char 1)
+  File "<string>", line 1
+    import sys,json;d=json.load(sys.stdin);print(" | ".join(f"{x[\"name\"]}:{x[\"status\"]}/{x[\"conclusion\"]}" for x in d if x.get("headSha","").startswith("4672cbd")))
+                                                                  ^
+SyntaxError: unexpected character after line continuation character
+Traceback (most recent call last):
+  File "<string>", line 1, in <module>
+  File "/opt/python3.12/lib/python3.12/json/__init__.py", line 293, in load
+    return loads(fp.read(),
+           ^^^^^^^^^^^^^^^^
+  File "/opt/python3.12/lib/python3.12/json/__init__.py", line 346, in loads
+    return _default_decoder.decode(s)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/python3.12/lib/python3.12/json/decoder.py", line 338, in decode
+    obj, end = self.raw_decode(s, idx=_w(s, 0).end())
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/python3.12/lib/python3.12/json/decoder.py", line 356, in raw_decode
+    raise JSONDecodeError("Expecting value", s, err.value) from None
+json.decoder.JSONDecodeError: Expecting value: line 2 column 1 (char 1)
+  File "<string>", line 1
+    import sys,json;d=json.load(sys.stdin);print(" | ".join(f"{x[\"name\"]}:{x[\"status\"]}/{x[\"conclusion\"]}" for x in d if x.get("headSha","").startswith("4672cbd")))
+                                                                  ^
+SyntaxError: unexpected character after line continuation character
+Traceback (most recent call last):
+  File "<string>", line 1, in <module>
+  File "/opt/python3.12/lib/python3.12/json/__init__.py", line 293, in load
+    return loads(fp.read(),
+           ^^^^^^^^^^^^^^^^
+  File "/opt/python3.12/lib/python3.12/json/__init__.py", line 346, in loads
+    return _default_decoder.decode(s)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/python3.12/lib/python3.12/json/decoder.py", line 338, in decode
+    obj, end = self.raw_decode(s, idx=_w(s, 0).end())
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/python3.12/lib/python3.12/json/decoder.py", line 356, in raw_decode
+    raise JSONDecodeError("Expecting value", s, err.value) from None
+json.decoder.JSONDecodeError: Expecting value: line 2 column 1 (char 1)
+  File "<string>", line 1
+    import sys,json;d=json.load(sys.stdin);print(" | ".join(f"{x[\"name\"]}:{x[\"status\"]}/{x[\"conclusion\"]}" for x in d if x.get("headSha","").startswith("4672cbd")))
+                                                                  ^
+SyntaxError: unexpected character after line continuation character
+Traceback (most recent call last):
+  File "<string>", line 1, in <module>
+  File "/opt/python3.12/lib/python3.12/json/__init__.py", line 293, in load
+    return loads(fp.read(),
+           ^^^^^^^^^^^^^^^^
+  File "/opt/python3.12/lib/python3.12/json/__init__.py", line 346, in loads
+    return _default_decoder.decode(s)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/python3.12/lib/python3.12/json/decoder.py", line 338, in decode
+    obj, end = self.raw_decode(s, idx=_w(s, 0).end())
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/python3.12/lib/python3.12/json/decoder.py", line 356, in raw_decode
+    raise JSONDecodeError("Expecting value", s, err.value) from None
+json.decoder.JSONDecodeError: Expecting value: line 2 column 1 (char 1)
+  File "<string>", line 1
+    import sys,json;d=json.load(sys.stdin);print(" | ".join(f"{x[\"name\"]}:{x[\"status\"]}/{x[\"conclusion\"]}" for x in d if x.get("headSha","").startswith("4672cbd")))
+                                                                  ^
+SyntaxError: unexpected character after line continuation character
+Traceback (most recent call last):
+  File "<string>", line 1, in <module>
+  File "/opt/python3.12/lib/python3.12/json/__init__.py", line 293, in load
+    return loads(fp.read(),
+           ^^^^^^^^^^^^^^^^
+  File "/opt/python3.12/lib/python3.12/json/__init__.py", line 346, in loads
+    return _default_decoder.decode(s)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/python3.12/lib/python3.12/json/decoder.py", line 338, in decode
+    obj, end = self.raw_decode(s, idx=_w(s, 0).end())
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/python3.12/lib/python3.12/json/decoder.py", line 356, in raw_decode
+    raise JSONDecodeError("Expecting value", s, err.value) from None
+json.decoder.JSONDecodeError: Expecting value: line 2 column 1 (char 1)
+  File "<string>", line 1
+    import sys,json;d=json.load(sys.stdin);print(" | ".join(f"{x[\"name\"]}:{x[\"status\"]}/{x[\"conclusion\"]}" for x in d if x.get("headSha","").startswith("4672cbd")))
+                                                                  ^
+SyntaxError: unexpected character after line continuation character
+Traceback (most recent call last):
+  File "<string>", line 1, in <module>
+  File "/opt/python3.12/lib/python3.12/json/__init__.py", line 293, in load
+    return loads(fp.read(),
+           ^^^^^^^^^^^^^^^^
+  File "/opt/python3.12/lib/python3.12/json/__init__.py", line 346, in loads
+    return _default_decoder.decode(s)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/python3.12/lib/python3.12/json/decoder.py", line 338, in decode
+    obj, end = self.raw_decode(s, idx=_w(s, 0).end())
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/python3.12/lib/python3.12/json/decoder.py", line 356, in raw_decode
+    raise JSONDecodeError("Expecting value", s, err.value) from None
+json.decoder.JSONDecodeError: Expecting value: line 2 column 1 (char 1)
+  File "<string>", line 1
+    import sys,json;d=json.load(sys.stdin);print(" | ".join(f"{x[\"name\"]}:{x[\"status\"]}/{x[\"conclusion\"]}" for x in d if x.get("headSha","").startswith("4672cbd")))
+                                                                  ^
+SyntaxError: unexpected character after line continuation character
+Traceback (most recent call last):
+  File "<string>", line 1, in <module>
+  File "/opt/python3.12/lib/python3.12/json/__init__.py", line 293, in load
+    return loads(fp.read(),
+           ^^^^^^^^^^^^^^^^
+  File "/opt/python3.12/lib/python3.12/json/__init__.py", line 346, in loads
+    return _default_decoder.decode(s)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/python3.12/lib/python3.12/json/decoder.py", line 338, in decode
+    obj, end = self.raw_decode(s, idx=_w(s, 0).end())
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/python3.12/lib/python3.12/json/decoder.py", line 356, in raw_decode
+    raise JSONDecodeError("Expecting value", s, err.value) from None
+json.decoder.JSONDecodeError: Expecting value: line 2 column 1 (char 1)
+  File "<string>", line 1
+    import sys,json;d=json.load(sys.stdin);print(" | ".join(f"{x[\"name\"]}:{x[\"status\"]}/{x[\"conclusion\"]}" for x in d if x.get("headSha","").startswith("4672cbd")))
+                                                                  ^
+SyntaxError: unexpected character after line continuation character
+Traceback (most recent call last):
+  File "<string>", line 1, in <module>
+  File "/opt/python3.12/lib/python3.12/json/__init__.py", line 293, in load
+    return loads(fp.read(),
+           ^^^^^^^^^^^^^^^^
+  File "/opt/python3.12/lib/python3.12/json/__init__.py", line 346, in loads
+    return _default_decoder.decode(s)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/python3.12/lib/python3.12/json/decoder.py", line 338, in decode
+    obj, end = self.raw_decode(s, idx=_w(s, 0).end())
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/python3.12/lib/python3.12/json/decoder.py", line 356, in raw_decode
+    raise JSONDecodeError("Expecting value", s, err.value) from None
+json.decoder.JSONDecodeError: Expecting value: line 2 column 1 (char 1)
+  File "<string>", line 1
+    import sys,json;d=json.load(sys.stdin);print(" | ".join(f"{x[\"name\"]}:{x[\"status\"]}/{x[\"conclusion\"]}" for x in d if x.get("headSha","").startswith("4672cbd")))
+                                                                  ^
+SyntaxError: unexpected character after line continuation character
+Traceback (most recent call last):
+  File "<string>", line 1, in <module>
+  File "/opt/python3.12/lib/python3.12/json/__init__.py", line 293, in load
+    return loads(fp.read(),
+           ^^^^^^^^^^^^^^^^
+  File "/opt/python3.12/lib/python3.12/json/__init__.py", line 346, in loads
+    return _default_decoder.decode(s)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/python3.12/lib/python3.12/json/decoder.py", line 338, in decode
+    obj, end = self.raw_decode(s, idx=_w(s, 0).end())
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/python3.12/lib/python3.12/json/decoder.py", line 356, in raw_decode
+    raise JSONDecodeError("Expecting value", s, err.value) from None
+json.decoder.JSONDecodeError: Expecting value: line 2 column 1 (char 1)
+  File "<string>", line 1
+    import sys,json;d=json.load(sys.stdin);print(" | ".join(f"{x[\"name\"]}:{x[\"status\"]}/{x[\"conclusion\"]}" for x in d if x.get("headSha","").startswith("4672cbd")))
+                                                                  ^
+SyntaxError: unexpected character after line continuation character
+Traceback (most recent call last):
+  File "<string>", line 1, in <module>
+  File "/opt/python3.12/lib/python3.12/json/__init__.py", line 293, in load
+    return loads(fp.read(),
+           ^^^^^^^^^^^^^^^^
+  File "/opt/python3.12/lib/python3.12/json/__init__.py", line 346, in loads
+    return _default_decoder.decode(s)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/python3.12/lib/python3.12/json/decoder.py", line 338, in decode
+    obj, end = self.raw_decode(s, idx=_w(s, 0).end())
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/python3.12/lib/python3.12/json/decoder.py", line 356, in raw_decode
+    raise JSONDecodeError("Expecting value", s, err.value) from None
+json.decoder.JSONDecodeError: Expecting value: line 2 column 1 (char 1)
+  File "<string>", line 1
+    import sys,json;d=json.load(sys.stdin);print(" | ".join(f"{x[\"name\"]}:{x[\"status\"]}/{x[\"conclusion\"]}" for x in d if x.get("headSha","").startswith("4672cbd")))
+                                                                  ^
+SyntaxError: unexpected character after line continuation character
+Traceback (most recent call last):
+  File "<string>", line 1, in <module>
+  File "/opt/python3.12/lib/python3.12/json/__init__.py", line 293, in load
+    return loads(fp.read(),
+           ^^^^^^^^^^^^^^^^
+  File "/opt/python3.12/lib/python3.12/json/__init__.py", line 346, in loads
+    return _default_decoder.decode(s)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/python3.12/lib/python3.12/json/decoder.py", line 338, in decode
+    obj, end = self.raw_decode(s, idx=_w(s, 0).end())
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/python3.12/lib/python3.12/json/decoder.py", line 356, in raw_decode
+    raise JSONDecodeError("Expecting value", s, err.value) from None
+json.decoder.JSONDecodeError: Expecting value: line 2 column 1 (char 1)
+  File "<string>", line 1
+    import sys,json;d=json.load(sys.stdin);print(" | ".join(f"{x[\"name\"]}:{x[\"status\"]}/{x[\"conclusion\"]}" for x in d if x.get("headSha","").startswith("4672cbd")))
+                                                                  ^
+SyntaxError: unexpected character after line continuation character
+Traceback (most recent call last):
+  File "<string>", line 1, in <module>
+  File "/opt/python3.12/lib/python3.12/json/__init__.py", line 293, in load
+    return loads(fp.read(),
+           ^^^^^^^^^^^^^^^^
+  File "/opt/python3.12/lib/python3.12/json/__init__.py", line 346, in loads
+    return _default_decoder.decode(s)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/python3.12/lib/python3.12/json/decoder.py", line 338, in decode
+    obj, end = self.raw_decode(s, idx=_w(s, 0).end())
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/python3.12/lib/python3.12/json/decoder.py", line 356, in raw_decode
+    raise JSONDecodeError("Expecting value", s, err.value) from None
+json.decoder.JSONDecodeError: Expecting value: line 2 column 1 (char 1)
+  File "<string>", line 1
+    import sys,json;d=json.load(sys.stdin);print(" | ".join(f"{x[\"name\"]}:{x[\"status\"]}/{x[\"conclusion\"]}" for x in d if x.get("headSha","").startswith("4672cbd")))
+                                                                  ^
+SyntaxError: unexpected character after line continuation character
+Traceback (most recent call last):
+  File "<string>", line 1, in <module>
+  File "/opt/python3.12/lib/python3.12/json/__init__.py", line 293, in load
+    return loads(fp.read(),
+           ^^^^^^^^^^^^^^^^
+  File "/opt/python3.12/lib/python3.12/json/__init__.py", line 346, in loads
+    return _default_decoder.decode(s)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/python3.12/lib/python3.12/json/decoder.py", line 338, in decode
+    obj, end = self.raw_decode(s, idx=_w(s, 0).end())
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/python3.12/lib/python3.12/json/decoder.py", line 356, in raw_decode
+    raise JSONDecodeError("Expecting value", s, err.value) from None
+json.decoder.JSONDecodeError: Expecting value: line 2 column 1 (char 1)
+  File "<string>", line 1
+    import sys,json;d=json.load(sys.stdin);print(" | ".join(f"{x[\"name\"]}:{x[\"status\"]}/{x[\"conclusion\"]}" for x in d if x.get("headSha","").startswith("4672cbd")))
+                                                                  ^
+SyntaxError: unexpected character after line continuation character
+Traceback (most recent call last):
+  File "<string>", line 1, in <module>
+  File "/opt/python3.12/lib/python3.12/json/__init__.py", line 293, in load
+    return loads(fp.read(),
+           ^^^^^^^^^^^^^^^^
+  File "/opt/python3.12/lib/python3.12/json/__init__.py", line 346, in loads
+    return _default_decoder.decode(s)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/python3.12/lib/python3.12/json/decoder.py", line 338, in decode
+    obj, end = self.raw_decode(s, idx=_w(s, 0).end())
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/python3.12/lib/python3.12/json/decoder.py", line 356, in raw_decode
+    raise JSONDecodeError("Expecting value", s, err.value) from None
+json.decoder.JSONDecodeError: Expecting value: line 2 column 1 (char 1)
+  File "<string>", line 1
+    import sys,json;d=json.load(sys.stdin);print(" | ".join(f"{x[\"name\"]}:{x[\"status\"]}/{x[\"conclusion\"]}" for x in d if x.get("headSha","").startswith("4672cbd")))
+                                                                  ^
+SyntaxError: unexpected character after line continuation character
+Traceback (most recent call last):
+  File "<string>", line 1, in <module>
+  File "/opt/python3.12/lib/python3.12/json/__init__.py", line 293, in load
+    return loads(fp.read(),
+           ^^^^^^^^^^^^^^^^
+  File "/opt/python3.12/lib/python3.12/json/__init__.py", line 346, in loads
+    return _default_decoder.decode(s)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/python3.12/lib/python3.12/json/decoder.py", line 338, in decode
+    obj, end = self.raw_decode(s, idx=_w(s, 0).end())
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/python3.12/lib/python3.12/json/decoder.py", line 356, in raw_decode
+    raise JSONDecodeError("Expecting value", s, err.value) from None
+json.decoder.JSONDecodeError: Expecting value: line 2 column 1 (char 1)
+  File "<string>", line 1
+    import sys,json;d=json.load(sys.stdin);print(" | ".join(f"{x[\"name\"]}:{x[\"status\"]}/{x[\"conclusion\"]}" for x in d if x.get("headSha","").startswith("4672cbd")))
+                                                                  ^
+SyntaxError: unexpected character after line continuation character
+Traceback (most recent call last):
+  File "<string>", line 1, in <module>
+  File "/opt/python3.12/lib/python3.12/json/__init__.py", line 293, in load
+    return loads(fp.read(),
+           ^^^^^^^^^^^^^^^^
+  File "/opt/python3.12/lib/python3.12/json/__init__.py", line 346, in loads
+    return _default_decoder.decode(s)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/python3.12/lib/python3.12/json/decoder.py", line 338, in decode
+    obj, end = self.raw_decode(s, idx=_w(s, 0).end())
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/python3.12/lib/python3.12/json/decoder.py", line 356, in raw_decode
+    raise JSONDecodeError("Expecting value", s, err.value) from None
+json.decoder.JSONDecodeError: Expecting value: line 2 column 1 (char 1)
+  File "<string>", line 1
+    import sys,json;d=json.load(sys.stdin);print(" | ".join(f"{x[\"name\"]}:{x[\"status\"]}/{x[\"conclusion\"]}" for x in d if x.get("headSha","").startswith("4672cbd")))
+                                                                  ^
+SyntaxError: unexpected character after line continuation character
+Traceback (most recent call last):
+  File "<string>", line 1, in <module>
+  File "/opt/python3.12/lib/python3.12/json/__init__.py", line 293, in load
+    return loads(fp.read(),
+           ^^^^^^^^^^^^^^^^
+  File "/opt/python3.12/lib/python3.12/json/__init__.py", line 346, in loads
+    return _default_decoder.decode(s)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/python3.12/lib/python3.12/json/decoder.py", line 338, in decode
+    obj, end = self.raw_decode(s, idx=_w(s, 0).end())
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/python3.12/lib/python3.12/json/decoder.py", line 356, in raw_decode
+    raise JSONDecodeError("Expecting value", s, err.value) from None
+json.decoder.JSONDecodeError: Expecting value: line 2 column 1 (char 1)
+  File "<string>", line 1
+    import sys,json;d=json.load(sys.stdin);print(" | ".join(f"{x[\"name\"]}:{x[\"status\"]}/{x[\"conclusion\"]}" for x in d if x.get("headSha","").startswith("4672cbd")))
+                                                                  ^
+SyntaxError: unexpected character after line continuation character
+Traceback (most recent call last):
+  File "<string>", line 1, in <module>
+  File "/opt/python3.12/lib/python3.12/json/__init__.py", line 293, in load
+    return loads(fp.read(),
+           ^^^^^^^^^^^^^^^^
+  File "/opt/python3.12/lib/python3.12/json/__init__.py", line 346, in loads
+    return _default_decoder.decode(s)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/python3.12/lib/python3.12/json/decoder.py", line 338, in decode
+    obj, end = self.raw_decode(s, idx=_w(s, 0).end())
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/python3.12/lib/python3.12/json/decoder.py", line 356, in raw_decode
+    raise JSONDecodeError("Expecting value", s, err.value) from None
+json.decoder.JSONDecodeError: Expecting value: line 2 column 1 (char 1)
+  File "<string>", line 1
+    import sys,json;d=json.load(sys.stdin);print(" | ".join(f"{x[\"name\"]}:{x[\"status\"]}/{x[\"conclusion\"]}" for x in d if x.get("headSha","").startswith("4672cbd")))
+                                                                  ^
+SyntaxError: unexpected character after line continuation character
+Traceback (most recent call last):
+  File "<string>", line 1, in <module>
+  File "/opt/python3.12/lib/python3.12/json/__init__.py", line 293, in load
+    return loads(fp.read(),
+           ^^^^^^^^^^^^^^^^
+  File "/opt/python3.12/lib/python3.12/json/__init__.py", line 346, in loads
+    return _default_decoder.decode(s)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/python3.12/lib/python3.12/json/decoder.py", line 338, in decode
+    obj, end = self.raw_decode(s, idx=_w(s, 0).end())
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/python3.12/lib/python3.12/json/decoder.py", line 356, in raw_decode
+    raise JSONDecodeError("Expecting value", s, err.value) from None
+json.decoder.JSONDecodeError: Expecting value: line 2 column 1 (char 1)
+  File "<string>", line 1
+    import sys,json;d=json.load(sys.stdin);print(" | ".join(f"{x[\"name\"]}:{x[\"status\"]}/{x[\"conclusion\"]}" for x in d if x.get("headSha","").startswith("4672cbd")))
+                                                                  ^
+SyntaxError: unexpected character after line continuation character
+Traceback (most recent call last):
+  File "<string>", line 1, in <module>
+  File "/opt/python3.12/lib/python3.12/json/__init__.py", line 293, in load
+    return loads(fp.read(),
+           ^^^^^^^^^^^^^^^^
+  File "/opt/python3.12/lib/python3.12/json/__init__.py", line 346, in loads
+    return _default_decoder.decode(s)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/python3.12/lib/python3.12/json/decoder.py", line 338, in decode
+    obj, end = self.raw_decode(s, idx=_w(s, 0).end())
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/python3.12/lib/python3.12/json/decoder.py", line 356, in raw_decode
+    raise JSONDecodeError("Expecting value", s, err.value) from None
+json.decoder.JSONDecodeError: Expecting value: line 2 column 1 (char 1)
+  File "<string>", line 1
+    import sys,json;d=json.load(sys.stdin);print(" | ".join(f"{x[\"name\"]}:{x[\"status\"]}/{x[\"conclusion\"]}" for x in d if x.get("headSha","").startswith("4672cbd")))
+                                                                  ^
+SyntaxError: unexpected character after line continuation character
+Traceback (most recent call last):
+  File "<string>", line 1, in <module>
+  File "/opt/python3.12/lib/python3.12/json/__init__.py", line 293, in load
+    return loads(fp.read(),
+           ^^^^^^^^^^^^^^^^
+  File "/opt/python3.12/lib/python3.12/json/__init__.py", line 346, in loads
+    return _default_decoder.decode(s)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/python3.12/lib/python3.12/json/decoder.py", line 338, in decode
+    obj, end = self.raw_decode(s, idx=_w(s, 0).end())
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/python3.12/lib/python3.12/json/decoder.py", line 356, in raw_decode
+    raise JSONDecodeError("Expecting value", s, err.value) from None
+json.decoder.JSONDecodeError: Expecting value: line 2 column 1 (char 1)
+  File "<string>", line 1
+    import sys,json;d=json.load(sys.stdin);print(" | ".join(f"{x[\"name\"]}:{x[\"status\"]}/{x[\"conclusion\"]}" for x in d if x.get("headSha","").startswith("4672cbd")))
+                                                                  ^
+SyntaxError: unexpected character after line continuation character
+Traceback (most recent call last):
+  File "<string>", line 1, in <module>
+  File "/opt/python3.12/lib/python3.12/json/__init__.py", line 293, in load
+    return loads(fp.read(),
+           ^^^^^^^^^^^^^^^^
+  File "/opt/python3.12/lib/python3.12/json/__init__.py", line 346, in loads
+    return _default_decoder.decode(s)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/python3.12/lib/python3.12/json/decoder.py", line 338, in decode
+    obj, end = self.raw_decode(s, idx=_w(s, 0).end())
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/python3.12/lib/python3.12/json/decoder.py", line 356, in raw_decode
+    raise JSONDecodeError("Expecting value", s, err.value) from None
+json.decoder.JSONDecodeError: Expecting value: line 2 column 1 (char 1)
+  File "<string>", line 1
+    import sys,json;d=json.load(sys.stdin);print(" | ".join(f"{x[\"name\"]}:{x[\"status\"]}/{x[\"conclusion\"]}" for x in d if x.get("headSha","").startswith("4672cbd")))
+                                                                  ^
+SyntaxError: unexpected character after line continuation character
+Traceback (most recent call last):
+  File "<string>", line 1, in <module>
+  File "/opt/python3.12/lib/python3.12/json/__init__.py", line 293, in load
+    return loads(fp.read(),
+           ^^^^^^^^^^^^^^^^
+  File "/opt/python3.12/lib/python3.12/json/__init__.py", line 346, in loads
+    return _default_decoder.decode(s)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/python3.12/lib/python3.12/json/decoder.py", line 338, in decode
+    obj, end = self.raw_decode(s, idx=_w(s, 0).end())
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/python3.12/lib/python3.12/json/decoder.py", line 356, in raw_decode
+    raise JSONDecodeError("Expecting value", s, err.value) from None
+json.decoder.JSONDecodeError: Expecting value: line 2 column 1 (char 1)
+  File "<string>", line 1
+    import sys,json;d=json.load(sys.stdin);print(" | ".join(f"{x[\"name\"]}:{x[\"status\"]}/{x[\"conclusion\"]}" for x in d if x.get("headSha","").startswith("4672cbd")))
+                                                                  ^
+SyntaxError: unexpected character after line continuation character
+Traceback (most recent call last):
+  File "<string>", line 1, in <module>
+  File "/opt/python3.12/lib/python3.12/json/__init__.py", line 293, in load
+    return loads(fp.read(),
+           ^^^^^^^^^^^^^^^^
+  File "/opt/python3.12/lib/python3.12/json/__init__.py", line 346, in loads
+    return _default_decoder.decode(s)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/python3.12/lib/python3.12/json/decoder.py", line 338, in decode
+    obj, end = self.raw_decode(s, idx=_w(s, 0).end())
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/python3.12/lib/python3.12/json/decoder.py", line 356, in raw_decode
+    raise JSONDecodeError("Expecting value", s, err.value) from None
+json.decoder.JSONDecodeError: Expecting value: line 2 column 1 (char 1)
+  File "<string>", line 1
+    import sys,json;d=json.load(sys.stdin);print(" | ".join(f"{x[\"name\"]}:{x[\"status\"]}/{x[\"conclusion\"]}" for x in d if x.get("headSha","").startswith("4672cbd")))
+                                                                  ^
+SyntaxError: unexpected character after line continuation character
+Traceback (most recent call last):
+  File "<string>", line 1, in <module>
+  File "/opt/python3.12/lib/python3.12/json/__init__.py", line 293, in load
+    return loads(fp.read(),
+           ^^^^^^^^^^^^^^^^
+  File "/opt/python3.12/lib/python3.12/json/__init__.py", line 346, in loads
+    return _default_decoder.decode(s)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/python3.12/lib/python3.12/json/decoder.py", line 338, in decode
+    obj, end = self.raw_decode(s, idx=_w(s, 0).end())
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/python3.12/lib/python3.12/json/decoder.py", line 356, in raw_decode
+    raise JSONDecodeError("Expecting value", s, err.value) from None
+json.decoder.JSONDecodeError: Expecting value: line 2 column 1 (char 1)
+  File "<string>", line 1
+    import sys,json;d=json.load(sys.stdin);print(" | ".join(f"{x[\"name\"]}:{x[\"status\"]}/{x[\"conclusion\"]}" for x in d if x.get("headSha","").startswith("4672cbd")))
+                                                                  ^
+SyntaxError: unexpected character after line continuation character
+Traceback (most recent call last):
+  File "<string>", line 1, in <module>
+  File "/opt/python3.12/lib/python3.12/json/__init__.py", line 293, in load
+    return loads(fp.read(),
+           ^^^^^^^^^^^^^^^^
+  File "/opt/python3.12/lib/python3.12/json/__init__.py", line 346, in loads
+    return _default_decoder.decode(s)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/python3.12/lib/python3.12/json/decoder.py", line 338, in decode
+    obj, end = self.raw_decode(s, idx=_w(s, 0).end())
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/python3.12/lib/python3.12/json/decoder.py", line 356, in raw_decode
+    raise JSONDecodeError("Expecting value", s, err.value) from None
+json.decoder.JSONDecodeError: Expecting value: line 2 column 1 (char 1)
+  File "<string>", line 1
+    import sys,json;d=json.load(sys.stdin);print(" | ".join(f"{x[\"name\"]}:{x[\"status\"]}/{x[\"conclusion\"]}" for x in d if x.get("headSha","").startswith("4672cbd")))
+                                                                  ^
+SyntaxError: unexpected character after line continuation character
+Traceback (most recent call last):
+  File "<string>", line 1, in <module>
+  File "/opt/python3.12/lib/python3.12/json/__init__.py", line 293, in load
+    return loads(fp.read(),
+           ^^^^^^^^^^^^^^^^
+  File "/opt/python3.12/lib/python3.12/json/__init__.py", line 346, in loads
+    return _default_decoder.decode(s)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/python3.12/lib/python3.12/json/decoder.py", line 338, in decode
+    obj, end = self.raw_decode(s, idx=_w(s, 0).end())
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/python3.12/lib/python3.12/json/decoder.py", line 356, in raw_decode
+    raise JSONDecodeError("Expecting value", s, err.value) from None
+json.decoder.JSONDecodeError: Expecting value: line 2 column 1 (char 1)
+  File "<string>", line 1
+    import sys,json;d=json.load(sys.stdin);print(" | ".join(f"{x[\"name\"]}:{x[\"status\"]}/{x[\"conclusion\"]}" for x in d if x.get("headSha","").startswith("4672cbd")))
+                                                                  ^
+SyntaxError: unexpected character after line continuation character
+Traceback (most recent call last):
+  File "<string>", line 1, in <module>
+  File "/opt/python3.12/lib/python3.12/json/__init__.py", line 293, in load
+    return loads(fp.read(),
+           ^^^^^^^^^^^^^^^^
+  File "/opt/python3.12/lib/python3.12/json/__init__.py", line 346, in loads
+    return _default_decoder.decode(s)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/python3.12/lib/python3.12/json/decoder.py", line 338, in decode
+    obj, end = self.raw_decode(s, idx=_w(s, 0).end())
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/python3.12/lib/python3.12/json/decoder.py", line 356, in raw_decode
+    raise JSONDecodeError("Expecting value", s, err.value) from None
+json.decoder.JSONDecodeError: Expecting value: line 2 column 1 (char 1)
+  File "<string>", line 1
+    import sys,json;d=json.load(sys.stdin);print(" | ".join(f"{x[\"name\"]}:{x[\"status\"]}/{x[\"conclusion\"]}" for x in d if x.get("headSha","").startswith("4672cbd")))
+                                                                  ^
+SyntaxError: unexpected character after line continuation character
+Traceback (most recent call last):
+  File "<string>", line 1, in <module>
+  File "/opt/python3.12/lib/python3.12/json/__init__.py", line 293, in load
+    return loads(fp.read(),
+           ^^^^^^^^^^^^^^^^
+  File "/opt/python3.12/lib/python3.12/json/__init__.py", line 346, in loads
+    return _default_decoder.decode(s)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/python3.12/lib/python3.12/json/decoder.py", line 338, in decode
+    obj, end = self.raw_decode(s, idx=_w(s, 0).end())
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/python3.12/lib/python3.12/json/decoder.py", line 356, in raw_decode
+    raise JSONDecodeError("Expecting value", s, err.value) from None
+json.decoder.JSONDecodeError: Expecting value: line 2 column 1 (char 1)

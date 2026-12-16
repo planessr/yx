@@ -1,0 +1,4 @@
+00:01 +3: 一起跳绳
+00:01 +4: (tearDownAll)
+00:01 +4: All tests passed!
+ANALYZE_DONE

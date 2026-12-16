@@ -1,0 +1,1 @@
+[{"conclusion":"success","headSha":"8f82cb0aefa563249c14b1a0e59411d712539042","name":"服务端打包","status":"completed"},{"conclusion":"","headSha":"8f82cb0aefa563249c14b1a0e59411d712539042","name":"安卓打包","status":"in_progress"}]

@@ -1,0 +1,5 @@
+warning • The value of the field '_lastError' isn't used. Try removing the field, or using it • lib/core/call_manager.dart:56:10 • unused_field
+  error • Undefined name 'app'. Try correcting the name to one that is defined, or defining the name • lib/pages/chat_page.dart:188:14 • undefined_identifier
+warning • The value of the local variable 'fg' isn't used. Try removing the variable or using it • lib/pages/chat_page.dart:615:11 • unused_local_variable
+warning • The declaration '_fileExt' isn't referenced. Try removing the declaration of '_fileExt' • lib/pages/chat_page.dart:1364:10 • unused_element
+done

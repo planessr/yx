@@ -1,0 +1,11 @@
+[1] queued		统一轻提示：毛玻璃胶囊、上移
+[2] in_progress		统一轻提示：毛玻璃胶囊、�
+[3] in_progress		统一轻提示：毛玻璃胶囊、�
+[4] in_progress		统一轻提示：毛玻璃胶囊、�
+[5] in_progress		统一轻提示：毛玻璃胶囊、�
+[6] in_progress		统一轻提示：毛玻璃胶囊、�
+[7] in_progress		统一轻提示：毛玻璃胶囊、�
+[8] in_progress		统一轻提示：毛玻璃胶囊、�
+[9] in_progress		统一轻提示：毛玻璃胶囊、�
+[10] in_progress		统一轻提示：毛玻璃胶囊、�
+[11] completed	success	统一轻提示：毛玻璃胶�

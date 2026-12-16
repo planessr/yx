@@ -1,0 +1,3 @@
+1 服务端打包:queued/ 安卓打包:pending/ 
+2 服务端打包:in_progress/ 安卓打包:pending/ 
+3 服务端打包:completed/success 安卓打包:in_progress/ 

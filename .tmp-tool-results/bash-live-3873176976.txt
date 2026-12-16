@@ -1,0 +1,2 @@
+ok
+✓ Built build/app/outputs/flutter-apk/app-release.apk (17.9MB)

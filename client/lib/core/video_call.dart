@@ -932,10 +932,14 @@ class VideoCallManager extends ChangeNotifier {
       final localIds = <String>{};
       final remoteIds = <String>{};
       final candType = <String, String>{};
-      for (final raw in stats) {
-        final m = Map<dynamic, dynamic>.from(raw as Map);
-        final type = (m['type'] ?? '').toString();
+      // 注意：getStats 返回的是 StatsReport 列表，不是 Map。
+      // 以前按 Map 强转，一转就抛异常、全被 catch 吃成
+      // "通路 取不到、收 0 包 / 发 0 包"——电话其实通着，日志却像没声音。
+      for (final rep in stats) {
+        final m = Map<dynamic, dynamic>.from(rep.values);
+        final type = (m['type'] ?? rep.type ?? '').toString();
         final kind = (m['kind'] ?? m['mediaType'] ?? '').toString();
+        final id = (m['id'] ?? rep.id ?? '').toString();
         if (type == 'inbound-rtp' && kind == 'audio') {
           final v = m['packetsReceived'];
           if (v is num) rx += v.toInt();
@@ -946,17 +950,13 @@ class VideoCallManager extends ChangeNotifier {
           final p = m['selectedCandidatePairId'];
           if (p is String && p.isNotEmpty) pairId = p;
         } else if (type == 'candidate-pair') {
-          final id = (m['id'] ?? '').toString();
           final sel = m['selected'];
           if (sel == true && pairId == null) pairId = id;
-          if (id == (m['id'] ?? '').toString()) {
-            final l = m['localCandidateId'];
-            final r = m['remoteCandidateId'];
-            if (l is String) localIds.add(l);
-            if (r is String) remoteIds.add(r);
-          }
+          final l = m['localCandidateId'];
+          final r = m['remoteCandidateId'];
+          if (l is String) localIds.add(l);
+          if (r is String) remoteIds.add(r);
         } else if (type == 'local-candidate' || type == 'remote-candidate') {
-          final id = (m['id'] ?? '').toString();
           final ct = (m['candidateType'] ?? '').toString();
           if (ct.isNotEmpty) candType[id] = ct;
         }

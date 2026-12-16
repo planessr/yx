@@ -1,0 +1,25 @@
+1 安卓:pending  服务端:queued 
+2 安卓:pending  服务端:in_progress 
+3 安卓:in_progress  服务端:completed success
+4 安卓:in_progress  服务端:completed success
+5 安卓:in_progress  服务端:completed success
+6 安卓:in_progress  服务端:completed success
+7 安卓:in_progress  服务端:completed success
+8 安卓:in_progress  服务端:completed success
+9 安卓:in_progress  服务端:completed success
+10 安卓:in_progress  服务端:completed success
+11 安卓:in_progress  服务端:completed success
+12 安卓:in_progress  服务端:completed success
+13 安卓:in_progress  服务端:completed success
+14 安卓:in_progress  服务端:completed success
+15 安卓:in_progress  服务端:completed success
+16 安卓:in_progress  服务端:completed success
+17 安卓:in_progress  服务端:completed success
+18 安卓:in_progress  服务端:completed success
+19 安卓:in_progress  服务端:completed success
+20 安卓:in_progress  服务端:completed success
+21 安卓:in_progress  服务端:completed success
+22 安卓:in_progress  服务端:completed success
+23 安卓:in_progress  服务端:completed success
+24 安卓:in_progress  服务端:completed success
+25 安卓:completed success 服务端:completed success

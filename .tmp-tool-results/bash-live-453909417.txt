@@ -1,0 +1,8 @@
+00:00 +0: loading /home/user/Doubao/chats/38459631115949058/client/test/games_preview_test.dart
+00:00 +0: (setUpAll)
+00:00 +0: 养萤火虫页面
+00:01 +1: 养萤火虫 喂食反馈
+00:01 +2: 游戏中心
+00:01 +3: 一起跳绳
+00:01 +4: (tearDownAll)
+00:01 +4: All tests passed!

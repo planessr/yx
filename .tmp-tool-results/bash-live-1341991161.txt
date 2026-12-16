@@ -1,0 +1,3 @@
+Welcome to GitHub CLI!
+
+To authenticate, please run `gh auth login`.

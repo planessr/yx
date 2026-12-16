@@ -1,0 +1,5 @@
+  error • The argument type 'PetState?' can't be assigned to the parameter type 'PetState'.  • lib/pages/pet_page.dart:266:61 • argument_type_not_assignable
+  error • The argument type 'PetState?' can't be assigned to the parameter type 'PetState'.  • lib/pages/pet_page.dart:271:44 • argument_type_not_assignable
+  error • The argument type 'PetState?' can't be assigned to the parameter type 'PetState'.  • lib/pages/pet_page.dart:277:25 • argument_type_not_assignable
+  error • The named parameter 't' isn't defined. Try correcting the name to an existing named parameter's name, or defining a named parameter with the name 't' • test/games_preview_test.dart:144:64 • undefined_named_parameter
+---done

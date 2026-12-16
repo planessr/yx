@@ -1,0 +1,24 @@
+第1次 in_progress
+第2次 in_progress
+第3次 in_progress
+第4次 in_progress
+第5次 in_progress
+第6次 in_progress
+第7次 in_progress
+第8次 in_progress
+第9次 in_progress
+第10次 in_progress
+第11次 in_progress
+第12次 in_progress
+第13次 in_progress
+第14次 in_progress
+第15次 in_progress
+第16次 in_progress
+第17次 in_progress
+第18次 in_progress
+第19次 in_progress
+第20次 in_progress
+第21次 in_progress
+第22次 in_progress
+第23次 completed
+[{"conclusion":"success","headSha":"a706de420135366e24c4873c53f3e9f84663cb14","name":"安卓打包"}]

@@ -1,0 +1,13 @@
+ok
+END
+TAP image menu=0
+TAP file menu=0
+HOLD image menu=1
+DRAG image menu=0
+HOLD video menu=1
+DRAG video menu=0
+HOLD file menu=1
+DRAG file menu=0
+HOLD text menu=1
+DRAG text menu=0
+00:02 +7 -3: Some tests failed.
