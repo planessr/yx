@@ -19,7 +19,23 @@ import (
 // 版本号，构建时可用 -ldflags "-X main.appVersion=x.y.z" 覆盖
 var appVersion = "0.1.0"
 
+// fixTimeZone 把进程时区钉在东八区。
+// 云主机默认多半是 UTC，time.Now() 出来就是 UTC，
+// 后台「发布时间」、日志时间戳、聊天里按天数的统计全都会差 8 小时。
+// 显式设了 TZ 的尊重 TZ，否则尽量用 Asia/Shanghai，取不到再退回固定 +8。
+func fixTimeZone() {
+	if os.Getenv("TZ") != "" {
+		return
+	}
+	if loc, err := time.LoadLocation("Asia/Shanghai"); err == nil {
+		time.Local = loc
+		return
+	}
+	time.Local = time.FixedZone("CST", 8*3600)
+}
+
 func main() {
+	fixTimeZone()
 	// 一启动就记下"我是谁、我是什么版本、我从哪个文件跑起来的"
 	logBootIdentity()
 	addr := env("ADDR", ":8080")
