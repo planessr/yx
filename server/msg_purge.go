@@ -29,8 +29,16 @@ func (s *Server) purgeTimeRange(from, to int64) map[string]interface{} {
 	files, _ := scanMediaFiles(rows)
 	rows.Close()
 
+	// 头像也是 media_files 里的一条记录（上传头像时写进去的，没有挂消息、
+	// 没有 chat_id），按时间段一扫就会把它当附件删掉 —— 「删除全部」尤其致命。
+	// 消息怎么删都行，头像不动。
+	avatars, _ := s.store.AvatarPaths()
+
 	deletedFiles := 0
 	for _, f := range files {
+		if _, isAvatar := avatars[f.Path]; isAvatar {
+			continue
+		}
 		s.removeMediaFile(f)
 		// 对象存储或磁盘都可能失败，这里按记录清掉，避免越攒越多
 		_, _ = s.store.db.Exec(`DELETE FROM media_files WHERE id=?`, f.ID)
@@ -74,10 +82,10 @@ func (s *Server) purgeTimeRange(from, to int64) map[string]interface{} {
 // {mode:"all"}                     全删
 func (s *Server) handleAdminPurgeMessages(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		Mode  string `json:"mode"`
-		Date  string `json:"date"`
-		Days  int    `json:"days"`
-		Vacuum bool  `json:"vacuum"`
+		Mode   string `json:"mode"`
+		Date   string `json:"date"`
+		Days   int    `json:"days"`
+		Vacuum bool   `json:"vacuum"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		fail(w, 400, "参数不对")
