@@ -61,6 +61,23 @@ func (s *Store) AllMediaPaths() (map[string]struct{}, error) {
 	return out, nil
 }
 
+// 当前还在用的头像对象键（每个用户只认他现在这一张）
+func (s *Store) AvatarPaths() (map[string]struct{}, error) {
+	out := make(map[string]struct{}, 64)
+	rows, err := s.db.Query(`SELECT avatar FROM users WHERE avatar<>''`)
+	if err != nil {
+		return out, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var p string
+		if err := rows.Scan(&p); err == nil && p != "" {
+			out[p] = struct{}{}
+		}
+	}
+	return out, rows.Err()
+}
+
 // 所有还没被删的附件
 func (s *Store) AllMediaFiles() ([]*MediaFile, error) {
 	rows, err := s.db.Query(`SELECT id,path,storage,kind,size,uploader_id,chat_id,message_id,
@@ -176,8 +193,19 @@ func (s *Server) handleAdminPurgeMedia(w http.ResponseWriter, r *http.Request) {
 		fail(w, 500, "读取附件列表失败")
 		return
 	}
+	// 头像不是附件：走对象存储时它也记在 media_files 里（没挂消息、没投递时间），
+	// 以前只有「自动过期清理」排除了头像，手动清理这两档都没有排除，
+	// 一按「清理无用附件」就把所有人的头像对象删了。这里两种范围都护住头像。
+	avatars, err := s.store.AvatarPaths()
+	if err != nil {
+		fail(w, 500, "读取头像记录失败")
+		return
+	}
 	deleted, failed, freed := 0, 0, int64(0)
 	for _, f := range all {
+		if _, isAvatar := avatars[f.Path]; isAvatar {
+			continue
+		}
 		if req.Scope != "all" {
 			// 还挂在有效消息上的跳过
 			if f.MessageID > 0 {
