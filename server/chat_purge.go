@@ -36,6 +36,9 @@ func (s *Server) purgeChat(chatID int64) (msgs int, files int) {
 // 重新登录时，把「萤讯团队」这类公告频道重新放回列表：
 // 只退出 App 不会触发这里，只有真的重新登录才会。
 func (s *Store) ShowBroadcastChats(userID int64) {
+	// 先把频道和成员补回来：万一库被清过、频道被删过，
+	// 这里会把「萤讯团队」重新建出来并把这个人拉回去，登录后就能看见。
+	s.JoinBroadcast(userID)
 	_, _ = s.db.Exec(`UPDATE chat_members SET hidden_at=0
 		WHERE user_id=? AND chat_id IN (SELECT id FROM chats WHERE type='broadcast')`, userID)
 }
