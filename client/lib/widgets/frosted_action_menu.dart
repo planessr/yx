@@ -3,6 +3,8 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 
+import '../core/theme.dart';
+
 /// 长按消息菜单里的一项
 class MenuAction {
   final IconData icon;
@@ -45,7 +47,7 @@ class FrostedActionMenu extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final glass = (dark ? const Color(0xFF1A2230) : Colors.white).withValues(
+    final glass = (dark ? const Color(0xFF1A2230) : kLightCard).withValues(
       alpha: dark ? 0.72 : 0.80,
     );
     final lineColor = (dark ? Colors.white : Colors.black).withValues(

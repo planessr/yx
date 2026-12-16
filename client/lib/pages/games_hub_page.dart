@@ -45,11 +45,9 @@ class _GamesHubPageState extends State<GamesHubPage> {
   Widget build(BuildContext context) {
     final dark = Yx.dark(context);
     return Scaffold(
-      backgroundColor: dark ? const Color(0xFF0A111A) : const Color(0xFFF3F6F2),
+      backgroundColor: dark ? const Color(0xFF0A111A) : kLightBg,
       appBar: AppBar(
-        backgroundColor: dark
-            ? const Color(0xFF0A111A)
-            : const Color(0xFFF3F6F2),
+        backgroundColor: dark ? const Color(0xFF0A111A) : kLightBg,
         title: const Text('游戏'),
       ),
       body: ListView(
@@ -192,7 +190,7 @@ class _GamesHubPageState extends State<GamesHubPage> {
         child: Container(
           padding: const EdgeInsets.all(13),
           decoration: BoxDecoration(
-            color: dark ? const Color(0xFF131E2B) : Colors.white,
+            color: dark ? const Color(0xFF131E2B) : kLightCard,
             borderRadius: BorderRadius.circular(16),
           ),
           child: Row(

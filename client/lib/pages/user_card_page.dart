@@ -108,7 +108,7 @@ class UserProfileHeader extends StatelessWidget {
       decoration: BoxDecoration(
         color: Yx.dark(context)
             ? kBrand.withValues(alpha: 0.14)
-            : const Color(0xFFEFF7D9),
+            : Yx.chip(context),
         borderRadius: BorderRadius.circular(9),
       ),
       child: Text(

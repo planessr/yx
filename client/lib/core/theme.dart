@@ -15,7 +15,14 @@ const Color kNight = Color(0xFF0E1621);
 /// 深色模式下的面板层（比底色亮一档）
 const Color kNightCard = Color(0xFF131E2B);
 
-const Color kChatBg = Color(0xFFF3F6EE);
+/// 浅色模式（雾灰白）：页面底 / 卡片与导航 / 槽位 / 分割线
+const Color kLightBg = Color(0xFFECEEF0);
+const Color kLightCard = Color(0xFFF7F8FA);
+const Color kLightChip = Color(0xFFE2E6EB);
+const Color kLightLine = Color(0xFFDDE1E6);
+
+/// 聊天页浅色背景（灰白体系下用浅雾灰，突出气泡）
+const Color kChatBg = Color(0xFFE7EAEE);
 
 class AppTheme {
   static ColorScheme _scheme(Brightness b) {
@@ -40,7 +47,7 @@ class AppTheme {
       onPrimaryContainer: const Color(0xFF2B3E05),
       secondary: kBrandDeep,
       onSecondary: Colors.white,
-      surface: Colors.white,
+      surface: kLightCard,
       onSurface: kBrandInk,
     );
   }
@@ -50,9 +57,9 @@ class AppTheme {
     return ThemeData(
       useMaterial3: true,
       colorScheme: scheme,
-      scaffoldBackgroundColor: Colors.white,
+      scaffoldBackgroundColor: kLightBg,
       appBarTheme: const AppBarTheme(
-        backgroundColor: Colors.white,
+        backgroundColor: kLightBg,
         surfaceTintColor: Colors.transparent,
         foregroundColor: kBrandInk,
         elevation: 0.5,
@@ -64,15 +71,20 @@ class AppTheme {
         ),
       ),
       bottomNavigationBarTheme: const BottomNavigationBarThemeData(
-        backgroundColor: Colors.white,
+        backgroundColor: kLightCard,
         selectedItemColor: kBrandDeep,
         unselectedItemColor: Color(0xFF8A939F),
-        selectedLabelStyle: TextStyle(fontSize: 11, fontWeight: FontWeight.w600),
+        selectedLabelStyle: TextStyle(
+          fontSize: 11,
+          fontWeight: FontWeight.w600,
+        ),
         unselectedLabelStyle: TextStyle(fontSize: 11),
         type: BottomNavigationBarType.fixed,
         elevation: 8,
       ),
-      progressIndicatorTheme: const ProgressIndicatorThemeData(color: kBrandDeep),
+      progressIndicatorTheme: const ProgressIndicatorThemeData(
+        color: kBrandDeep,
+      ),
       switchTheme: SwitchThemeData(
         thumbColor: WidgetStateProperty.resolveWith(
           (s) => s.contains(WidgetState.selected) ? kBrandInk : null,
@@ -82,10 +94,12 @@ class AppTheme {
         ),
       ),
       dividerTheme: const DividerThemeData(
-        color: Color(0xFFE3E8DF),
+        color: kLightLine,
         thickness: 0.7,
         space: 0.7,
       ),
+      dialogTheme: DialogThemeData(backgroundColor: kLightCard),
+      bottomSheetTheme: const BottomSheetThemeData(backgroundColor: kLightCard),
     );
   }
 
@@ -154,20 +168,26 @@ class Yx {
   static Color accent(BuildContext c) => dark(c) ? kBrand : kBrandDeep;
 
   /// 卡片、气泡、输入栏这类面板底色
-  static Color card(BuildContext c) => dark(c) ? const Color(0xFF131E2B) : Colors.white;
+  static Color card(BuildContext c) =>
+      dark(c) ? const Color(0xFF131E2B) : kLightCard;
 
   /// 比卡片再深一层的槽位（搜索框、输入框）
-  static Color chip(BuildContext c) => dark(c) ? const Color(0xFF1D2A38) : const Color(0xFFF0F3E8);
+  static Color chip(BuildContext c) =>
+      dark(c) ? const Color(0xFF1D2A38) : kLightChip;
 
   /// 正文字色
-  static Color fg(BuildContext c) => dark(c) ? const Color(0xFFE9EEF4) : kBrandInk;
+  static Color fg(BuildContext c) =>
+      dark(c) ? const Color(0xFFE9EEF4) : kBrandInk;
 
   /// 次要说明文字
-  static Color dim(BuildContext c) => dark(c) ? const Color(0xFF8695A6) : const Color(0xFF6E7B8A);
+  static Color dim(BuildContext c) =>
+      dark(c) ? const Color(0xFF8695A6) : const Color(0xFF6E7B8A);
 
   /// 别人发来的气泡
-  static Color bubbleIn(BuildContext c) => dark(c) ? const Color(0xFF17222F) : Colors.white;
+  static Color bubbleIn(BuildContext c) =>
+      dark(c) ? const Color(0xFF17222F) : kLightCard;
 
   /// 分割线
-  static Color line(BuildContext c) => dark(c) ? const Color(0xFF23303F) : const Color(0xFFE3E8DF);
+  static Color line(BuildContext c) =>
+      dark(c) ? const Color(0xFF23303F) : kLightLine;
 }

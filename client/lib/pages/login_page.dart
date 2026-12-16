@@ -190,7 +190,7 @@ class _LoginPageState extends State<LoginPage> {
           ),
           child: Container(
             decoration: BoxDecoration(
-              color: dark ? const Color(0xFF16202B) : Colors.white,
+              color: dark ? const Color(0xFF16202B) : kLightCard,
               borderRadius: const BorderRadius.vertical(
                 top: Radius.circular(20),
               ),
@@ -270,7 +270,7 @@ class _LoginPageState extends State<LoginPage> {
     final dark = Theme.of(context).brightness == Brightness.dark;
     final needCode = _mode == _Mode.code || _isRegister;
     return Scaffold(
-      backgroundColor: dark ? kNight : Colors.white,
+      backgroundColor: dark ? kNight : kLightBg,
       body: Center(
         child: SingleChildScrollView(
           padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 40),
@@ -580,7 +580,7 @@ class _LoginPageState extends State<LoginPage> {
             alignment: Alignment.center,
             decoration: BoxDecoration(
               color: on
-                  ? (dark ? const Color(0xFF22303D) : const Color(0xFFEDF2F7))
+                  ? (dark ? const Color(0xFF22303D) : kLightChip)
                   : Colors.transparent,
               borderRadius: BorderRadius.circular(8),
             ),
@@ -602,7 +602,7 @@ class _LoginPageState extends State<LoginPage> {
       child: Container(
         padding: const EdgeInsets.all(4),
         decoration: BoxDecoration(
-          color: dark ? const Color(0xFF141E28) : const Color(0xFFF6F8FA),
+          color: dark ? const Color(0xFF141E28) : kLightCard,
           borderRadius: BorderRadius.circular(10),
         ),
         child: Row(
@@ -662,9 +662,7 @@ class _LoginPageState extends State<LoginPage> {
                     vertical: 10,
                   ),
                   decoration: BoxDecoration(
-                    color: dark
-                        ? const Color(0xFF1B2733)
-                        : const Color(0xFFF3F5F8),
+                    color: dark ? const Color(0xFF1B2733) : kLightChip,
                     borderRadius: BorderRadius.circular(12),
                   ),
                   child: Row(
@@ -814,7 +812,7 @@ class _LoginPageState extends State<LoginPage> {
         ),
         suffixIcon: suffix,
         filled: true,
-        fillColor: dark ? const Color(0xFF1B2733) : const Color(0xFFF3F5F8),
+        fillColor: dark ? const Color(0xFF1B2733) : kLightChip,
         contentPadding: const EdgeInsets.symmetric(vertical: 16),
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(10),

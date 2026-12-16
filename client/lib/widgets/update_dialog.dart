@@ -159,7 +159,7 @@ class _UpdateDialogState extends State<_UpdateDialog>
     final dim = Yx.dim(context);
 
     return Dialog(
-      backgroundColor: dark ? const Color(0xFF17212B) : Colors.white,
+      backgroundColor: dark ? const Color(0xFF17212B) : kLightCard,
       insetPadding: const EdgeInsets.symmetric(horizontal: 24),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
       child: Padding(
@@ -177,25 +177,33 @@ class _UpdateDialogState extends State<_UpdateDialog>
                     color: const Color(0xFFC6F04D),
                     borderRadius: BorderRadius.circular(11),
                   ),
-                  child: const Icon(Icons.system_update_alt_rounded,
-                      color: Color(0xFF0E1621), size: 21),
+                  child: const Icon(
+                    Icons.system_update_alt_rounded,
+                    color: Color(0xFF0E1621),
+                    size: 21,
+                  ),
                 ),
                 const SizedBox(width: 12),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text('发现新版本',
-                          style: TextStyle(
-                              fontSize: 17,
-                              fontWeight: FontWeight.w600,
-                              color: fg)),
+                      Text(
+                        '发现新版本',
+                        style: TextStyle(
+                          fontSize: 17,
+                          fontWeight: FontWeight.w600,
+                          color: fg,
+                        ),
+                      ),
                       const SizedBox(height: 3),
                       Row(
                         children: [
                           Container(
                             padding: const EdgeInsets.symmetric(
-                                horizontal: 6, vertical: 1),
+                              horizontal: 6,
+                              vertical: 1,
+                            ),
                             decoration: BoxDecoration(
                               color: dark
                                   ? const Color(0xFF24303C)
@@ -213,9 +221,8 @@ class _UpdateDialogState extends State<_UpdateDialog>
                           ),
                           const SizedBox(width: 8),
                           Text(
-                            [
-                              if (info.sizeText.isNotEmpty) info.sizeText,
-                            ].join(' · '),
+                            [if (info.sizeText.isNotEmpty) info.sizeText]
+                                .join(' · '),
                             style: TextStyle(fontSize: 12, color: dim),
                           ),
                         ],
@@ -230,8 +237,11 @@ class _UpdateDialogState extends State<_UpdateDialog>
               Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Icon(Icons.hourglass_top_rounded,
-                      size: 14, color: Color(0xFFFFA726)),
+                  const Icon(
+                    Icons.hourglass_top_rounded,
+                    size: 14,
+                    color: Color(0xFFFFA726),
+                  ),
                   const SizedBox(width: 6),
                   Expanded(
                     child: Text(
@@ -243,9 +253,14 @@ class _UpdateDialogState extends State<_UpdateDialog>
               ),
             ],
             const SizedBox(height: 16),
-            Text('本次更新',
-                style: TextStyle(
-                    fontSize: 13, fontWeight: FontWeight.w600, color: fg)),
+            Text(
+              '本次更新',
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+                color: fg,
+              ),
+            ),
             const SizedBox(height: 8),
             ConstrainedBox(
               constraints: const BoxConstraints(maxHeight: 210),
@@ -271,16 +286,23 @@ class _UpdateDialogState extends State<_UpdateDialog>
                               ),
                             ),
                             Expanded(
-                              child: Text(n,
-                                  style: TextStyle(
-                                      fontSize: 13.5, height: 1.45, color: fg)),
+                              child: Text(
+                                n,
+                                style: TextStyle(
+                                  fontSize: 13.5,
+                                  height: 1.45,
+                                  color: fg,
+                                ),
+                              ),
                             ),
                           ],
                         ),
                       ),
                     if (info.notes.isEmpty)
-                      Text('细节优化与问题修复',
-                          style: TextStyle(fontSize: 13.5, color: fg)),
+                      Text(
+                        '细节优化与问题修复',
+                        style: TextStyle(fontSize: 13.5, color: fg),
+                      ),
                   ],
                 ),
               ),
@@ -295,8 +317,7 @@ class _UpdateDialogState extends State<_UpdateDialog>
                   backgroundColor: dark
                       ? const Color(0xFF24303C)
                       : const Color(0xFFE8EDF2),
-                  valueColor:
-                      const AlwaysStoppedAnimation(Color(0xFF4CA6F5)),
+                  valueColor: const AlwaysStoppedAnimation(Color(0xFF4CA6F5)),
                 ),
               ),
               const SizedBox(height: 7),
@@ -306,8 +327,8 @@ class _UpdateDialogState extends State<_UpdateDialog>
                     _done
                         ? '下载完成'
                         : (_step.isEmpty
-                            ? '准备中'
-                            : '$_step ${(_progress * 100).toStringAsFixed(0)}%'),
+                              ? '准备中'
+                              : '$_step ${(_progress * 100).toStringAsFixed(0)}%'),
                     style: TextStyle(fontSize: 12, color: dim),
                   ),
                   const Spacer(),
@@ -323,8 +344,13 @@ class _UpdateDialogState extends State<_UpdateDialog>
             ],
             if (_error != null) ...[
               const SizedBox(height: 12),
-              Text(_error!,
-                  style: const TextStyle(fontSize: 12.5, color: Color(0xFFE53935))),
+              Text(
+                _error!,
+                style: const TextStyle(
+                  fontSize: 12.5,
+                  color: Color(0xFFE53935),
+                ),
+              ),
             ],
             const SizedBox(height: 18),
             Row(
@@ -336,15 +362,15 @@ class _UpdateDialogState extends State<_UpdateDialog>
                 ),
                 const Spacer(),
                 FilledButton(
-                  onPressed: _downloading ? null : (_done ? _installAgain : _start),
+                  onPressed: _downloading
+                      ? null
+                      : (_done ? _installAgain : _start),
                   style: FilledButton.styleFrom(
                     backgroundColor: const Color(0xFF4CA6F5),
                     foregroundColor: Colors.white,
                     minimumSize: const Size(112, 42),
                   ),
-                  child: Text(
-                    _downloading ? '下载中' : (_done ? '重新安装' : '立即更新'),
-                  ),
+                  child: Text(_downloading ? '下载中' : (_done ? '重新安装' : '立即更新')),
                 ),
               ],
             ),

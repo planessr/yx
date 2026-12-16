@@ -101,7 +101,6 @@ class _HomePageState extends State<HomePage> {
       },
     );
   }
-
 }
 
 class _ChatsTab extends StatelessWidget {
@@ -290,9 +289,10 @@ class _SwipeRowState extends State<_SwipeRow>
 
   void _animateTo(double target) {
     if ((_offset - target).abs() < 0.5) return;
-    _anim = Tween<double>(begin: _offset, end: target).animate(
-      CurvedAnimation(parent: _ctl, curve: Curves.easeOutCubic),
-    );
+    _anim = Tween<double>(
+      begin: _offset,
+      end: target,
+    ).animate(CurvedAnimation(parent: _ctl, curve: Curves.easeOutCubic));
     _ctl.forward(from: 0);
   }
 
@@ -389,7 +389,7 @@ class _ActionButton extends StatelessWidget {
     final dark = Yx.dark(context);
     final bg = filled
         ? const Color(0xFFE5484D)
-        : (dark ? const Color(0xFF18242F) : Colors.white);
+        : (dark ? const Color(0xFF18242F) : kLightCard);
     // 填充的删除块全白；置顶块用图标上品牌绿、文字用正文色，浅色底上也看得清
     final fg = filled ? Colors.white : Yx.fg(context);
     final iconColor = filled
@@ -527,7 +527,8 @@ class _ChatTile extends StatelessWidget {
         borderRadius: BorderRadius.circular(16),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
-          onTap: onTapOverride ??
+          onTap:
+              onTapOverride ??
               () {
                 Navigator.of(context).push(
                   MaterialPageRoute(

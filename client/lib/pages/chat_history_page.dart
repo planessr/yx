@@ -429,7 +429,7 @@ class _ChatHistoryPageState extends State<ChatHistoryPage> {
                     duration: const Duration(milliseconds: 160),
                     decoration: BoxDecoration(
                       color: _tab == i
-                          ? (dark ? const Color(0xFF27351A) : Colors.white)
+                          ? (dark ? const Color(0xFF27351A) : kLightCard)
                           : Colors.transparent,
                       borderRadius: BorderRadius.circular(9),
                     ),

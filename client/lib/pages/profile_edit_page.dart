@@ -77,7 +77,11 @@ class _ProfileEditPageState extends State<ProfileEditPage> {
     if (_uploading) return;
     XFile? x;
     try {
-      x = await ImagePicker().pickImage(source: ImageSource.gallery, maxWidth: 1024, maxHeight: 1024);
+      x = await ImagePicker().pickImage(
+        source: ImageSource.gallery,
+        maxWidth: 1024,
+        maxHeight: 1024,
+      );
     } catch (_) {
       _toast('打不开相册');
       return;
@@ -172,13 +176,21 @@ class _ProfileEditPageState extends State<ProfileEditPage> {
       context: context,
       builder: (_) => AlertDialog(
         title: const Text('改用户名？', style: TextStyle(fontSize: 17)),
-        content: const Text('用户名一年只能改一次，改完要等满一年才能再改，确定吗？',
-            style: TextStyle(fontSize: 14, height: 1.5)),
+        content: const Text(
+          '用户名一年只能改一次，改完要等满一年才能再改，确定吗？',
+          style: TextStyle(fontSize: 14, height: 1.5),
+        ),
         actions: [
-          TextButton(onPressed: () => Navigator.of(context).pop(false), child: const Text('再想想')),
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('再想想'),
+          ),
           FilledButton(
             onPressed: () => Navigator.of(context).pop(true),
-            style: FilledButton.styleFrom(backgroundColor: kBrand, foregroundColor: const Color(0xFF0E1621)),
+            style: FilledButton.styleFrom(
+              backgroundColor: kBrand,
+              foregroundColor: const Color(0xFF0E1621),
+            ),
             child: const Text('确定改'),
           ),
         ],
@@ -203,236 +215,280 @@ class _ProfileEditPageState extends State<ProfileEditPage> {
     return AnimatedBuilder(
       animation: widget.app,
       builder: (context, _) {
-    final me = widget.app.me;
-    return Scaffold(
-      appBar: AppBar(title: const Text('编辑资料')),
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(18, 18, 18, 30),
-        children: [
-          Center(
-            child: GestureDetector(
-              onTap: _pickAvatar,
-              child: Stack(
-                children: [
-                  _avatarLocal != null
-                      ? ClipOval(
-                          child: Image.file(File(_avatarLocal!),
-                              width: 88, height: 88, fit: BoxFit.cover))
-                      : UserAvatar(
-                          name: me?.nickname ?? '?',
-                          id: me?.id ?? 0,
-                          size: 88,
-                          avatar: me?.avatar ?? '',
-                        ),
-                  Positioned(
-                    right: 0,
-                    bottom: 0,
-                    child: Container(
-                      padding: const EdgeInsets.all(6),
-                      decoration: BoxDecoration(
-                        color: Yx.accent(context),
-                        shape: BoxShape.circle,
-                        border: Border.all(color: Colors.white, width: 2),
-                      ),
-                      child: _uploading
-                          ? const SizedBox(
-                              width: 14,
-                              height: 14,
-                              child: CircularProgressIndicator(strokeWidth: 2, color: Color(0xFF0E1621)),
+        final me = widget.app.me;
+        return Scaffold(
+          appBar: AppBar(title: const Text('编辑资料')),
+          body: ListView(
+            padding: const EdgeInsets.fromLTRB(18, 18, 18, 30),
+            children: [
+              Center(
+                child: GestureDetector(
+                  onTap: _pickAvatar,
+                  child: Stack(
+                    children: [
+                      _avatarLocal != null
+                          ? ClipOval(
+                              child: Image.file(
+                                File(_avatarLocal!),
+                                width: 88,
+                                height: 88,
+                                fit: BoxFit.cover,
+                              ),
                             )
-                          : const Icon(Icons.camera_alt_rounded, size: 14, color: Color(0xFF0E1621)),
+                          : UserAvatar(
+                              name: me?.nickname ?? '?',
+                              id: me?.id ?? 0,
+                              size: 88,
+                              avatar: me?.avatar ?? '',
+                            ),
+                      Positioned(
+                        right: 0,
+                        bottom: 0,
+                        child: Container(
+                          padding: const EdgeInsets.all(6),
+                          decoration: BoxDecoration(
+                            color: Yx.accent(context),
+                            shape: BoxShape.circle,
+                            border: Border.all(color: Colors.white, width: 2),
+                          ),
+                          child: _uploading
+                              ? const SizedBox(
+                                  width: 14,
+                                  height: 14,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                    color: Color(0xFF0E1621),
+                                  ),
+                                )
+                              : const Icon(
+                                  Icons.camera_alt_rounded,
+                                  size: 14,
+                                  color: Color(0xFF0E1621),
+                                ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(height: 10),
+              Center(
+                child: Text(
+                  _uploading ? '正在上传…' : '点头像换一张',
+                  style: const TextStyle(
+                    fontSize: 12.5,
+                    color: Color(0xFF9AA3AF),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 26),
+              const _Label('昵称'),
+              Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _nick,
+                      maxLength: 20,
+                      decoration: const InputDecoration(
+                        hintText: '别人看到的名字',
+                        counterText: '',
+                        border: OutlineInputBorder(),
+                        isDense: true,
+                      ),
                     ),
                   ),
-                ],
-              ),
-            ),
-          ),
-          const SizedBox(height: 10),
-          Center(
-            child: Text(
-              _uploading ? '正在上传…' : '点头像换一张',
-              style: const TextStyle(fontSize: 12.5, color: Color(0xFF9AA3AF)),
-            ),
-          ),
-          const SizedBox(height: 26),
-          const _Label('昵称'),
-          Row(
-            children: [
-              Expanded(
-                child: TextField(
-                  controller: _nick,
-                  maxLength: 20,
-                  decoration: const InputDecoration(
-                    hintText: '别人看到的名字',
-                    counterText: '',
-                    border: OutlineInputBorder(),
-                    isDense: true,
-                  ),
-                ),
-              ),
-              const SizedBox(width: 10),
-              FilledButton(
-                onPressed: _savingNick ? null : _saveNick,
-                style: FilledButton.styleFrom(
-                  backgroundColor: kBrand,
-                  foregroundColor: const Color(0xFF0E1621),
-                  minimumSize: const Size(0, 46),
-                ),
-                child: _savingNick
-                    ? const SizedBox(
-                        width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
-                    : const Text('保存'),
-              ),
-            ],
-          ),
-          const SizedBox(height: 22),
-          const _Label('用户名'),
-          Row(
-            children: [
-              Expanded(
-                child: TextField(
-                  controller: _user,
-                  maxLength: 32,
-                  decoration: const InputDecoration(
-                    hintText: '字母、数字、下划线',
-                    counterText: '',
-                    border: OutlineInputBorder(),
-                    isDense: true,
-                  ),
-                ),
-              ),
-              const SizedBox(width: 10),
-              FilledButton(
-                onPressed: _savingUser ? null : _saveUsername,
-                style: FilledButton.styleFrom(
-                  backgroundColor: kBrand,
-                  foregroundColor: const Color(0xFF0E1621),
-                  minimumSize: const Size(0, 46),
-                ),
-                child: _savingUser
-                    ? const SizedBox(
-                        width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
-                    : const Text('保存'),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          const Text(
-            '用户名是别人加你时要搜的那个，一年只能改一次。',
-            style: TextStyle(fontSize: 12.5, color: Color(0xFF9AA3AF), height: 1.5),
-          ),
-          const SizedBox(height: 26),
-          const _Label('资料卡'),
-          Container(
-            padding: const EdgeInsets.fromLTRB(14, 14, 14, 6),
-            decoration: BoxDecoration(
-              color: Yx.card(context),
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: const Color(0xFFE6E9EF)),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text('性别',
-                    style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
-                        color: Color(0xFF8A939F))),
-                const SizedBox(height: 8),
-                Wrap(
-                  spacing: 8,
-                  children: [
-                    _genderChip('', '不填'),
-                    _genderChip('male', '男'),
-                    _genderChip('female', '女'),
-                    _genderChip('secret', '保密'),
-                  ],
-                ),
-                const SizedBox(height: 14),
-                const Text('年龄',
-                    style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
-                        color: Color(0xFF8A939F))),
-                const SizedBox(height: 8),
-                TextField(
-                  controller: _age,
-                  keyboardType: TextInputType.number,
-                  maxLength: 3,
-                  decoration: const InputDecoration(
-                    hintText: '不填就不显示',
-                    counterText: '',
-                    border: OutlineInputBorder(),
-                    isDense: true,
-                  ),
-                ),
-                const SizedBox(height: 14),
-                const Text('地区',
-                    style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
-                        color: Color(0xFF8A939F))),
-                const SizedBox(height: 8),
-                TextField(
-                  controller: _region,
-                  maxLength: 40,
-                  decoration: const InputDecoration(
-                    hintText: '例如：四川 成都',
-                    counterText: '',
-                    border: OutlineInputBorder(),
-                    isDense: true,
-                  ),
-                ),
-                const SizedBox(height: 14),
-                const Text('拍一拍',
-                    style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
-                        color: Color(0xFF8A939F))),
-                const SizedBox(height: 8),
-                TextField(
-                  controller: _poke,
-                  maxLength: 20,
-                  decoration: const InputDecoration(
-                    hintText: '例如：萤火虫翅膀',
-                    helperText: '别人双击你头像时显示「拍了拍 我的萤火虫翅膀」',
-                    counterText: '',
-                    border: OutlineInputBorder(),
-                    isDense: true,
-                  ),
-                ),
-                const SizedBox(height: 12),
-                SizedBox(
-                  width: double.infinity,
-                  child: FilledButton(
-                    onPressed: _savingExtra ? null : _saveExtra,
+                  const SizedBox(width: 10),
+                  FilledButton(
+                    onPressed: _savingNick ? null : _saveNick,
                     style: FilledButton.styleFrom(
                       backgroundColor: kBrand,
                       foregroundColor: const Color(0xFF0E1621),
                       minimumSize: const Size(0, 46),
                     ),
-                    child: _savingExtra
+                    child: _savingNick
                         ? const SizedBox(
                             width: 16,
                             height: 16,
-                            child: CircularProgressIndicator(strokeWidth: 2))
-                        : const Text('保存资料卡'),
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Text('保存'),
                   ),
-                ),
-                const SizedBox(height: 4),
-                const Padding(
-                  padding: EdgeInsets.only(bottom: 8),
-                  child: Text(
-                    '这几项会显示在别人点开你资料时的卡片上，留空就不显示',
-                    style: TextStyle(fontSize: 12.5, color: Color(0xFF9AA3AF), height: 1.5),
+                ],
+              ),
+              const SizedBox(height: 22),
+              const _Label('用户名'),
+              Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _user,
+                      maxLength: 32,
+                      decoration: const InputDecoration(
+                        hintText: '字母、数字、下划线',
+                        counterText: '',
+                        border: OutlineInputBorder(),
+                        isDense: true,
+                      ),
+                    ),
                   ),
+                  const SizedBox(width: 10),
+                  FilledButton(
+                    onPressed: _savingUser ? null : _saveUsername,
+                    style: FilledButton.styleFrom(
+                      backgroundColor: kBrand,
+                      foregroundColor: const Color(0xFF0E1621),
+                      minimumSize: const Size(0, 46),
+                    ),
+                    child: _savingUser
+                        ? const SizedBox(
+                            width: 16,
+                            height: 16,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Text('保存'),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              const Text(
+                '用户名是别人加你时要搜的那个，一年只能改一次。',
+                style: TextStyle(
+                  fontSize: 12.5,
+                  color: Color(0xFF9AA3AF),
+                  height: 1.5,
                 ),
-              ],
-            ),
+              ),
+              const SizedBox(height: 26),
+              const _Label('资料卡'),
+              Container(
+                padding: const EdgeInsets.fromLTRB(14, 14, 14, 6),
+                decoration: BoxDecoration(
+                  color: Yx.card(context),
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: Yx.line(context)),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      '性别',
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                        color: Color(0xFF8A939F),
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 8,
+                      children: [
+                        _genderChip('', '不填'),
+                        _genderChip('male', '男'),
+                        _genderChip('female', '女'),
+                        _genderChip('secret', '保密'),
+                      ],
+                    ),
+                    const SizedBox(height: 14),
+                    const Text(
+                      '年龄',
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                        color: Color(0xFF8A939F),
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    TextField(
+                      controller: _age,
+                      keyboardType: TextInputType.number,
+                      maxLength: 3,
+                      decoration: const InputDecoration(
+                        hintText: '不填就不显示',
+                        counterText: '',
+                        border: OutlineInputBorder(),
+                        isDense: true,
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                    const Text(
+                      '地区',
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                        color: Color(0xFF8A939F),
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    TextField(
+                      controller: _region,
+                      maxLength: 40,
+                      decoration: const InputDecoration(
+                        hintText: '例如：四川 成都',
+                        counterText: '',
+                        border: OutlineInputBorder(),
+                        isDense: true,
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                    const Text(
+                      '拍一拍',
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                        color: Color(0xFF8A939F),
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    TextField(
+                      controller: _poke,
+                      maxLength: 20,
+                      decoration: const InputDecoration(
+                        hintText: '例如：萤火虫翅膀',
+                        helperText: '别人双击你头像时显示「拍了拍 我的萤火虫翅膀」',
+                        counterText: '',
+                        border: OutlineInputBorder(),
+                        isDense: true,
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    SizedBox(
+                      width: double.infinity,
+                      child: FilledButton(
+                        onPressed: _savingExtra ? null : _saveExtra,
+                        style: FilledButton.styleFrom(
+                          backgroundColor: kBrand,
+                          foregroundColor: const Color(0xFF0E1621),
+                          minimumSize: const Size(0, 46),
+                        ),
+                        child: _savingExtra
+                            ? const SizedBox(
+                                width: 16,
+                                height: 16,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                ),
+                              )
+                            : const Text('保存资料卡'),
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    const Padding(
+                      padding: EdgeInsets.only(bottom: 8),
+                      child: Text(
+                        '这几项会显示在别人点开你资料时的卡片上，留空就不显示',
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          color: Color(0xFF9AA3AF),
+                          height: 1.5,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
           ),
-        ],
-      ),
-    );
+        );
       },
     );
   }
@@ -444,8 +500,14 @@ class _Label extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.only(bottom: 8),
-        child: Text(text,
-            style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: Yx.dim(context))),
-      );
+    padding: const EdgeInsets.only(bottom: 8),
+    child: Text(
+      text,
+      style: TextStyle(
+        fontSize: 13,
+        fontWeight: FontWeight.w600,
+        color: Yx.dim(context),
+      ),
+    ),
+  );
 }

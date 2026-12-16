@@ -377,7 +377,7 @@ class _RopeGamePageState extends State<RopeGamePage>
   Widget _topBar(bool dark) {
     return Container(
       padding: const EdgeInsets.fromLTRB(22, 10, 22, 12),
-      color: dark ? const Color(0xFF0D141F) : Colors.white,
+      color: dark ? const Color(0xFF0D141F) : kLightCard,
       child: Row(
         children: [
           Text(
@@ -420,7 +420,7 @@ class _RopeGamePageState extends State<RopeGamePage>
         margin: const EdgeInsets.symmetric(horizontal: 36),
         padding: const EdgeInsets.fromLTRB(22, 20, 22, 18),
         decoration: BoxDecoration(
-          color: dark ? const Color(0xFF111A26) : Colors.white,
+          color: dark ? const Color(0xFF111A26) : kLightCard,
           borderRadius: BorderRadius.circular(18),
         ),
         child: Column(
@@ -532,7 +532,7 @@ class _RopeGamePageState extends State<RopeGamePage>
       child: Container(
         padding: const EdgeInsets.fromLTRB(26, 20, 26, 18),
         decoration: BoxDecoration(
-          color: dark ? const Color(0xFF111A26) : Colors.white,
+          color: dark ? const Color(0xFF111A26) : kLightChip,
           borderRadius: BorderRadius.circular(16),
         ),
         child: Column(
@@ -580,7 +580,7 @@ class _RopeGamePageState extends State<RopeGamePage>
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.fromLTRB(16, 11, 16, 16),
-      color: dark ? const Color(0xFF0D141F) : Colors.white,
+      color: dark ? const Color(0xFF0D141F) : kLightCard,
       child: SafeArea(
         top: false,
         child: Text(

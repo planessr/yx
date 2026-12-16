@@ -30,14 +30,14 @@ class _PermissionPageState extends State<PermissionPage> {
 
   /// 除了"自启动"（系统不提供查询接口，只能记录是否跳转过），其余都能真实读回状态
   int get _doneCount => [
-        _notifyOk,
-        _fullScreenOk,
-        _overlayOk,
-        _batteryOk,
-        _autoStartTapped,
-        _micOk,
-        _installOk,
-      ].where((e) => e).length;
+    _notifyOk,
+    _fullScreenOk,
+    _overlayOk,
+    _batteryOk,
+    _autoStartTapped,
+    _micOk,
+    _installOk,
+  ].where((e) => e).length;
   static const int _totalCount = 7;
 
   @override
@@ -96,8 +96,10 @@ class _PermissionPageState extends State<PermissionPage> {
               padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
               children: [
                 if (!supported)
-                  _notice('当前平台不需要额外设置。长连接会随 App 一起运行，'
-                      '只有安卓才需要做后台保活。'),
+                  _notice(
+                    '当前平台不需要额外设置。长连接会随 App 一起运行，'
+                    '只有安卓才需要做后台保活。',
+                  ),
                 if (supported) ...[
                   _soundDiagCard(),
                   const SizedBox(height: 14),
@@ -109,7 +111,7 @@ class _PermissionPageState extends State<PermissionPage> {
                     decoration: BoxDecoration(
                       color: Yx.card(context),
                       borderRadius: BorderRadius.circular(14),
-                      border: Border.all(color: const Color(0xFFE6E9EF)),
+                      border: Border.all(color: Yx.line(context)),
                     ),
                     child: Row(
                       children: [
@@ -120,7 +122,9 @@ class _PermissionPageState extends State<PermissionPage> {
                               const Text(
                                 '消息通知',
                                 style: TextStyle(
-                                    fontSize: 15, fontWeight: FontWeight.w600),
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.w600,
+                                ),
                               ),
                               const SizedBox(height: 4),
                               Text(
@@ -155,8 +159,10 @@ class _PermissionPageState extends State<PermissionPage> {
                     padding: EdgeInsets.only(bottom: 12, left: 4),
                     child: Text(
                       '下面每一项都标了当前状态，全部开启后锁屏和后台也能收消息、来电会直接弹到最前面',
-                      style:
-                          TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w600,
+                      ),
                     ),
                   ),
                   _stepCard(
@@ -171,28 +177,33 @@ class _PermissionPageState extends State<PermissionPage> {
                         await _refresh();
                         if (!_notifyOk) {
                           await _openThenRefresh(
-                              NativeBridge.openNotificationSettings);
+                            NativeBridge.openNotificationSettings,
+                          );
                         }
                       } else {
                         await _openThenRefresh(
-                            NativeBridge.openNotificationSettings);
+                          NativeBridge.openNotificationSettings,
+                        );
                       }
                     },
                   ),
                   _stepCard(
                     index: 2,
                     title: '允许来电全屏显示',
-                    desc: '安卓 14 起"全屏通知"是独立开关。不开的话，别人打进来只是一条横幅，'
+                    desc:
+                        '安卓 14 起"全屏通知"是独立开关。不开的话，别人打进来只是一条横幅，'
                         '要自己点开才看得到通话界面。',
                     done: _fullScreenOk,
                     actionText: _fullScreenOk ? '再看一下' : '去开启',
                     onAction: () => _openThenRefresh(
-                        NativeBridge.openFullScreenIntentSetting),
+                      NativeBridge.openFullScreenIntentSetting,
+                    ),
                   ),
                   _stepCard(
                     index: 3,
                     title: '允许显示在其他应用上层',
-                    desc: '别人打进来时，要靠这个权限才能把通话界面直接顶到桌面、别的应用和锁屏上面；'
+                    desc:
+                        '别人打进来时，要靠这个权限才能把通话界面直接顶到桌面、别的应用和锁屏上面；'
                         '不开的话会一直只是一条通知。',
                     done: _overlayOk,
                     actionText: _overlayOk ? '再看一下' : '去开启',
@@ -206,12 +217,14 @@ class _PermissionPageState extends State<PermissionPage> {
                     done: _batteryOk,
                     actionText: _batteryOk ? '再看一下' : '去设置',
                     onAction: () => _openThenRefresh(
-                        NativeBridge.requestIgnoreBatteryOptimizations),
+                      NativeBridge.requestIgnoreBatteryOptimizations,
+                    ),
                   ),
                   _stepCard(
                     index: 5,
                     title: '允许自启动',
-                    desc: '大部分国产手机会拦截 App 自启动。点下面的按钮会跳到对应机型的设置页，'
+                    desc:
+                        '大部分国产手机会拦截 App 自启动。点下面的按钮会跳到对应机型的设置页，'
                         '把"自启动"和"后台活动"打开。系统不给查询接口，这里只能记录你跳转过。',
                     done: _autoStartTapped,
                     actionText: _autoStartTapped ? '再去一次' : '去设置',
@@ -259,8 +272,11 @@ class _PermissionPageState extends State<PermissionPage> {
                       children: const [
                         Row(
                           children: [
-                            Icon(Icons.lightbulb_outline,
-                                size: 18, color: Color(0xFFB8860B)),
+                            Icon(
+                              Icons.lightbulb_outline,
+                              size: 18,
+                              color: Color(0xFFB8860B),
+                            ),
                             SizedBox(width: 6),
                             Text(
                               '还有两件事能显著提升存活率',
@@ -276,9 +292,10 @@ class _PermissionPageState extends State<PermissionPage> {
                           '1. 在最近任务界面把萤讯往下拉一下，锁定卡片，清理后台时就不会被一起清掉。\n'
                           '2. 华为/荣耀在"应用启动管理"里把萤讯改成手动管理，三个开关全打开。',
                           style: TextStyle(
-                              fontSize: 13,
-                              height: 1.6,
-                              color: Color(0xFF6B5300)),
+                            fontSize: 13,
+                            height: 1.6,
+                            color: Color(0xFF6B5300),
+                          ),
                         ),
                       ],
                     ),
@@ -320,8 +337,7 @@ class _PermissionPageState extends State<PermissionPage> {
         2 => '正常',
         _ => '未知',
       };
-      rows.add(_diagRow('通知音量', vol < 0 ? '读不到' : '$vol / $max',
-          ok: vol > 0));
+      rows.add(_diagRow('通知音量', vol < 0 ? '读不到' : '$vol / $max', ok: vol > 0));
       rows.add(_diagRow('铃声模式', ringerText, ok: ringer == 2));
       rows.add(_diagRow('勿扰模式', dnd ? '已开启（会吞掉所有声音）' : '关闭', ok: !dnd));
       final list = (d['channels'] as List?) ?? const [];
@@ -336,11 +352,13 @@ class _PermissionPageState extends State<PermissionPage> {
         final hasSound = raw['hasSound'] == true;
         final imp = (raw['importance'] as num?)?.toInt() ?? 0;
         final dead = imp == 0;
-        rows.add(_diagRow(
-          name,
-          dead ? '已被系统关闭' : (hasSound ? '有铃声 · 级别 $imp' : '无铃声 · 级别 $imp'),
-          ok: hasSound && !dead,
-        ));
+        rows.add(
+          _diagRow(
+            name,
+            dead ? '已被系统关闭' : (hasSound ? '有铃声 · 级别 $imp' : '无铃声 · 级别 $imp'),
+            ok: hasSound && !dead,
+          ),
+        );
       }
     }
     return Container(
@@ -348,7 +366,7 @@ class _PermissionPageState extends State<PermissionPage> {
       decoration: BoxDecoration(
         color: Yx.card(context),
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: const Color(0xFFE6E9EF)),
+        border: Border.all(color: Yx.line(context)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -357,8 +375,10 @@ class _PermissionPageState extends State<PermissionPage> {
             children: [
               const Icon(Icons.volume_up_outlined, size: 18),
               const SizedBox(width: 6),
-              const Text('声音自检',
-                  style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
+              const Text(
+                '声音自检',
+                style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+              ),
               const Spacer(),
               TextButton(
                 onPressed: _refresh,
@@ -376,7 +396,11 @@ class _PermissionPageState extends State<PermissionPage> {
           const Text(
             '读出来是"仅震动""音量 0"或"无铃声"，就是系统在拦，跟 App 无关；'
             '这几项都在手机设置里改，改完点右上角刷新。',
-            style: TextStyle(fontSize: 11.5, height: 1.5, color: Color(0xFF8A94A6)),
+            style: TextStyle(
+              fontSize: 11.5,
+              height: 1.5,
+              color: Color(0xFF8A94A6),
+            ),
           ),
         ],
       ),
@@ -397,15 +421,19 @@ class _PermissionPageState extends State<PermissionPage> {
           const SizedBox(width: 6),
           SizedBox(
             width: 66,
-            child: Text(label,
-                style: const TextStyle(fontSize: 12.5, color: Color(0xFF5A6472))),
+            child: Text(
+              label,
+              style: const TextStyle(fontSize: 12.5, color: Color(0xFF5A6472)),
+            ),
           ),
           Expanded(
-            child: Text(value,
-                style: TextStyle(
-                  fontSize: 12.5,
-                  color: ok ? const Color(0xFF2A3340) : const Color(0xFFD9534F),
-                )),
+            child: Text(
+              value,
+              style: TextStyle(
+                fontSize: 12.5,
+                color: ok ? const Color(0xFF2A3340) : const Color(0xFFD9534F),
+              ),
+            ),
           ),
         ],
       ),
@@ -438,14 +466,14 @@ class _PermissionPageState extends State<PermissionPage> {
               children: [
                 Text(
                   allDone ? '全部 $done 项都已开启' : '共 $_totalCount 项，已开启 $done 项',
-                  style:
-                      const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+                  style: const TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
                 const SizedBox(height: 3),
                 Text(
-                  allDone
-                      ? '锁屏和后台收消息、来电弹出都没问题了'
-                      : '下面没打勾的，点右边的按钮按提示打开就行',
+                  allDone ? '锁屏和后台收消息、来电弹出都没问题了' : '下面没打勾的，点右边的按钮按提示打开就行',
                   style: TextStyle(fontSize: 12.5, color: Colors.grey.shade700),
                 ),
               ],
@@ -562,7 +590,9 @@ class _PermissionPageState extends State<PermissionPage> {
                 child: Text(
                   title,
                   style: const TextStyle(
-                      fontSize: 15, fontWeight: FontWeight.w600),
+                    fontSize: 15,
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
               ),
               Text(
@@ -570,8 +600,9 @@ class _PermissionPageState extends State<PermissionPage> {
                 style: TextStyle(
                   fontSize: 12,
                   fontWeight: FontWeight.w600,
-                  color:
-                      done ? const Color(0xFF2ECC71) : const Color(0xFFE08A00),
+                  color: done
+                      ? const Color(0xFF2ECC71)
+                      : const Color(0xFFE08A00),
                 ),
               ),
             ],
@@ -580,7 +611,10 @@ class _PermissionPageState extends State<PermissionPage> {
           Text(
             desc,
             style: TextStyle(
-                fontSize: 13, height: 1.55, color: Colors.grey.shade600),
+              fontSize: 13,
+              height: 1.55,
+              color: Colors.grey.shade600,
+            ),
           ),
           const SizedBox(height: 6),
           Align(

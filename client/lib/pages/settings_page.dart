@@ -235,7 +235,7 @@ class _SettingsPageState extends State<SettingsPage> {
                   padding: const EdgeInsets.all(3),
                   decoration: BoxDecoration(
                     shape: BoxShape.circle,
-                    color: Yx.dark(context) ? kNight : Colors.white,
+                    color: Yx.dark(context) ? kNight : kLightCard,
                   ),
                   child: UserAvatar(
                     name: me?.nickname ?? '',
