@@ -363,6 +363,27 @@ class ApiClient {
     return Map<String, dynamic>.from(j as Map);
   }
 
+  /// 发起领养：对方同意才算数
+  Future<Map<String, dynamic>> petClaim(int chatId) async {
+    final j = await _request('POST', '/api/v1/chats/$chatId/pet/claim');
+    return Map<String, dynamic>.from(j as Map);
+  }
+
+  Future<Map<String, dynamic>> petClaimAnswer(int chatId, bool agree) async {
+    final j = await _request(
+      'POST',
+      '/api/v1/chats/$chatId/pet/claim/answer',
+      body: {'agree': agree},
+    );
+    return Map<String, dynamic>.from(j as Map);
+  }
+
+  /// "先不要"：这张卡以后不再弹
+  Future<Map<String, dynamic>> petDismiss(int chatId) async {
+    final j = await _request('POST', '/api/v1/chats/$chatId/pet/dismiss');
+    return Map<String, dynamic>.from(j as Map);
+  }
+
   Future<Map<String, dynamic>> petName(int chatId, String name) async {
     final j = await _request(
       'POST',

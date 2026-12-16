@@ -61,6 +61,11 @@ type Pet struct {
 	Streak    int
 	LastDay   string
 	CreatedAt int64
+	// 领养：0 还没申请 / 1 一方申请了等对方点头 / 2 已经领养
+	ClaimState int
+	ClaimBy    int64
+	ClaimAt    int64
+	ClaimHint  int
 }
 
 // 会话里两个成员谁是 a、谁是 b：按编号小的当 a，两个人算出来的结果一致
@@ -84,10 +89,12 @@ func (s *Store) petSlot(chatID, uid int64) (peer int64, isA bool, ok bool) {
 
 func (s *Store) getPet(chatID int64) (*Pet, error) {
 	row := s.db.QueryRow(`SELECT chat_id,name,exp,vibe,day,feed_a,feed_b,play_a,play_b,day_msg,
-		last_touch,last_care,streak,last_day,created_at FROM pets WHERE chat_id=?`, chatID)
+		last_touch,last_care,streak,last_day,created_at,claim_state,claim_by,claim_at,claim_hint
+		FROM pets WHERE chat_id=?`, chatID)
 	var p Pet
 	err := row.Scan(&p.ChatID, &p.Name, &p.Exp, &p.Vibe, &p.Day, &p.FeedA, &p.FeedB,
-		&p.PlayA, &p.PlayB, &p.DayMsg, &p.LastTouch, &p.LastCare, &p.Streak, &p.LastDay, &p.CreatedAt)
+		&p.PlayA, &p.PlayB, &p.DayMsg, &p.LastTouch, &p.LastCare, &p.Streak, &p.LastDay,
+		&p.CreatedAt, &p.ClaimState, &p.ClaimBy, &p.ClaimAt, &p.ClaimHint)
 	if err != nil {
 		return nil, err
 	}
@@ -163,6 +170,10 @@ func (s *Store) petMessageExp(chatID int64) {
 	if err != nil || p.DayMsg >= 40 {
 		return
 	}
+	// 还没领养的那只不算数：不然一上线就自动长大了
+	if p.ClaimState != 2 {
+		return
+	}
 	p.Exp++
 	p.DayMsg++
 	p.Vibe += 1
@@ -191,6 +202,14 @@ type PetDTO struct {
 	TouchLeftMs int64  `json:"touch_left_ms"`
 	Gain        int    `json:"gain"`
 	Stage       string `json:"stage"`
+
+	// 领养相关
+	Claimed    bool  `json:"claimed"`
+	ClaimState int   `json:"claim_state"`
+	ClaimBy    int64 `json:"claim_by"`
+	ClaimHint  int   `json:"claim_hint"`
+	StreakDays int   `json:"streak_days"` // 连续聊天天数
+	CanClaim   bool  `json:"can_claim"`   // 够 3 天且还没申请
 }
 
 func petStage(level int) string {
@@ -272,7 +291,7 @@ func (s *Server) handleGetPet(w http.ResponseWriter, r *http.Request) {
 		fail(w, 500, "读取失败")
 		return
 	}
-	ok(w, s.petDTO(p, me, 0))
+	ok(w, s.petDTOWithClaim(p, me, 0))
 }
 
 func (s *Server) handlePetAction(w http.ResponseWriter, r *http.Request) {
@@ -290,6 +309,10 @@ func (s *Server) handlePetAction(w http.ResponseWriter, r *http.Request) {
 	p, err := s.store.petOf(chatID)
 	if err != nil {
 		fail(w, 500, "读取失败")
+		return
+	}
+	if p.ClaimState != 2 {
+		fail(w, 400, "这只萤火虫还没被领养")
 		return
 	}
 	_, isA, _ := s.store.petSlot(chatID, me)
@@ -412,4 +435,259 @@ func (s *Server) handlePetName(w http.ResponseWriter, r *http.Request) {
 		"gain":    0,
 	}}, 0)
 	ok(w, dto)
+}
+
+// ---------------- 领养 ----------------
+
+// 连续聊天：从今天往前数，每天两个人都发过消息才算一天。
+// 今天还没聊够就从昨天开始数，别让"今天刚起床"把连续天数打断。
+func (s *Store) chatStreakDays(chatID int64) int {
+	since := nowMS() - 30*86400000
+	rows, err := s.db.Query(`SELECT sender_id, created_at FROM messages
+		WHERE chat_id=? AND created_at>=? AND type NOT IN ('call','poke','system')`,
+		chatID, since)
+	if err != nil {
+		return 0
+	}
+	type dayInfo struct{ who map[int64]bool }
+	days := map[string]*dayInfo{}
+	for rows.Next() {
+		var sid, ts int64
+		if err := rows.Scan(&sid, &ts); err != nil {
+			rows.Close()
+			return 0
+		}
+		d := time.UnixMilli(ts).Format("2006-01-02")
+		if days[d] == nil {
+			days[d] = &dayInfo{who: map[int64]bool{}}
+		}
+		days[d].who[sid] = true
+	}
+	rows.Close()
+
+	full := func(d string) bool {
+		di := days[d]
+		return di != nil && len(di.who) >= 2
+	}
+	// 今天双方都说过话就从今天算，否则从昨天算
+	start := 0
+	if !full(time.Now().Format("2006-01-02")) {
+		start = 1
+	}
+	n := 0
+	for i := start; i < 30; i++ {
+		d := time.Now().AddDate(0, 0, -i).Format("2006-01-02")
+		if !full(d) {
+			break
+		}
+		n++
+	}
+	return n
+}
+
+// 把领养状态写回库里（savePet 只改养成字段，领养字段单独走这里）
+func (s *Store) savePetClaim(p *Pet) error {
+	_, err := s.db.Exec(`UPDATE pets SET claim_state=?,claim_by=?,claim_at=?,claim_hint=? WHERE chat_id=?`,
+		p.ClaimState, p.ClaimBy, p.ClaimAt, p.ClaimHint, p.ChatID)
+	return err
+}
+
+func (s *Server) petDTOWithClaim(p *Pet, uid int64, gain int) PetDTO {
+	d := s.petDTO(p, uid, gain)
+	d.ClaimState = p.ClaimState
+	d.ClaimBy = p.ClaimBy
+	d.ClaimHint = p.ClaimHint
+	d.Claimed = p.ClaimState == 2
+	d.StreakDays = s.store.chatStreakDays(p.ChatID)
+	d.CanClaim = !d.Claimed && p.ClaimState == 0 && d.StreakDays >= 3
+	return d
+}
+
+// 发起领养：一方点"领养"，等对方同意
+func (s *Server) handlePetClaim(w http.ResponseWriter, r *http.Request) {
+	chatID, me, ok2 := s.petChat(w, r)
+	if !ok2 {
+		return
+	}
+	p, err := s.store.petOf(chatID)
+	if err != nil {
+		fail(w, 500, "读取失败")
+		return
+	}
+	if p.ClaimState == 2 {
+		fail(w, 400, "这只萤火虫已经有人养了")
+		return
+	}
+	if p.ClaimState == 1 {
+		fail(w, 400, "已经发出邀请了，等对方回应")
+		return
+	}
+	if s.store.chatStreakDays(chatID) < 3 {
+		fail(w, 400, "要连续聊满 3 天才能领养")
+		return
+	}
+	p.ClaimState = 1
+	p.ClaimBy = me
+	_ = s.store.savePetClaim(p)
+	if peer, ok := s.store.petPeer(chatID, me); ok {
+		s.hub.SendTo(peer, Event{Type: "pet_claim", Data: map[string]interface{}{
+			"chat_id": chatID,
+			"from":    me,
+		}})
+	}
+	ok(w, s.petDTOWithClaim(p, me, 0))
+}
+
+// 对方回应：同意就正式领养，拒绝就回到可再申请
+func (s *Server) handlePetClaimAnswer(w http.ResponseWriter, r *http.Request) {
+	chatID, me, ok2 := s.petChat(w, r)
+	if !ok2 {
+		return
+	}
+	var req struct {
+		Agree bool `json:"agree"`
+	}
+	if decode(r, &req) != nil {
+		fail(w, 400, "请求格式错误")
+		return
+	}
+	p, err := s.store.petOf(chatID)
+	if err != nil {
+		fail(w, 500, "读取失败")
+		return
+	}
+	if p.ClaimState != 1 || p.ClaimBy == me {
+		fail(w, 400, "没有待回应的领养邀请")
+		return
+	}
+	peer, _ := s.store.petPeer(chatID, me)
+	if req.Agree {
+		p.ClaimState = 2
+		p.ClaimAt = nowMS()
+	} else {
+		p.ClaimState = 0
+		p.ClaimBy = 0
+		p.ClaimHint = 1 // 拒绝了就不再反复弹卡片，想养只能找管理员
+	}
+	_ = s.store.savePetClaim(p)
+	s.hub.SendTo(peer, Event{Type: "pet_claim_answer", Data: map[string]interface{}{
+		"chat_id": chatID,
+		"agree":   req.Agree,
+	}})
+	ok(w, s.petDTOWithClaim(p, me, 0))
+}
+
+// "先不要"：这张卡以后不再弹
+func (s *Server) handlePetDismiss(w http.ResponseWriter, r *http.Request) {
+	chatID, me, ok2 := s.petChat(w, r)
+	if !ok2 {
+		return
+	}
+	p, err := s.store.petOf(chatID)
+	if err != nil {
+		fail(w, 500, "读取失败")
+		return
+	}
+	p.ClaimHint = 1
+	_ = s.store.savePetClaim(p)
+	ok(w, s.petDTOWithClaim(p, me, 0))
+}
+
+// 会话里另一个人的 id
+func (s *Store) petPeer(chatID, uid int64) (int64, bool) {
+	peer, _, ok := s.petSlot(chatID, uid)
+	return peer, ok
+}
+
+// ---------------- 后台：管理员直接给 ----------------
+
+// GET /admin/api/pets?user_id= 列出这个人的私聊和各自萤火虫状态
+func (s *Server) handleAdminPets(w http.ResponseWriter, r *http.Request) {
+	userID, _ := strconv.ParseInt(r.URL.Query().Get("user_id"), 10, 64)
+	if userID == 0 {
+		fail(w, 400, "缺少 user_id")
+		return
+	}
+	chats, err := s.store.AdminChatsOf(userID)
+	if err != nil {
+		fail(w, 500, "读取会话失败")
+		return
+	}
+	out := []map[string]interface{}{}
+	for _, c := range chats {
+		chatID, _ := c["id"].(int64)
+		if chatID == 0 {
+			continue
+		}
+		if _, _, ok := s.store.petSlot(chatID, userID); !ok {
+			continue // 群聊、公告频道没有萤火虫
+		}
+		state := 0
+		var claimBy, claimAt int64
+		var exp int
+		var created int64
+		err := s.store.db.QueryRow(`SELECT claim_state,claim_by,claim_at,exp,created_at
+			FROM pets WHERE chat_id=?`, chatID).Scan(&state, &claimBy, &claimAt, &exp, &created)
+		if err != nil {
+			state = 0
+		}
+		out = append(out, map[string]interface{}{
+			"chat_id":     chatID,
+			"peer":        c["peer"],
+			"claim_state": state,
+			"claim_by":    claimBy,
+			"claim_at":    claimAt,
+			"exp":         exp,
+			"streak_days": s.store.chatStreakDays(chatID),
+		})
+	}
+	ok(w, out)
+}
+
+// POST /admin/api/pet/grant {chat_id, grant:true/false} 管理员直接发一只 / 收回
+func (s *Server) handleAdminPetGrant(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		ChatID int64 `json:"chat_id"`
+		Grant  *bool `json:"grant"`
+	}
+	if decode(r, &req) != nil || req.ChatID == 0 {
+		fail(w, 400, "参数不对")
+		return
+	}
+	var exists int
+	if err := s.store.db.QueryRow(`SELECT COUNT(1) FROM chats WHERE id=?`, req.ChatID).Scan(&exists); err != nil || exists == 0 {
+		fail(w, 404, "会话不存在")
+		return
+	}
+	if _, err := s.store.petOf(req.ChatID); err != nil {
+		fail(w, 500, "创建记录失败")
+		return
+	}
+	grant := true
+	if req.Grant != nil {
+		grant = *req.Grant
+	}
+	if grant {
+		_, err := s.store.db.Exec(`UPDATE pets SET claim_state=2,claim_at=?,claim_by=0,claim_hint=1 WHERE chat_id=?`,
+			nowMS(), req.ChatID)
+		if err != nil {
+			fail(w, 500, "赠送失败")
+			return
+		}
+	} else {
+		_, err := s.store.db.Exec(`UPDATE pets SET claim_state=0,claim_at=0,claim_by=0 WHERE chat_id=?`, req.ChatID)
+		if err != nil {
+			fail(w, 500, "收回失败")
+			return
+		}
+	}
+	// 两个人都在线的话，界面立刻能看到变化
+	members, _ := s.store.ChatMembers(req.ChatID)
+	for _, m := range members {
+		s.hub.SendTo(m, Event{Type: "pet_granted", Data: map[string]interface{}{
+			"chat_id": req.ChatID,
+			"granted": grant,
+		}})
+	}
+	ok(w, map[string]interface{}{"chat_id": req.ChatID, "granted": grant})
 }

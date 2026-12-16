@@ -410,6 +410,13 @@ class PetState {
   final int gain; // 刚刚这次动作涨了多少
   final String stage;
 
+  // 领养：0 还没申请 / 1 一方申请了等对方点头 / 2 已经领养
+  final int claimState;
+  final int claimBy;
+  final int claimHint;
+  final int streakDays; // 连续聊天几天
+  final bool canClaim; // 够 3 天、还没申请
+
   const PetState({
     required this.chatId,
     required this.name,
@@ -426,7 +433,18 @@ class PetState {
     required this.touchLeftMs,
     required this.gain,
     required this.stage,
+    this.claimState = 0,
+    this.claimBy = 0,
+    this.claimHint = 0,
+    this.streakDays = 0,
+    this.canClaim = false,
   });
+
+  /// 领养了才在聊天页飘出来
+  bool get claimed => claimState == 2;
+
+  /// 还差几天才够领养
+  int get daysLeft => streakDays >= 3 ? 0 : 3 - streakDays;
 
   factory PetState.fromJson(Map<String, dynamic> j) => PetState(
     chatId: (j['chat_id'] as num?)?.toInt() ?? 0,
@@ -444,6 +462,11 @@ class PetState {
     touchLeftMs: (j['touch_left_ms'] as num?)?.toInt() ?? 0,
     gain: (j['gain'] as num?)?.toInt() ?? 0,
     stage: j['stage'] as String? ?? '萤火',
+    claimState: (j['claim_state'] as num?)?.toInt() ?? 0,
+    claimBy: (j['claim_by'] as num?)?.toInt() ?? 0,
+    claimHint: (j['claim_hint'] as num?)?.toInt() ?? 0,
+    streakDays: (j['streak_days'] as num?)?.toInt() ?? 0,
+    canClaim: j['can_claim'] as bool? ?? false,
   );
 
   double get progress => need <= 0 ? 1 : (cur / need).clamp(0.0, 1.0);

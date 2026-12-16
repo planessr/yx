@@ -167,6 +167,10 @@ func main() {
 	mux.HandleFunc("GET /api/v1/chats/{id}/pet", srv.authMiddleware(srv.handleGetPet))
 	mux.HandleFunc("POST /api/v1/chats/{id}/pet/action", srv.authMiddleware(srv.handlePetAction))
 	mux.HandleFunc("POST /api/v1/chats/{id}/pet/name", srv.authMiddleware(srv.handlePetName))
+	// 领养：一方申请、对方点头，两个人都同意才成
+	mux.HandleFunc("POST /api/v1/chats/{id}/pet/claim", srv.authMiddleware(srv.handlePetClaim))
+	mux.HandleFunc("POST /api/v1/chats/{id}/pet/claim/answer", srv.authMiddleware(srv.handlePetClaimAnswer))
+	mux.HandleFunc("POST /api/v1/chats/{id}/pet/dismiss", srv.authMiddleware(srv.handlePetDismiss))
 
 	// 连麦配置：走不走自建中转服由这里决定
 	mux.HandleFunc("GET /api/v1/ice", srv.authMiddleware(func(w http.ResponseWriter, r *http.Request) {
@@ -332,6 +336,8 @@ func main() {
 	mux.HandleFunc("POST /admin/api/cleanup/history/delete", srv.adminAuth(srv.handleAdminCleanupLogDelete))
 	mux.HandleFunc("POST /admin/api/view/toggle", srv.adminAuth(srv.handleAdminToggleView))
 	mux.HandleFunc("GET /admin/api/chats", srv.adminAuth(srv.handleAdminChats))
+	mux.HandleFunc("GET /admin/api/pets", srv.adminAuth(srv.handleAdminPets))
+	mux.HandleFunc("POST /admin/api/pet/grant", srv.adminAuth(srv.handleAdminPetGrant))
 	mux.HandleFunc("GET /admin/api/messages", srv.adminAuth(srv.handleAdminMessages))
 
 	// 首次启动创建管理员，并启动定时清理

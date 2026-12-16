@@ -112,7 +112,11 @@ CREATE TABLE IF NOT EXISTS pets (
   last_care  INTEGER NOT NULL DEFAULT 0,
   streak     INTEGER NOT NULL DEFAULT 1,
   last_day   TEXT NOT NULL DEFAULT '',
-  created_at INTEGER NOT NULL DEFAULT 0
+  created_at INTEGER NOT NULL DEFAULT 0,
+  claim_state INTEGER NOT NULL DEFAULT 0,
+  claim_by    INTEGER NOT NULL DEFAULT 0,
+  claim_at    INTEGER NOT NULL DEFAULT 0,
+  claim_hint  INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS cleanup_log (
   id               INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -165,10 +169,51 @@ CREATE TABLE IF NOT EXISTS cleanup_log (
 			return err
 		}
 	}
+	// 萤火虫领养：0 没申请 / 1 一方申请等对方同意 / 2 已领养
+	petCols := []struct{ name, def string }{
+		{"claim_state", "INTEGER NOT NULL DEFAULT 0"},
+		{"claim_by", "INTEGER NOT NULL DEFAULT 0"},
+		{"claim_at", "INTEGER NOT NULL DEFAULT 0"},
+		{"claim_hint", "INTEGER NOT NULL DEFAULT 0"},
+	}
+	petClaimIsNew := !s.hasColumn("pets", "claim_state")
+	for _, c := range petCols {
+		if err := s.ensureColumn("pets", c.name, c.def); err != nil {
+			return err
+		}
+	}
+	// 老库升级：升级前养着的萤火虫直接算已领养，不能把大家的虫弄没了
+	if petClaimIsNew {
+		if _, err := s.db.Exec(`UPDATE pets SET claim_state=2, claim_at=created_at WHERE claim_state=0`); err != nil {
+			return err
+		}
+	}
 	if err := s.mediaMigrate(); err != nil {
 		return err
 	}
 	return nil
+}
+
+// 查这张表里有没有这一列，用来区分"老库补列"和"本来就新建的表"
+func (s *Store) hasColumn(table, column string) bool {
+	rows, err := s.db.Query(`PRAGMA table_info(` + table + `)`)
+	if err != nil {
+		return false
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var cid int
+		var name, ctype string
+		var notnull, pk int
+		var dflt sql.NullString
+		if err := rows.Scan(&cid, &name, &ctype, &notnull, &dflt, &pk); err != nil {
+			return false
+		}
+		if name == column {
+			return true
+		}
+	}
+	return false
 }
 
 // SQLite 没有 ADD COLUMN IF NOT EXISTS，先查一下再补
@@ -404,7 +449,7 @@ func (s *Store) ListChats(userID int64) ([]*Chat, error) {
 
 	type row struct {
 		id, updated, lastRead, pinned int64
-		typ                          string
+		typ                           string
 	}
 	var rowsData []row
 	for rows.Next() {

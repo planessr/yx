@@ -365,6 +365,7 @@ class _ChatPageState extends State<ChatPage> {
                         ],
                       ),
                     ),
+                  _petClaimBanner(chat),
                   Expanded(
                     child: Stack(
                       children: [
@@ -449,7 +450,8 @@ class _ChatPageState extends State<ChatPage> {
                                 ),
                         ),
                         // 两个人养的那只就在这儿飘着，点它进养成页
-                        if (pet != null)
+                        // 没领养的不飘，只在上面出一次领养卡
+                        if (pet != null && pet.claimed)
                           Positioned.fill(
                             child: PetFloating(
                               pet: pet,
@@ -3216,6 +3218,167 @@ class _ChatPageState extends State<ChatPage> {
         ),
       ),
     );
+  }
+
+  /// 领养卡：连续聊满 3 天后出现一次，双方都同意才真正养上
+  Widget _petClaimBanner(Chat chat) {
+    if (_isTeam) return const SizedBox.shrink();
+    final p = widget.app.pets[chat.id];
+    if (p == null || p.claimed) return const SizedBox.shrink();
+    final meId = widget.app.me?.id ?? 0;
+
+    // 对方申请了，等我点头
+    final invited = p.claimState == 1 && p.claimBy != meId && p.claimBy != 0;
+    // 我申请的，等对方
+    final waiting = p.claimState == 1 && p.claimBy == meId;
+    // 够天数、还没申请过、也没被"先不要"过
+    final offer = p.claimState == 0 && p.streakDays >= 3 && p.claimHint == 0;
+    if (!invited && !waiting && !offer) return const SizedBox.shrink();
+
+    final title = invited
+        ? '${chat.title} 想和你养一只萤火虫'
+        : waiting
+        ? '已经发出邀请，等对方点头'
+        : '你们已经连续聊了 ${p.streakDays} 天';
+    final sub = invited
+        ? '答应了，它就会住进这个聊天里，两个人一起喂它'
+        : waiting
+        ? '对方同意后，它就会出现在聊天里'
+        : '领一只萤火虫，两个人一起喂它、摸摸它';
+
+    return Container(
+      margin: const EdgeInsets.fromLTRB(12, 8, 12, 2),
+      padding: const EdgeInsets.fromLTRB(14, 12, 12, 12),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(16),
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: Yx.dark(context)
+              ? [const Color(0xFF1B2A1C), const Color(0xFF101A16)]
+              : [const Color(0xFFF0FAD6), const Color(0xFFFAFDF3)],
+        ),
+        border: Border.all(color: kBrand.withValues(alpha: 0.35)),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            width: 34,
+            height: 34,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: kBrand.withValues(alpha: 0.16),
+            ),
+            child: Icon(
+              Icons.auto_awesome_rounded,
+              size: 17,
+              color: Yx.accent(context),
+            ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  style: TextStyle(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w700,
+                    color: Yx.fg(context),
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  sub,
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    height: 1.5,
+                    color: Yx.dim(context),
+                  ),
+                ),
+                if (invited || offer)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 9),
+                    child: Row(
+                      children: [
+                        _petBtn(
+                          invited ? '同意' : '一起养',
+                          primary: true,
+                          onTap: invited
+                              ? () => _answerPet(chat, true)
+                              : () => _claimPet(chat),
+                        ),
+                        const SizedBox(width: 8),
+                        _petBtn(
+                          invited ? '不要' : '先不要',
+                          primary: false,
+                          onTap: invited
+                              ? () => _answerPet(chat, false)
+                              : () => _dismissPet(chat),
+                        ),
+                      ],
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _petBtn(
+    String text, {
+    required bool primary,
+    required VoidCallback onTap,
+  }) {
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+        decoration: BoxDecoration(
+          color: primary ? kBrand : Colors.transparent,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(
+            color: primary ? kBrand : kBrand.withValues(alpha: 0.45),
+          ),
+        ),
+        child: Text(
+          text,
+          style: TextStyle(
+            fontSize: 12,
+            fontWeight: FontWeight.w600,
+            color: primary ? const Color(0xFF10210C) : Yx.accent(context),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _claimPet(Chat chat) async {
+    try {
+      await widget.app.claimPet(chat.id);
+      _toast('已发出邀请，等对方同意');
+    } catch (e) {
+      _toast(e.toString().replaceFirst('Exception: ', ''));
+    }
+  }
+
+  Future<void> _answerPet(Chat chat, bool agree) async {
+    try {
+      await widget.app.answerPetClaim(chat.id, agree);
+      _toast(agree ? '领养成功，它已经在聊天里了' : '已拒绝，之后想养可以找管理员');
+    } catch (e) {
+      _toast(e.toString().replaceFirst('Exception: ', ''));
+    }
+  }
+
+  Future<void> _dismissPet(Chat chat) async {
+    try {
+      await widget.app.dismissPetClaim(chat.id);
+    } catch (_) {}
   }
 
   /// 把这只萤火虫叫醒：拿一次最新状态，页面里才飘得出来

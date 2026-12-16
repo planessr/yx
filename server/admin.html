@@ -2037,6 +2037,7 @@ async function loadUsers(page){
       const delBtn = u.is_admin ? '' : `<button class="btn-danger" onclick="delUser(${u.id},'${esc(u.username)}')">删除</button>`;
       const adminBtn = `<button onclick="setAdmin(${u.id},${!u.is_admin},'${esc(u.username)}')">${u.is_admin?'取消管理员':'设为管理员'}</button>`;
       const chatBtn = `<button class="tiny" onclick="openUserChats(${u.id}, this)" data-name="${esc(u.nickname||u.username)}">查看聊天记录</button>`;
+      const petBtn = `<button class="tiny" onclick="openUserPets(${u.id}, this)" data-name="${esc(u.nickname||u.username)}">萤火虫</button>`;
       return `<tr>
         <td data-label="ID">${u.id}</td>
         <td data-label="用户名">${esc(u.username)}${adminTag}</td>
@@ -2047,6 +2048,7 @@ async function loadUsers(page){
         <td data-label="状态">${st}</td>
         <td data-label="操作"><div class="acts">
           ${chatBtn}
+          ${petBtn}
           ${banBtn}
           <button onclick="editUser(${u.id},'${esc(u.username)}','${esc(u.nickname)}')">编辑资料</button>
           <button onclick="resetPwd(${u.id},'${esc(u.username)}')">重置密码</button>
@@ -2231,6 +2233,55 @@ function openUserChats(id, btn){
     return;
   }
   loadChats();
+}
+
+function openUserPets(id, btn){
+  const name = btn && btn.dataset.name ? btn.dataset.name : '';
+  document.getElementById('petWho').innerHTML =
+    `<span class="who">用户 #${id}${name?' · '+esc(name):''}</span>`;
+  document.getElementById('petList').innerHTML = '<div class="hint">读取中…</div>';
+  document.getElementById('petSheet').classList.add('show');
+  loadPets(id);
+}
+
+function closePets(){ document.getElementById('petSheet').classList.remove('show'); }
+
+async function loadPets(uid){
+  try{
+    const list = await api('/pets?user_id=' + uid);
+    if(!list || !list.length){
+      document.getElementById('petList').innerHTML = '<div class="hint">这个人还没有私聊，或者都是群聊。</div>';
+      return;
+    }
+    document.getElementById('petList').innerHTML = list.map(p=>{
+      const st = p.claim_state === 2
+        ? '<span class="badge on">已领养</span>'
+        : (p.claim_state === 1 ? '<span class="badge admin">待对方同意</span>' : '<span class="badge off">未领养</span>');
+      const btn = p.claim_state === 2
+        ? `<button class="btn-danger" onclick="grantPet(${p.chat_id}, false, ${uid})">收回</button>`
+        : `<button onclick="grantPet(${p.chat_id}, true, ${uid})">赠送一只</button>`;
+      return `<div class="row" style="align-items:center;gap:10px;border-bottom:1px solid var(--line);padding:9px 0">
+        <div class="grow">
+          <div style="font-size:13.5px">${esc(p.peer || ('会话 #' + p.chat_id))}</div>
+          <div style="font-size:12px;color:var(--dim);margin-top:3px">
+            会话 #${p.chat_id} · 连续 ${p.streak_days||0} 天 · 成长值 ${p.exp||0}
+          </div>
+        </div>
+        ${st}
+        ${btn}
+      </div>`;
+    }).join('');
+  }catch(e){
+    document.getElementById('petList').innerHTML = '<div class="hint">' + esc(e.message||'读取失败') + '</div>';
+  }
+}
+
+async function grantPet(chatID, grant, uid){
+  try{
+    await api('/pet/grant', {method:'POST', body: JSON.stringify({chat_id: chatID, grant})});
+    toast(grant ? '已赠送，两边会自动出现萤火虫' : '已收回', 'ok');
+    loadPets(uid);
+  }catch(e){ toast(e.message || '操作失败', 'err'); }
 }
 
 function showChats(){
@@ -2450,6 +2501,25 @@ async function showUpdateLog(){
   }catch(e){ return ''; }
 }
 </script>
+<!-- 萤火虫：管理员给某个会话发一只，或者收回 -->
+<div id="petSheet" class="chatsheet-wrap">
+  <div class="chatsheet-mask" onclick="closePets()"></div>
+  <div class="chatsheet">
+    <div class="chatsheet-bar">
+      <div class="chatsheet-title">萤火虫</div>
+      <button class="chatsheet-x" onclick="closePets()">关闭</button>
+    </div>
+    <div class="chatsheet-body">
+      <div class="panel">
+        <h2>这个人的私聊</h2>
+        <div class="hint">一连三天没领、或者已经拒绝过的，App 里不会再有领取入口，只能从这里直接给。给完两边立刻就能看到。</div>
+        <div id="petWho" class="chathead" style="margin-top:12px"></div>
+        <div id="petList" style="margin-top:10px"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
 <!-- 聊天记录查看器：独立悬浮层，不占页签内容 -->
 <div id="chatSheet" class="chatsheet-wrap">
   <div class="chatsheet-mask" onclick="closeChats()"></div>

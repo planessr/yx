@@ -1119,6 +1119,17 @@ class AppState extends ChangeNotifier {
           }
         }
         break;
+      case 'pet_claim':
+      case 'pet_claim_answer':
+      case 'pet_granted':
+        // 领养的状态只有服务端最权威，收到就重拉一次
+        final d = ev['data'] as Map<String, dynamic>? ?? {};
+        final cid = (d['chat_id'] as num?)?.toInt() ?? 0;
+        if (cid != 0) {
+          petEvent.value = {'chat_id': cid, ...d};
+          loadPet(cid).catchError((_) => PetState.fromJson({'chat_id': cid}));
+        }
+        break;
       case 'message.replace':
         final d = ev['data'] as Map<String, dynamic>;
         final cid = (d['chat_id'] as num).toInt();
@@ -1631,6 +1642,33 @@ class AppState extends ChangeNotifier {
   /// 喂食 / 摸摸 / 逗它玩，返回动完之后的完整状态
   Future<PetState> petAction(int chatId, String kind) async {
     final j = await api.petAction(chatId, kind);
+    final p = PetState.fromJson(j);
+    pets[chatId] = p;
+    notifyListeners();
+    return p;
+  }
+
+  /// 发起领养（要对方点头）
+  Future<PetState> claimPet(int chatId) async {
+    final j = await api.petClaim(chatId);
+    final p = PetState.fromJson(j);
+    pets[chatId] = p;
+    notifyListeners();
+    return p;
+  }
+
+  /// 回应对方的领养邀请
+  Future<PetState> answerPetClaim(int chatId, bool agree) async {
+    final j = await api.petClaimAnswer(chatId, agree);
+    final p = PetState.fromJson(j);
+    pets[chatId] = p;
+    notifyListeners();
+    return p;
+  }
+
+  /// 先不要：以后不再弹
+  Future<PetState> dismissPetClaim(int chatId) async {
+    final j = await api.petDismiss(chatId);
     final p = PetState.fromJson(j);
     pets[chatId] = p;
     notifyListeners();
