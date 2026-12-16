@@ -131,13 +131,10 @@ class _VideoCallPageState extends State<VideoCallPage> {
                   child: Row(
                     children: [
                       if (live)
-                        _glass(
-                          Icons.close_fullscreen_rounded,
-                          () {
-                            c.minimize();
-                            Navigator.of(context).pop();
-                          },
-                        ),
+                        _glass(Icons.close_fullscreen_rounded, () {
+                          c.minimize();
+                          Navigator.of(context).pop();
+                        }),
                       if (live) const SizedBox(width: 12),
                       Expanded(
                         child: Column(
@@ -198,8 +195,8 @@ class _VideoCallPageState extends State<VideoCallPage> {
                     child: c.cameraOn && c.localRenderer.srcObject != null
                         ? RTCVideoView(
                             c.localRenderer,
-                            objectFit:
-                                RTCVideoViewObjectFit.RTCVideoViewObjectFitCover,
+                            objectFit: RTCVideoViewObjectFit
+                                .RTCVideoViewObjectFitCover,
                             mirror: c.frontCamera,
                           )
                         : Center(
@@ -282,16 +279,22 @@ class _VideoCallPageState extends State<VideoCallPage> {
               fontSize: 13,
             ),
           ),
+          if (c.videoHint.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 8, left: 40, right: 40),
+              child: Text(
+                c.videoHint,
+                textAlign: TextAlign.center,
+                style: const TextStyle(color: Color(0xFFFFB020), fontSize: 12),
+              ),
+            ),
           if (s == CallState.active && c.audioHint.isNotEmpty)
             Padding(
               padding: const EdgeInsets.only(top: 8, left: 40, right: 40),
               child: Text(
                 c.audioHint,
                 textAlign: TextAlign.center,
-                style: const TextStyle(
-                  color: Color(0xFFFFB020),
-                  fontSize: 12,
-                ),
+                style: const TextStyle(color: Color(0xFFFFB020), fontSize: 12),
               ),
             ),
         ],
@@ -363,7 +366,9 @@ class _VideoCallPageState extends State<VideoCallPage> {
         children: [
           _RoundButton(
             icon: c.muted ? Icons.mic_off_rounded : Icons.mic_rounded,
-            color: c.muted ? Colors.white : Colors.white.withValues(alpha: 0.14),
+            color: c.muted
+                ? Colors.white
+                : Colors.white.withValues(alpha: 0.14),
             iconColor: c.muted ? const Color(0xFF14181F) : Colors.white,
             label: c.muted ? '已静音' : '静音',
             onTap: c.toggleMute,

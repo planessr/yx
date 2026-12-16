@@ -94,6 +94,9 @@ class VideoCallManager extends ChangeNotifier {
   /// 接通了却收不到对方语音时的提示，界面直接显示
   String audioHint = '';
 
+  /// 摄像头没起来时的提示：别让人对着黑屏猜
+  String videoHint = '';
+
   /// 计时起点（毫秒），接通过才有值
   int connectedAt = 0;
   Duration get duration {
@@ -186,6 +189,13 @@ class VideoCallManager extends ChangeNotifier {
     notifyListeners();
 
     await _ensureRenderers();
+    // 主叫也要先把相机权限拿到手：等对方接了才弹权限框，
+    // 用户一犹豫，offer 就生成不出来，对面看着就是"连不上"
+    if (!await NativeBridge.hasCameraPermission()) {
+      await NativeBridge.requestCameraPermission();
+    }
+    cameraOn = await NativeBridge.hasCameraPermission();
+    if (!cameraOn) _log('没有相机权限，这通先只用声音');
     sendSignal('call_invite', {'to': toUserId, 'media': 'video'});
     _startTimeout();
   }
@@ -835,6 +845,7 @@ class VideoCallManager extends ChangeNotifier {
         return await grab(true);
       } catch (e) {
         cameraOn = false;
+        videoHint = '摄像头没打开，现在只有声音';
         _log('摄像头打不开（$e），先只用声音');
       }
     }
@@ -1088,6 +1099,7 @@ class VideoCallManager extends ChangeNotifier {
     frontCamera = true;
     _offerSent = false;
     _offerSdp = null;
+    videoHint = '';
   }
 
   @override
