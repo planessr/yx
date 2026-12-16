@@ -541,6 +541,10 @@ class VideoCallManager extends ChangeNotifier {
         return;
       }
       await _pc!.setLocalDescription(offer);
+      final sdp = offer.sdp ?? '';
+      final mAudio = sdp.contains('m=audio');
+      final mVideo = sdp.contains('m=video');
+      _log('连接请求已生成（声音 ${mAudio ? '有' : '无'}，画面 ${mVideo ? '有' : '无'}）');
       _offerSent = true;
       _offerSdp = offer.sdp;
       sendSignal('webrtc_offer', {
@@ -768,6 +772,11 @@ class VideoCallManager extends ChangeNotifier {
     };
 
     _pc = pc;
+    // 一眼看出这通有没有中转可用：没有 turn: 就只能靠直连
+    final hasTurn = servers.any(
+      (m) => (m['urls']?.toString() ?? '').toLowerCase().contains('turn:'),
+    );
+    _log(hasTurn ? '连接配置：已带通话中转' : '连接配置：只有 STUN，跨网可能连不上');
     // 连接重建时 _local 还留着，但新连接是空的。必须把已有的音轨重新挂上，
     // 否则 createOffer 出来的 SDP 一个媒体段都没有，setLocalDescription 会报
     // "max-bundle configured but session description has no BUNDLE group"
@@ -783,45 +792,68 @@ class VideoCallManager extends ChangeNotifier {
 
   Future<void> _openMic() async {
     if (_local == null) {
-      final stream = await navigator.mediaDevices.getUserMedia({
+      _local = await _openLocalStream();
+    }
+    final local = _local;
+    final pc = _pc;
+    // 音轨、视频轨都要挂上：以前只挂了 audio，offer 里根本没有画面，
+    // 对方接起来就是一片黑，看着像"连不上"
+    if (local != null && pc != null) {
+      await _attachTracks(pc, local);
+    }
+    if (local != null) {
+      try {
+        localRenderer.srcObject = local;
+      } catch (_) {}
+    }
+    // 视频通话走免提：不然只听声音看不到画面
+    await Helper.setSpeakerphoneOn(true);
+    speaker = true;
+  }
+
+  /// 取本地音视频。摄像头拿不到就退成只用声音，别让整通电话死掉
+  Future<MediaStream> _openLocalStream() async {
+    Future<MediaStream> grab(bool withVideo) {
+      return navigator.mediaDevices.getUserMedia({
         'audio': {
           'echoCancellation': true,
           'noiseSuppression': true,
           'autoGainControl': true,
         },
-        'video': {
-          'facingMode': frontCamera ? 'user' : 'environment',
-          'width': {'ideal': 640},
-          'height': {'ideal': 480},
-          'frameRate': {'ideal': 24},
-        },
+        if (withVideo)
+          'video': {
+            'facingMode': frontCamera ? 'user' : 'environment',
+            'width': {'ideal': 640},
+            'height': {'ideal': 480},
+            'frameRate': {'ideal': 24},
+          },
       });
-      _local = stream;
     }
-    // 不管是新开的麦还是早就开着的，都确认一遍轨道已经挂在当前连接上
-    final local = _local;
-    final pc = _pc;
-    if (local != null && pc != null) {
-      final tracks = local.getAudioTracks();
-      if (tracks.isNotEmpty) {
-        try {
-          final senders = await pc.getSenders();
-          final already = senders.any(
-            (s) => s.track != null && tracks.any((t) => t.id == s.track!.id),
-          );
-          if (!already) {
-            for (final t in tracks) {
-              try {
-                await pc.addTrack(t, local);
-              } catch (_) {}
-            }
-          }
-        } catch (_) {}
+
+    if (cameraOn) {
+      try {
+        return await grab(true);
+      } catch (e) {
+        cameraOn = false;
+        _log('摄像头打不开（$e），先只用声音');
       }
     }
-    // 视频通话走免提：不然只听声音看不到画面
-    await Helper.setSpeakerphoneOn(true);
-    speaker = true;
+    return grab(false);
+  }
+
+  /// 把本地流里的轨道补挂到当前连接上（音轨、视频轨都算）
+  Future<void> _attachTracks(RTCPeerConnection pc, MediaStream local) async {
+    Set<String> mine = {};
+    try {
+      final senders = await pc.getSenders();
+      mine = senders.map((s) => s.track?.id).whereType<String>().toSet();
+    } catch (_) {}
+    for (final t in local.getTracks()) {
+      if (mine.contains(t.id)) continue;
+      try {
+        await pc.addTrack(t, local);
+      } catch (_) {}
+    }
   }
 
   /// 通道真通了之后要做的几件事：把远端音轨打开、声音改走扬声器、开始查有没有声音
