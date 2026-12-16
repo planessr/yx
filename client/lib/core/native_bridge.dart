@@ -37,6 +37,14 @@ class NativeBridge {
     }
   }
 
+  /// 切换桌面图标为节日版：key 为空串恢复默认图标
+  static Future<void> setFestivalIcon(String key) async {
+    if (!supported) return;
+    try {
+      await _channel.invokeMethod('setFestivalIcon', {'mode': key});
+    } catch (_) {}
+  }
+
   static Future<void> stopService() async {
     if (!supported) return;
     try {

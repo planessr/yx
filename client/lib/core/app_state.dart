@@ -19,6 +19,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../models/models.dart';
 import 'account_book.dart';
 import 'api_client.dart';
+import 'festival.dart';
 import 'call_manager.dart';
 import 'video_call.dart' hide CallState;
 import 'native_bridge.dart';
@@ -447,6 +448,9 @@ class AppState extends ChangeNotifier {
     serverUrl = (saved != null && saved.isNotEmpty) ? saved : kServer;
     currentServer = serverUrl;
     api.baseUrl = serverUrl;
+    // 节日挂件：先按上次缓存显示，再从服务器拉最新开关（公开接口，不用登录）
+    Festival.setLocal(_prefs?.getString('festival_mode') ?? '');
+    _loadFestival();
     // 外观偏好
     final tm = _prefs?.getString('theme_mode');
     themeMode = switch (tm) {
@@ -498,6 +502,20 @@ class AppState extends ChangeNotifier {
     }
     booting = false;
     notifyListeners();
+  }
+
+  /// 拉服务端当前节日挂件开关并应用（头像贴纸 + 桌面图标）
+  Future<void> _loadFestival() async {
+    try {
+      final m = await api.festivalMode();
+      _applyFestival(m);
+    } catch (_) {}
+  }
+
+  void _applyFestival(String mode) {
+    final k = Festival.presetOf(mode)?.key ?? '';
+    Festival.apply(k);
+    _prefs?.setString('festival_mode', k);
   }
 
   /// 清掉本机缓存：聊天记录、附件（图片/视频/语音/文件）、头像、临时文件。
@@ -1208,6 +1226,11 @@ class AppState extends ChangeNotifier {
         kickedReason = (kd['reason'] as String? ?? '').trim();
         if (kickedReason!.isEmpty) kickedReason = '账号已在另一台设备登录';
         notifyListeners();
+        break;
+      case 'festival':
+        // 后台切换了节日挂件：头像和桌面图标立刻跟着换
+        final fd = (ev['data'] as Map<String, dynamic>?) ?? {};
+        _applyFestival(fd['mode'] as String? ?? '');
         break;
       case 'friend_request':
         loadFriendRequests();

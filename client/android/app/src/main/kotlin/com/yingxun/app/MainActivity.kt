@@ -420,6 +420,12 @@ class MainActivity : FlutterActivity() {
                         result.success(saveFileToDownloads(path, name))
                     }
 
+                    // 节日挂件：按后台开关切换桌面图标（activity-alias 动态启用/禁用）
+                    "setFestivalIcon" -> {
+                        val mode = call.argument<String>("mode").orEmpty()
+                        result.success(applyFestivalIcon(mode))
+                    }
+
                     else -> result.notImplemented()
                 }
             }
@@ -809,4 +815,34 @@ class MainActivity : FlutterActivity() {
             ""
         }
     }
+
+    /** 切换桌面图标：只启用目标 alias，其余全部禁用；未知或空 mode 恢复默认图标。
+     *  返回是否真的发生了变更（没变就不碰，避免桌面无谓刷新）。 */
+    private fun applyFestivalIcon(mode: String): Boolean {
+        val known = listOf(
+            "xmas", "national", "spring", "newyear", "midautumn",
+            "dragonboat", "halloween", "valentine", "children", "yuanxiao"
+        )
+        val key = mode.trim().lowercase()
+        val suffix = if (known.contains(key)) "LauncherF_$key" else "LauncherDefault"
+        val pm = packageManager
+        val want = ComponentName(this, "$packageName.$suffix")
+        val all = mutableListOf(ComponentName(this, "$packageName.LauncherDefault"))
+        for (k in known) all.add(ComponentName(this, "$packageName.LauncherF_$k"))
+        var changed = false
+        // 先启用目标，再禁用其它，尽量缩短桌面上没有图标的空窗
+        if (pm.getComponentEnabledSetting(want) != PackageManager.COMPONENT_ENABLED_STATE_ENABLED) {
+            pm.setComponentEnabledSetting(want, PackageManager.COMPONENT_ENABLED_STATE_ENABLED, PackageManager.DONT_KILL_APP)
+            changed = true
+        }
+        for (c in all) {
+            if (c == want) continue
+            if (pm.getComponentEnabledSetting(c) != PackageManager.COMPONENT_ENABLED_STATE_DISABLED) {
+                pm.setComponentEnabledSetting(c, PackageManager.COMPONENT_ENABLED_STATE_DISABLED, PackageManager.DONT_KILL_APP)
+                changed = true
+            }
+        }
+        return changed
+    }
+
 }

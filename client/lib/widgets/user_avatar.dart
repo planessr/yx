@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 
 import '../core/app_state.dart';
+import '../core/festival.dart';
 import '../core/local_cache.dart';
 import '../core/theme.dart';
 
@@ -14,6 +15,7 @@ class UserAvatar extends StatefulWidget {
   final double size;
   final bool online;
   final bool showOnlineDot;
+
   /// 服务端给的头像标识（真实存储键），变了才重新下
   final String avatar;
 
@@ -58,7 +60,9 @@ class _UserAvatarState extends State<UserAvatar> {
 
   String get _url {
     if (widget.avatar.startsWith('http')) return widget.avatar;
-    final path = widget.avatar.startsWith('/') ? widget.avatar : '/api/v1/avatar/${widget.id}';
+    final path = widget.avatar.startsWith('/')
+        ? widget.avatar
+        : '/api/v1/avatar/${widget.id}';
     return '${AppState.currentServer}$path?v=${widget.avatar.hashCode}';
   }
 
@@ -104,59 +108,85 @@ class _UserAvatarState extends State<UserAvatar> {
       return SizedBox(width: widget.size, height: widget.size);
     }
     final showImage = _file != null && !_failed;
-    final content = Stack(
-      clipBehavior: Clip.none,
-      children: [
-        Container(
-          width: widget.size,
-          height: widget.size,
-          clipBehavior: Clip.antiAlias,
-          decoration: BoxDecoration(
-            color: avatarColor(widget.id),
-            shape: BoxShape.circle,
-          ),
-          alignment: Alignment.center,
-          child: showImage
-              ? Image.file(
-                  _file!,
-                  key: ValueKey('${widget.id}_${widget.avatar.hashCode}'),
-                  width: widget.size,
-                  height: widget.size,
-                  fit: BoxFit.cover,
-                  gaplessPlayback: true,
-                  errorBuilder: (_, __, ___) =>
-                      widget.blankWhenNoAvatar ? const SizedBox.shrink() : _letter(),
-                )
-              : (widget.blankWhenNoAvatar ? const SizedBox.shrink() : _letter()),
-        ),
-        if (widget.showOnlineDot)
-          Positioned(
-            right: 0,
-            bottom: 0,
-            child: Container(
-              width: widget.size * 0.26,
-              height: widget.size * 0.26,
+    final content = ValueListenableBuilder<String>(
+      valueListenable: Festival.mode,
+      builder: (context, mode, __) {
+        final decor = Festival.presetOf(mode);
+        return Stack(
+          clipBehavior: Clip.none,
+          children: [
+            Container(
+              width: widget.size,
+              height: widget.size,
+              clipBehavior: Clip.antiAlias,
               decoration: BoxDecoration(
-                color: widget.online ? const Color(0xFF4CAF50) : const Color(0xFFB0B7C3),
+                color: avatarColor(widget.id),
                 shape: BoxShape.circle,
-                border: Border.all(
-                  color: Theme.of(context).scaffoldBackgroundColor,
-                  width: 2,
+              ),
+              alignment: Alignment.center,
+              child: showImage
+                  ? Image.file(
+                      _file!,
+                      key: ValueKey('${widget.id}_${widget.avatar.hashCode}'),
+                      width: widget.size,
+                      height: widget.size,
+                      fit: BoxFit.cover,
+                      gaplessPlayback: true,
+                      errorBuilder: (_, __, ___) => widget.blankWhenNoAvatar
+                          ? const SizedBox.shrink()
+                          : _letter(),
+                    )
+                  : (widget.blankWhenNoAvatar
+                        ? const SizedBox.shrink()
+                        : _letter()),
+            ),
+            if (widget.showOnlineDot)
+              Positioned(
+                right: 0,
+                bottom: 0,
+                child: Container(
+                  width: widget.size * 0.26,
+                  height: widget.size * 0.26,
+                  decoration: BoxDecoration(
+                    color: widget.online
+                        ? const Color(0xFF4CAF50)
+                        : const Color(0xFFB0B7C3),
+                    shape: BoxShape.circle,
+                    border: Border.all(
+                      color: Theme.of(context).scaffoldBackgroundColor,
+                      width: 2,
+                    ),
+                  ),
                 ),
               ),
-            ),
-          ),
-      ],
+            if (decor != null && widget.size >= 24)
+              Positioned(
+                left: decor.left ? -decor.offX * widget.size : null,
+                right: decor.left ? null : -decor.offX * widget.size,
+                top: decor.offY * widget.size,
+                child: IgnorePointer(
+                  child: Image.asset(
+                    decor.asset,
+                    width: decor.scale * widget.size,
+                    height: decor.scale * widget.size,
+                    fit: BoxFit.contain,
+                    filterQuality: FilterQuality.medium,
+                  ),
+                ),
+              ),
+          ],
+        );
+      },
     );
     return content;
   }
 
   Widget _letter() => Text(
-        _initial,
-        style: TextStyle(
-          color: Colors.white,
-          fontSize: widget.size * 0.4,
-          fontWeight: FontWeight.w600,
-        ),
-      );
+    _initial,
+    style: TextStyle(
+      color: Colors.white,
+      fontSize: widget.size * 0.4,
+      fontWeight: FontWeight.w600,
+    ),
+  );
 }

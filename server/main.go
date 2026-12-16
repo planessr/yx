@@ -145,6 +145,8 @@ func main() {
 	mux.HandleFunc("GET /api/v1/limits", func(w http.ResponseWriter, r *http.Request) {
 		ok(w, srv.store.UploadLimits())
 	})
+	// 节日挂件开关：客户端启动时拉一下（不用登录，登录页也能提前切图标）
+	mux.HandleFunc("GET /api/v1/festival", srv.handleGetFestival)
 
 	mux.HandleFunc("POST /api/v1/auth/register", srv.handleRegister)
 	mux.HandleFunc("POST /api/v1/auth/login", srv.handleLogin)
@@ -309,6 +311,8 @@ func main() {
 	mux.HandleFunc("GET /admin/api/media/probe", srv.adminAuth(srv.handleAdminProbeMedia))
 	mux.HandleFunc("GET /admin/api/media/limits", srv.adminAuth(srv.handleAdminGetLimits))
 	mux.HandleFunc("POST /admin/api/media/limits", srv.adminAuth(srv.handleAdminSetLimits))
+	mux.HandleFunc("GET /admin/api/festival", srv.adminAuth(srv.handleAdminGetFestival))
+	mux.HandleFunc("POST /admin/api/festival", srv.adminAuth(srv.handleAdminSetFestival))
 	mux.HandleFunc("GET /admin/api/sys/turn", srv.adminAuth(srv.handleAdminGetTurn))
 	mux.HandleFunc("POST /admin/api/sys/turn", srv.adminAuth(srv.handleAdminSetTurn))
 	mux.HandleFunc("POST /admin/api/sys/turn/repair", srv.adminAuth(srv.handleAdminRepairTurn))

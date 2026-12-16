@@ -484,6 +484,13 @@ class ApiClient {
     await _request('POST', '/api/v1/friends/block', body: {'user_id': userId});
   }
 
+  /// 当前节日挂件模式（空串 = 关闭），公开接口不用登录
+  Future<String> festivalMode() async {
+    final data = await _request('GET', '/api/v1/festival');
+    if (data is Map) return (data['mode'] as String?) ?? '';
+    return '';
+  }
+
   /// 附件大小上限（MB），后台可改，客户端别写死
   Future<Map<String, int>> limits() async {
     final data = await _request('GET', '/api/v1/limits');

@@ -99,6 +99,30 @@ func (h *Hub) SendTo(userID int64, ev Event) {
 	}
 }
 
+// 全员广播（节日挂件开关这类全局配置用）：发给所有在线用户的全部连接
+func (h *Hub) BroadcastAll(ev Event) {
+	payload, err := json.Marshal(ev)
+	if err != nil {
+		return
+	}
+	h.mu.RLock()
+	targets := make([]*wsClient, 0, len(h.clients))
+	for _, conns := range h.clients {
+		for c := range conns {
+			targets = append(targets, c)
+		}
+	}
+	h.mu.RUnlock()
+	for _, c := range targets {
+		select {
+		case c.send <- payload:
+		default:
+			log.Printf("ws buffer full, drop user %d", c.userID)
+			go c.conn.Close()
+		}
+	}
+}
+
 // 发送给会话内所有成员
 func (h *Hub) BroadcastChat(chatID int64, ev Event, except int64) {
 	members, err := h.store.ChatMembers(chatID)

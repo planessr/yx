@@ -78,11 +78,163 @@
               android:name="io.flutter.embedding.android.NormalTheme"
               android:resource="@style/NormalTheme"
               />
+        </activity>
+
+        <!-- 桌面图标由后台「节日挂件」开关动态切换：同一时间只启用一个 alias，
+             默认启用 LauncherDefault（原始图标）。切换逻辑在 MainActivity.setFestivalIcon。 -->
+        <activity-alias
+            android:name=".LauncherDefault"
+            android:enabled="true"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher"
+            android:label="萤讯"
+            android:targetActivity=".MainActivity">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
-        </activity>
+        </activity-alias>
+
+        <!-- 节日图标：圣诞节 -->
+        <activity-alias
+            android:name=".LauncherF_xmas"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_f_xmas"
+            android:label="萤讯"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+        </activity-alias>
+
+        <!-- 节日图标：国庆节 -->
+        <activity-alias
+            android:name=".LauncherF_national"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_f_national"
+            android:label="萤讯"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+        </activity-alias>
+
+        <!-- 节日图标：春节 -->
+        <activity-alias
+            android:name=".LauncherF_spring"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_f_spring"
+            android:label="萤讯"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+        </activity-alias>
+
+        <!-- 节日图标：元旦 -->
+        <activity-alias
+            android:name=".LauncherF_newyear"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_f_newyear"
+            android:label="萤讯"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+        </activity-alias>
+
+        <!-- 节日图标：中秋 -->
+        <activity-alias
+            android:name=".LauncherF_midautumn"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_f_midautumn"
+            android:label="萤讯"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+        </activity-alias>
+
+        <!-- 节日图标：端午 -->
+        <activity-alias
+            android:name=".LauncherF_dragonboat"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_f_dragonboat"
+            android:label="萤讯"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+        </activity-alias>
+
+        <!-- 节日图标：万圣节 -->
+        <activity-alias
+            android:name=".LauncherF_halloween"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_f_halloween"
+            android:label="萤讯"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+        </activity-alias>
+
+        <!-- 节日图标：七夕 -->
+        <activity-alias
+            android:name=".LauncherF_valentine"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_f_valentine"
+            android:label="萤讯"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+        </activity-alias>
+
+        <!-- 节日图标：儿童节 -->
+        <activity-alias
+            android:name=".LauncherF_children"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_f_children"
+            android:label="萤讯"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+        </activity-alias>
+
+        <!-- 节日图标：元宵 -->
+        <activity-alias
+            android:name=".LauncherF_yuanxiao"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_f_yuanxiao"
+            android:label="萤讯"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+        </activity-alias>
+
 
         <!-- 消息长连接服务。类型必须用 specialUse：
              dataSync 在 Android 15 起有每天累计 6 小时的上限，不适合常驻。 -->

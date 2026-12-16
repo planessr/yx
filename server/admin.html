@@ -300,6 +300,25 @@
     <!-- 聊天记录 -->
     <div id="tab-chats" class="hidden">
       <div class="panel">
+        <h2>节日挂件</h2>
+        <div class="hint">一键给所有人的头像加上节日挂件，同时把 App 桌面图标换成节日版。在线用户立刻生效，离线用户下次打开 App 时生效。点「关闭」即恢复原样。</div>
+        <div id="festBtns" class="row" style="margin-top:12px;flex-wrap:wrap;gap:8px">
+          <button class="ghost" data-mode="" onclick="setFestival('', this)">关闭</button>
+          <button class="ghost" data-mode="xmas" onclick="setFestival('xmas', this)">圣诞节 · 圣诞帽</button>
+          <button class="ghost" data-mode="national" onclick="setFestival('national', this)">国庆节 · 国旗</button>
+          <button class="ghost" data-mode="spring" onclick="setFestival('spring', this)">春节 · 红灯笼</button>
+          <button class="ghost" data-mode="newyear" onclick="setFestival('newyear', this)">元旦跨年 · 烟花</button>
+          <button class="ghost" data-mode="midautumn" onclick="setFestival('midautumn', this)">中秋节 · 月亮玉兔</button>
+          <button class="ghost" data-mode="dragonboat" onclick="setFestival('dragonboat', this)">端午节 · 粽子</button>
+          <button class="ghost" data-mode="halloween" onclick="setFestival('halloween', this)">万圣节 · 南瓜灯</button>
+          <button class="ghost" data-mode="valentine" onclick="setFestival('valentine', this)">七夕情人节 · 爱心</button>
+          <button class="ghost" data-mode="children" onclick="setFestival('children', this)">儿童节 · 气球</button>
+          <button class="ghost" data-mode="yuanxiao" onclick="setFestival('yuanxiao', this)">元宵节 · 汤圆</button>
+        </div>
+        <div class="hint" style="margin-top:10px" id="festTip"></div>
+      </div>
+
+      <div class="panel">
         <h2>附件大小上限</h2>
         <div class="hint">手机发附件前会先问这里的数字。改完立刻生效，不用重启服务，也不用更新 App。</div>
         <div class="row" style="margin-top:12px">
@@ -1322,7 +1341,7 @@ function switchTab(name){
     const btn = document.querySelector(`.tab[data-tab="${t}"]`);
     if(btn) btn.classList.toggle('on', t===name);
   });
-  if(name === 'chats'){ loadLimits(); loadCleanup(); loadStorage(); loadMirrors(); initPmDate(); }
+  if(name === 'chats'){ loadFestival(); loadLimits(); loadCleanup(); loadStorage(); loadMirrors(); initPmDate(); }
   if(name === 'invites'){ loadInvites(); loadMail(); loadTpls(); }
   if(name === 'release'){ loadRelease(); loadReleaseStorage(); }
   if(name === 'sys'){ loadSys(); loadSecurity(); loadTurn(); startSysPoll(); testSysNet(null); } else stopSysPoll();
@@ -1902,6 +1921,35 @@ async function saveLimits(btn){
     if(tip) tip.textContent = '当前：图片 ' + d.image + 'MB、视频 ' + d.video + 'MB、语音 ' + d.audio + 'MB、文件 ' + d.file + 'MB';
   }catch(e){ toast(e.message||'保存失败', 'err'); }
   finally{ btn.disabled = false; }
+}
+
+// 节日挂件：一键切换，服务端会广播给所有在线用户
+let festMode = '';
+const FEST_NAMES = {xmas:'圣诞节 · 圣诞帽', national:'国庆节 · 国旗', spring:'春节 · 红灯笼', newyear:'元旦跨年 · 烟花', midautumn:'中秋节 · 月亮玉兔', dragonboat:'端午节 · 粽子', halloween:'万圣节 · 南瓜灯', valentine:'七夕情人节 · 爱心', children:'儿童节 · 气球', yuanxiao:'元宵节 · 汤圆'};
+function renderFestival(){
+  const cur = festMode || '';
+  document.querySelectorAll('#festBtns [data-mode]').forEach(b=>{
+    b.className = ((b.dataset.mode || '') === cur) ? 'primary' : 'ghost';
+  });
+  const tip = document.getElementById('festTip');
+  if(tip) tip.textContent = cur ? ('当前：' + (FEST_NAMES[cur] || cur)) : '当前：已关闭（原始头像和图标）';
+}
+async function loadFestival(){
+  try{
+    const d = await api('/festival');
+    festMode = (d && d.mode) || '';
+    renderFestival();
+  }catch(e){}
+}
+async function setFestival(mode, btn){
+  if(btn) btn.disabled = true;
+  try{
+    const d = await api('/festival', {method:'POST', body:{mode: mode || ''}});
+    festMode = (d && d.mode) || '';
+    renderFestival();
+    toast(festMode ? '已开启「' + (FEST_NAMES[festMode] || festMode) + '」，手机上立刻生效' : '已关闭节日挂件，已恢复原样', 'ok');
+  }catch(e){ toast(e.message || '切换失败', 'err'); }
+  finally{ if(btn) btn.disabled = false; }
 }
 
 // 附件诊断：最近这几份附件在存储那边到底能不能读出来
