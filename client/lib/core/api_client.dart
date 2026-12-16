@@ -303,6 +303,34 @@ class ApiClient {
     return MessagePage.fromJson(data);
   }
 
+  /// 聊天记录关键词搜索（服务端解密后比对）
+  Future<MessageSlice> searchMessages(
+    int chatId,
+    String query, {
+    int limit = 50,
+  }) async {
+    final data = await _request(
+      'GET',
+      '/api/v1/chats/$chatId/search?q=${Uri.encodeQueryComponent(query)}&limit=$limit',
+    ) as Map<String, dynamic>;
+    return MessageSlice.fromJson(data);
+  }
+
+  /// 会话里的图片 / 视频 / 文件清单
+  Future<MessageSlice> chatMedia(
+    int chatId, {
+    String kind = 'image',
+    int beforeId = 0,
+    int limit = 60,
+  }) async {
+    final b = beforeId > 0 ? '&before_id=$beforeId' : '';
+    final data = await _request(
+      'GET',
+      '/api/v1/chats/$chatId/media?kind=$kind&limit=$limit$b',
+    ) as Map<String, dynamic>;
+    return MessageSlice.fromJson(data);
+  }
+
   Future<Message> sendMessage(
     int chatId,
     String text, {
@@ -879,5 +907,20 @@ class MessagePage {
         .toList(),
     hasMore: j['has_more'] as bool? ?? false,
     peerLastRead: (j['peer_last_read'] as num?)?.toInt() ?? 0,
+  );
+}
+
+/// 只带一页消息的结果（搜索、附件清单用）
+class MessageSlice {
+  final List<Message> messages;
+  final bool hasMore;
+
+  MessageSlice({required this.messages, required this.hasMore});
+
+  factory MessageSlice.fromJson(Map<String, dynamic> j) => MessageSlice(
+    messages: (j['messages'] as List? ?? [])
+        .map((e) => Message.fromJson(e as Map<String, dynamic>))
+        .toList(),
+    hasMore: j['has_more'] as bool? ?? false,
   );
 }

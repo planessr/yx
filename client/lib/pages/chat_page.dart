@@ -26,6 +26,7 @@ import '../models/models.dart';
 import '../utils/time_text.dart';
 import '../widgets/team_avatar.dart';
 import '../widgets/user_avatar.dart';
+import 'chat_history_page.dart';
 import 'image_viewer_page.dart';
 import 'video_player_page.dart';
 import 'forward_sheet.dart';
@@ -3822,6 +3823,19 @@ class _ChatPageState extends State<ChatPage> {
                   : const Color(0xFFEDF0F4),
             ),
             const SizedBox(height: 4),
+            _infoAction(
+              icon: Icons.history_rounded,
+              text: '聊天记录',
+              color: Yx.accent(context),
+              onTap: () {
+                Navigator.of(context).push(
+                  MaterialPageRoute(
+                    builder: (_) =>
+                        ChatHistoryPage(app: widget.app, chat: chat),
+                  ),
+                );
+              },
+            ),
             _infoAction(
               icon: Icons.delete_outline,
               text: '删除该对话',

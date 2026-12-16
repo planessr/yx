@@ -1,1 +1,0 @@
--rwxr-xr-x 1 user user 13160713 Dec 16 10:14 ../dist/yingxun-server-linux-amd64

@@ -160,6 +160,8 @@ func main() {
 	mux.HandleFunc("GET /api/v1/chats", srv.authMiddleware(srv.handleListChats))
 	mux.HandleFunc("POST /api/v1/chats/direct", srv.authMiddleware(srv.handleCreateDirect))
 	mux.HandleFunc("GET /api/v1/chats/{id}/messages", srv.authMiddleware(srv.handleListMessages))
+	mux.HandleFunc("GET /api/v1/chats/{id}/search", srv.authMiddleware(srv.handleSearchMessages))
+	mux.HandleFunc("GET /api/v1/chats/{id}/media", srv.authMiddleware(srv.handleChatMedia))
 	mux.HandleFunc("POST /api/v1/chats/{id}/messages", srv.authMiddleware(srv.handleSendMessage))
 	mux.HandleFunc("POST /api/v1/messages/{id}/forward", srv.authMiddleware(srv.handleForwardMessage))
 	mux.HandleFunc("POST /api/v1/messages/{id}/edit", srv.authMiddleware(func(w http.ResponseWriter, r *http.Request) {

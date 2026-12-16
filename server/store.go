@@ -687,6 +687,34 @@ func (s *Store) ListMessages(chatID, beforeID int64, limit int, since int64) ([]
 	return out, rows.Err()
 }
 
+// 会话里的附件清单：只挑带附件的消息，按时间倒序
+func (s *Store) ListChatMedia(chatID int64, typ string, beforeID int64, limit int, since int64) ([]*Message, error) {
+	q := `SELECT ` + msgCols + ` FROM messages
+		WHERE chat_id=? AND created_at>? AND COALESCE(deleted,0)=0 AND type=?`
+	args := []interface{}{chatID, since, typ}
+	if beforeID > 0 {
+		q += ` AND id<?`
+		args = append(args, beforeID)
+	}
+	q += ` ORDER BY id DESC LIMIT ?`
+	args = append(args, limit)
+
+	rows, err := s.db.Query(q, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []*Message
+	for rows.Next() {
+		m, err := scanMessage(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, m)
+	}
+	return out, rows.Err()
+}
+
 func (s *Store) SetLastRead(chatID, userID, msgID int64) error {
 	_, err := s.db.Exec(`UPDATE chat_members SET last_read_id=MAX(last_read_id,?) WHERE chat_id=? AND user_id=?`,
 		msgID, chatID, userID)
