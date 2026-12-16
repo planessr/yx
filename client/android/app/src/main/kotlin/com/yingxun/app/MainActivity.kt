@@ -830,6 +830,24 @@ class MainActivity : FlutterActivity() {
         val all = mutableListOf(ComponentName(this, "$packageName.LauncherDefault"))
         for (k in known) all.add(ComponentName(this, "$packageName.LauncherF_$k"))
         var changed = false
+        // 覆盖安装新版后，桌面启动器仍缓存着旧图标（alias 状态没变我们也不会去碰它）。
+        // 这里按安装版本号判断：版本变了就把当前 alias 强制禁用再启用一次，逼桌面重新读取新图标资源。
+        var forceRefresh = false
+        try {
+            val ver = pm.getPackageInfo(packageName, 0).lastUpdateTime.toString()
+            val sp = getSharedPreferences("festival_icon", MODE_PRIVATE)
+            if (sp.getString("ver", "") != ver) {
+                sp.edit().putString("ver", ver).apply()
+                forceRefresh = true
+            }
+        } catch (_: Throwable) {
+            // 拿不到版本信息就按普通逻辑走
+        }
+        if (forceRefresh &&
+            pm.getComponentEnabledSetting(want) == PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+        ) {
+            pm.setComponentEnabledSetting(want, PackageManager.COMPONENT_ENABLED_STATE_DISABLED, PackageManager.DONT_KILL_APP)
+        }
         // 先启用目标，再禁用其它，尽量缩短桌面上没有图标的空窗
         if (pm.getComponentEnabledSetting(want) != PackageManager.COMPONENT_ENABLED_STATE_ENABLED) {
             pm.setComponentEnabledSetting(want, PackageManager.COMPONENT_ENABLED_STATE_ENABLED, PackageManager.DONT_KILL_APP)
