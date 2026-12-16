@@ -440,6 +440,28 @@ class ApiClient {
         .toList();
   }
 
+  /// 全部好友申请记录：别人申请我的、我申请别人的，含已同意 / 已拒绝
+  Future<List<FriendRequest>> friendHistory() async {
+    final d = await _request(
+      'GET',
+      '/api/v1/friends/history',
+    ) as Map<String, dynamic>;
+    final list = (d['requests'] as List?) ?? [];
+    return list
+        .map((e) => FriendRequest.fromJson(e as Map<String, dynamic>))
+        .toList();
+  }
+
+  /// 给好友设备注（空字符串就是清掉）
+  Future<String> setFriendRemark(int userId, String remark) async {
+    final d = await _request(
+      'POST',
+      '/api/v1/friends/remark',
+      body: {'user_id': userId, 'remark': remark},
+    ) as Map<String, dynamic>;
+    return d['remark'] as String? ?? remark;
+  }
+
   Future<bool> requestFriend(int userId, String message) async {
     final d = await _request(
       'POST',

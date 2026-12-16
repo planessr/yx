@@ -317,11 +317,15 @@ func (s *Store) GetUserByID(id int64) (*User, error) {
 	return &u, nil
 }
 
+// 按用户名找用户：必须完整一致才算命中，不做模糊匹配
 func (s *Store) SearchUsers(q string, exclude int64, limit int) ([]*User, error) {
+	if q == "" {
+		return []*User{}, nil
+	}
 	rows, err := s.db.Query(`SELECT id,username,nickname,avatar,created_at,last_seen,
 		COALESCE(age,0),COALESCE(region,''),COALESCE(gender,'') FROM users
-		WHERE id<>? AND (username LIKE ? OR nickname LIKE ?) ORDER BY id LIMIT ?`,
-		exclude, "%"+q+"%", "%"+q+"%", limit)
+		WHERE id<>? AND username=? ORDER BY id LIMIT ?`,
+		exclude, q, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -475,8 +479,12 @@ func (s *Store) ListChats(userID int64) ([]*Chat, error) {
 			_ = s.db.QueryRow(`SELECT user_id FROM chat_members WHERE chat_id=? AND user_id<>? LIMIT 1`, r.id, userID).Scan(&peerID)
 			if peerID > 0 {
 				if u, err := s.GetUserByID(peerID); err == nil {
+					u.Remark = s.FriendRemark(userID, peerID)
 					ch.Peer = u
 					ch.Title = u.Nickname
+					if u.Remark != "" {
+						ch.Title = u.Remark
+					}
 				}
 			}
 		}
@@ -511,8 +519,12 @@ func (s *Store) GetChat(userID, chatID int64) (*Chat, error) {
 		_ = s.db.QueryRow(`SELECT user_id FROM chat_members WHERE chat_id=? AND user_id<>? LIMIT 1`, chatID, userID).Scan(&peerID)
 		if peerID > 0 {
 			if u, err := s.GetUserByID(peerID); err == nil {
+				u.Remark = s.FriendRemark(userID, peerID)
 				ch.Peer = u
 				ch.Title = u.Nickname
+				if u.Remark != "" {
+					ch.Title = u.Remark
+				}
 			}
 		}
 	}

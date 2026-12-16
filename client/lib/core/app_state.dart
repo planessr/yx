@@ -697,6 +697,9 @@ class AppState extends ChangeNotifier {
   List<User> friends = [];
   List<FriendRequest> friendRequests = [];
 
+  /// 全部好友申请历史（双向，含已同意 / 已拒绝）
+  List<FriendRequest> friendHistory = [];
+
   Future<void> loadFriends() async {
     try {
       friends = await api.friends();
@@ -711,18 +714,46 @@ class AppState extends ChangeNotifier {
     } catch (_) {}
   }
 
+  Future<void> loadFriendHistory() async {
+    try {
+      friendHistory = await api.friendHistory();
+      notifyListeners();
+    } catch (_) {}
+  }
+
+  /// 给好友设备注：本地立刻生效，聊天标题也跟着换成备注
+  Future<void> setFriendRemark(int userId, String remark) async {
+    final saved = await api.setFriendRemark(userId, remark);
+    friends = friends
+        .map((u) => u.id == userId ? u.copyWith(remark: saved) : u)
+        .toList();
+    chats = chats.map((c) {
+      final p = c.peer;
+      if (p == null || p.id != userId) return c;
+      final np = p.copyWith(remark: saved);
+      return c.copyWith(
+        peer: np,
+        title: saved.isNotEmpty ? saved : np.nickname,
+      );
+    }).toList();
+    notifyListeners();
+    await loadFriends();
+  }
+
   /// 返回 true 表示对方之前申请过我，直接成为好友了
   Future<bool> addFriend(int userId, String message) async {
     final auto = await api.requestFriend(userId, message);
     if (auto) {
       await loadFriends();
     }
+    unawaited(loadFriendHistory());
     return auto;
   }
 
   Future<void> respondFriend(int id, bool accept) async {
     await api.respondFriend(id, accept);
     await loadFriendRequests();
+    await loadFriendHistory();
     if (accept) await loadFriends();
   }
 
@@ -1180,9 +1211,12 @@ class AppState extends ChangeNotifier {
         break;
       case 'friend_request':
         loadFriendRequests();
+        loadFriendHistory();
         break;
       case 'friend_changed':
         loadFriends();
+        loadFriendRequests();
+        loadFriendHistory();
         break;
       case 'chat_deleted':
         // 对方把整条对话彻底删了：我这边也从列表里去掉

@@ -206,6 +206,12 @@ func main() {
 	mux.HandleFunc("GET /api/v1/friends/requests", srv.authMiddleware(func(w http.ResponseWriter, r *http.Request) {
 		srv.handleFriendRequests(w, r, uid(r))
 	}))
+	mux.HandleFunc("GET /api/v1/friends/history", srv.authMiddleware(func(w http.ResponseWriter, r *http.Request) {
+		srv.handleFriendHistory(w, r, uid(r))
+	}))
+	mux.HandleFunc("POST /api/v1/friends/remark", srv.authMiddleware(func(w http.ResponseWriter, r *http.Request) {
+		srv.handleFriendRemark(w, r, uid(r))
+	}))
 	mux.HandleFunc("POST /api/v1/friends/request", srv.authMiddleware(func(w http.ResponseWriter, r *http.Request) {
 		srv.handleFriendRequest(w, r, uid(r))
 	}))

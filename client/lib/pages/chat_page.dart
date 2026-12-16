@@ -26,7 +26,7 @@ import '../models/models.dart';
 import '../utils/time_text.dart';
 import '../widgets/team_avatar.dart';
 import '../widgets/user_avatar.dart';
-import 'chat_history_page.dart';
+import 'user_card_page.dart';
 import 'image_viewer_page.dart';
 import 'video_player_page.dart';
 import 'forward_sheet.dart';
@@ -126,11 +126,6 @@ class _ChatPageState extends State<ChatPage> {
 
   /// 按住说话的整个过程（含中途切成转文字）
   bool _holding = false;
-  // 右上角那张资料卡是否展开
-  bool _showInfo = false;
-
-  /// 我有没有拉黑对方（决定按钮显示「拉黑对方」还是「解除拉黑」）
-  bool _blockedByMe = false;
 
   /// 上滑选中的动作：'' 发送 / 'cancel' 取消 / 'text' 转文字
   String _recAction = '';
@@ -270,68 +265,59 @@ class _ChatPageState extends State<ChatPage> {
           backgroundColor: Yx.dark(context) ? const Color(0xFF0B1119) : kChatBg,
           appBar: AppBar(
             titleSpacing: 0,
-            title: Row(
-              children: [
-                if (_isTeam)
-                  const TeamAvatar(size: 36)
-                else
-                  UserAvatar(
-                    name: chat.title,
-                    id: peer?.id ?? chat.id,
-                    size: 38,
-                    online: peer?.online ?? false,
-                    showOnlineDot: true,
-                    avatar: peer?.avatar ?? '',
-                  ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        chat.title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w600,
+            title: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: _isTeam ? null : () => _openUserCard(chat),
+              child: Row(
+                children: [
+                  if (_isTeam)
+                    const TeamAvatar(size: 36)
+                  else
+                    UserAvatar(
+                      name: chat.title,
+                      id: peer?.id ?? chat.id,
+                      size: 38,
+                      online: peer?.online ?? false,
+                      showOnlineDot: true,
+                      avatar: peer?.avatar ?? '',
+                    ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          chat.title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w600,
+                          ),
                         ),
-                      ),
-                      Text(
-                        _isTeam
-                            ? '公告频道'
-                            : typing
-                            ? '正在输入…'
-                            : lastSeenText(
-                                peer?.lastSeen ?? 0,
-                                peer?.online ?? false,
-                              ),
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: typing
-                              ? Yx.accent(context)
-                              : const Color(0xFF8A939F),
+                        Text(
+                          _isTeam
+                              ? '公告频道'
+                              : typing
+                              ? '正在输入…'
+                              : lastSeenText(
+                                  peer?.lastSeen ?? 0,
+                                  peer?.online ?? false,
+                                ),
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: typing
+                                ? Yx.accent(context)
+                                : const Color(0xFF8A939F),
+                          ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
-            actions: [
-              if (!_isTeam)
-                IconButton(
-                  icon: Icon(
-                    _showInfo ? Icons.close_rounded : Icons.more_vert_rounded,
-                  ),
-                  onPressed: () {
-                    final open = !_showInfo;
-                    setState(() => _showInfo = open);
-                    if (open) _loadRelation();
-                  },
-                ),
-            ],
           ),
           body: Stack(
             children: [
@@ -467,36 +453,6 @@ class _ChatPageState extends State<ChatPage> {
                 ],
               ),
               if (_holding) _recOverlay(),
-              // 点外面收回资料卡
-              if (_showInfo)
-                Positioned.fill(
-                  child: GestureDetector(
-                    behavior: HitTestBehavior.opaque,
-                    onTap: () => setState(() => _showInfo = false),
-                    child: Container(
-                      color: Colors.black.withValues(alpha: 0.06),
-                    ),
-                  ),
-                ),
-              // 资料卡就从右上角三个点的位置展开、收起
-              Positioned(
-                top: 6,
-                right: 8,
-                child: IgnorePointer(
-                  ignoring: !_showInfo,
-                  child: AnimatedScale(
-                    scale: _showInfo ? 1 : 0.15,
-                    alignment: Alignment.topRight,
-                    duration: const Duration(milliseconds: 190),
-                    curve: Curves.easeOutCubic,
-                    child: AnimatedOpacity(
-                      opacity: _showInfo ? 1 : 0,
-                      duration: const Duration(milliseconds: 150),
-                      child: _infoCard(chat),
-                    ),
-                  ),
-                ),
-              ),
             ],
           ),
         );
@@ -625,8 +581,9 @@ class _ChatPageState extends State<ChatPage> {
           )
         : _isTeam
         ? TeamAvatar(size: avatarSize + 4)
-        // 双击对方头像就是拍一拍
+        // 单击对方头像看资料卡，双击还是拍一拍
         : GestureDetector(
+            onTap: () => _openUserCard(chat),
             onDoubleTap: () => _poke(chat),
             behavior: HitTestBehavior.opaque,
             child: peerAvatar,
@@ -3705,6 +3662,17 @@ class _ChatPageState extends State<ChatPage> {
     return '${(bytes / 1024).toStringAsFixed(0)} KB';
   }
 
+  /// 点对方头像 / 顶部名字：打开他的资料卡
+  void _openUserCard(Chat chat) {
+    final peer = chat.peer;
+    if (peer == null || _isTeam) return;
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => UserCardPage(app: widget.app, user: peer),
+      ),
+    );
+  }
+
   void _startVoiceCall(Chat chat) {
     final peer = chat.peer;
     if (peer == null) {
@@ -3742,304 +3710,6 @@ class _ChatPageState extends State<ChatPage> {
     if (why.isNotEmpty && widget.app.vcall.state == CallState.idle) {
       _toast(why);
     }
-  }
-
-  String _genderText(String g) {
-    switch (g) {
-      case 'male':
-        return '男';
-      case 'female':
-        return '女';
-      case 'secret':
-        return '保密';
-      default:
-        return '';
-    }
-  }
-
-  /// 右上角那张资料卡：左上角头像，往下是性别年龄地区、昵称，最下面是 ID
-  Widget _infoCard(Chat chat) {
-    final peer = chat.peer;
-    final gender = _genderText(peer?.gender ?? '');
-    final tags = <Widget>[
-      if ((peer?.age ?? 0) > 0) _infoTag('${peer!.age} 岁'),
-      if ((peer?.region ?? '').isNotEmpty) _infoTag(peer!.region),
-      if (gender.isNotEmpty) _infoTag(gender),
-    ];
-    return Material(
-      color: Colors.transparent,
-      child: Container(
-        width: 248,
-        padding: const EdgeInsets.fromLTRB(16, 16, 16, 14),
-        decoration: BoxDecoration(
-          color: Yx.card(context),
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(
-            color: Yx.dark(context)
-                ? const Color(0xFF28323E)
-                : const Color(0xFFE6E9EF),
-          ),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: 0.16),
-              blurRadius: 18,
-              offset: const Offset(0, 6),
-            ),
-          ],
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            UserAvatar(
-              name: chat.title,
-              id: peer?.id ?? 0,
-              size: 56,
-              online: peer?.online ?? false,
-              showOnlineDot: true,
-              avatar: peer?.avatar ?? '',
-            ),
-            if (tags.isNotEmpty) ...[
-              const SizedBox(height: 12),
-              Wrap(spacing: 6, runSpacing: 6, children: tags),
-            ],
-            const SizedBox(height: 12),
-            Text(
-              chat.title,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
-            ),
-            const SizedBox(height: 4),
-            Text(
-              '@${peer?.username ?? ''}',
-              style: const TextStyle(fontSize: 12.5, color: Color(0xFF8A939F)),
-            ),
-            const SizedBox(height: 12),
-            Divider(
-              height: 1,
-              color: Yx.dark(context)
-                  ? const Color(0xFF28323E)
-                  : const Color(0xFFEDF0F4),
-            ),
-            const SizedBox(height: 4),
-            _infoAction(
-              icon: Icons.history_rounded,
-              text: '聊天记录',
-              color: Yx.accent(context),
-              onTap: () {
-                Navigator.of(context).push(
-                  MaterialPageRoute(
-                    builder: (_) =>
-                        ChatHistoryPage(app: widget.app, chat: chat),
-                  ),
-                );
-              },
-            ),
-            _infoAction(
-              icon: Icons.delete_outline,
-              text: '删除该对话',
-              color: Yx.dim(context),
-              onTap: () => _confirmClear(chat),
-            ),
-            _infoAction(
-              icon: Icons.person_remove_outlined,
-              text: '删除好友',
-              color: const Color(0xFFE08A00),
-              onTap: () => _confirmRemoveFriend(chat),
-            ),
-            _infoAction(
-              icon: _blockedByMe ? Icons.lock_open_rounded : Icons.block,
-              text: _blockedByMe ? '解除拉黑' : '拉黑对方',
-              color: _blockedByMe
-                  ? Yx.accent(context)
-                  : const Color(0xFFE5484D),
-              onTap: () =>
-                  _blockedByMe ? _confirmUnblock(chat) : _confirmBlock(chat),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _infoAction({
-    required IconData icon,
-    required String text,
-    required Color color,
-    required VoidCallback onTap,
-  }) {
-    return InkWell(
-      borderRadius: BorderRadius.circular(10),
-      onTap: onTap,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 9, horizontal: 4),
-        child: Row(
-          children: [
-            Icon(icon, size: 17, color: color),
-            const SizedBox(width: 8),
-            Text(
-              text,
-              style: TextStyle(
-                fontSize: 13.5,
-                color: color,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  /// 统一确认框：危险动作都过这一道
-  Future<bool> _confirm({
-    required String title,
-    required String content,
-    required String okText,
-    bool danger = false,
-  }) async {
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (c) => AlertDialog(
-        title: Text(title),
-        content: content.isEmpty
-            ? null
-            : Text(content, style: const TextStyle(height: 1.5)),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(c, false),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            style: FilledButton.styleFrom(
-              backgroundColor: danger ? const Color(0xFFE5484D) : kBrand,
-              foregroundColor: danger ? Colors.white : const Color(0xFF0E1621),
-            ),
-            onPressed: () => Navigator.pop(c, true),
-            child: Text(okText),
-          ),
-        ],
-      ),
-    );
-    return ok == true;
-  }
-
-  /// 删除对话：普通会话是真的删（含对象存储），公告频道只是从列表里收起
-  Future<void> _confirmClear(Chat chat) async {
-    final team = chat.type == 'broadcast';
-    final ok = await _confirm(
-      title: team ? '把这个频道从列表里收起来？' : '确认删除该对话吗？',
-      content: team
-          ? '频道里的记录不会删。下次登录，或者管理员发新消息，它会自己回来。'
-          : '对话和里面的文字、图片、视频、文件都会彻底删除，对方那边也会消失，删了找不回来。',
-      okText: team ? '收起来' : '彻底删除',
-      danger: true,
-    );
-    if (!ok) return;
-    try {
-      await widget.app.deleteChat(chat.id);
-      if (!mounted) return;
-      Navigator.of(context).pop();
-    } catch (e) {
-      _toast('删除失败，稍后再试');
-    }
-  }
-
-  Future<void> _confirmRemoveFriend(Chat chat) async {
-    final peer = chat.peer;
-    if (peer == null) return;
-    final ok = await _confirm(
-      title: '删除好友',
-      content: '删除后你们互相发不了消息、打不通电话，这段对话在两个人那边都会一起删掉。可以重新加回来。',
-      okText: '删除',
-      danger: true,
-    );
-    if (!ok) return;
-    try {
-      await widget.app.removeFriend(peer.id);
-      if (!mounted) return;
-      setState(() => _showInfo = false);
-      _toast('好友已删除');
-    } catch (e) {
-      _toast('删除失败，稍后再试');
-    }
-  }
-
-  /// 问一次关系：我到底有没有拉黑对方，按钮得按真实状态显示
-  Future<void> _loadRelation() async {
-    final peer = _chat.peer;
-    if (peer == null) return;
-    try {
-      final d = await widget.app.api.friendRelation(peer.id);
-      if (!mounted) return;
-      setState(() => _blockedByMe = d['blocked_by_me'] == true);
-    } catch (_) {}
-  }
-
-  Future<void> _confirmUnblock(Chat chat) async {
-    final peer = chat.peer;
-    if (peer == null) return;
-    final ok = await _confirm(
-      title: '解除拉黑',
-      content: '解除后你们恢复好友关系，可以正常聊天、通话。',
-      okText: '解除',
-    );
-    if (!ok) return;
-    try {
-      await widget.app.unblockUser(peer.id);
-      if (!mounted) return;
-      setState(() {
-        _blockedByMe = false;
-        _showInfo = false;
-      });
-      _toast('已解除拉黑');
-    } catch (e) {
-      _toast('操作失败，稍后再试');
-    }
-  }
-
-  Future<void> _confirmBlock(Chat chat) async {
-    final peer = chat.peer;
-    if (peer == null) return;
-    final ok = await _confirm(
-      title: '拉黑对方',
-      content: '拉黑后对方再也发不了消息、打不进电话，好友关系也会解除。',
-      okText: '拉黑',
-      danger: true,
-    );
-    if (!ok) return;
-    try {
-      await widget.app.blockUser(peer.id);
-      if (!mounted) return;
-      setState(() {
-        _blockedByMe = true;
-        _showInfo = false;
-      });
-      _toast('已拉黑，对方发不出消息了');
-    } catch (e) {
-      _toast('操作失败，稍后再试');
-    }
-  }
-
-  Widget _infoTag(String text) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-      decoration: BoxDecoration(
-        color: Yx.dark(context)
-            ? kBrand.withValues(alpha: 0.14)
-            : const Color(0xFFEFF7D9),
-        borderRadius: BorderRadius.circular(8),
-      ),
-      child: Text(
-        text,
-        style: TextStyle(
-          fontSize: 11.5,
-          color: Yx.accent(context),
-          fontWeight: FontWeight.w600,
-        ),
-      ),
-    );
   }
 }
 

@@ -27,6 +27,9 @@ class User {
   /// 拍一拍后缀：别人双击我头像时显示「拍了拍我的___」
   final String pokeSuffix;
 
+  /// 好友备注名：只有我自己设了才有，别人看不到
+  final String remark;
+
   const User({
     required this.id,
     required this.username,
@@ -42,7 +45,11 @@ class User {
     this.emailBound = false,
     this.secureLogin = true,
     this.pokeSuffix = '',
+    this.remark = '',
   });
+
+  /// 界面上显示的名字：有备注就用备注
+  String get displayName => remark.isNotEmpty ? remark : nickname;
 
   factory User.fromJson(Map<String, dynamic> j) => User(
     id: (j['id'] as num).toInt(),
@@ -59,6 +66,7 @@ class User {
     emailBound: j['email_bound'] as bool? ?? false,
     secureLogin: j['secure_login'] as bool? ?? true,
     pokeSuffix: j['poke_suffix'] as String? ?? '',
+    remark: j['remark'] as String? ?? '',
   );
 
   Map<String, dynamic> toJson() => {
@@ -75,6 +83,7 @@ class User {
     if (email.isNotEmpty) 'email': email,
     'email_bound': emailBound,
     'secure_login': secureLogin,
+    if (remark.isNotEmpty) 'remark': remark,
   };
 
   User copyWith({
@@ -89,6 +98,8 @@ class User {
     int? age,
     String? region,
     String? gender,
+    String? pokeSuffix,
+    String? remark,
   }) => User(
     id: id,
     username: username ?? this.username,
@@ -103,6 +114,8 @@ class User {
     email: email ?? this.email,
     emailBound: emailBound ?? this.emailBound,
     secureLogin: secureLogin ?? this.secureLogin,
+    pokeSuffix: pokeSuffix ?? this.pokeSuffix,
+    remark: remark ?? this.remark,
   );
 }
 
@@ -369,23 +382,35 @@ class Chat {
 class FriendRequest {
   final int id;
   final int fromId;
+  final int toId;
+  final String status; // pending / accepted / rejected
   final String message;
   final int createdAt;
+  final int updatedAt;
   final User? peer;
 
   const FriendRequest({
     required this.id,
     required this.fromId,
+    this.toId = 0,
+    this.status = 'pending',
     this.message = '',
     this.createdAt = 0,
+    this.updatedAt = 0,
     this.peer,
   });
+
+  /// 我发出去的申请（别人申请我是 false）
+  bool outgoingFrom(int meId) => fromId == meId;
 
   factory FriendRequest.fromJson(Map<String, dynamic> j) => FriendRequest(
     id: (j['id'] as num?)?.toInt() ?? 0,
     fromId: (j['from_id'] as num?)?.toInt() ?? 0,
+    toId: (j['to_id'] as num?)?.toInt() ?? 0,
+    status: j['status'] as String? ?? 'pending',
     message: j['message'] as String? ?? '',
     createdAt: (j['created_at'] as num?)?.toInt() ?? 0,
+    updatedAt: (j['updated_at'] as num?)?.toInt() ?? 0,
     peer: j['peer'] == null
         ? null
         : User.fromJson(j['peer'] as Map<String, dynamic>),

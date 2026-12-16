@@ -36,6 +36,10 @@ func (s *Store) friendMigrate() error {
 			return err
 		}
 	}
+	if _, err := s.db.Exec(`ALTER TABLE friends ADD COLUMN remark TEXT NOT NULL DEFAULT ''`); err != nil &&
+		!strings.Contains(err.Error(), "duplicate column") {
+		return err
+	}
 	return nil
 }
 
@@ -113,6 +117,7 @@ type FriendRequest struct {
 	Status    string `json:"status"`
 	Message   string `json:"message"`
 	CreatedAt int64  `json:"created_at"`
+	UpdatedAt int64  `json:"updated_at"`
 	// 附带对方资料，前端好直接显示
 	Peer *User `json:"peer,omitempty"`
 }
@@ -129,7 +134,11 @@ func (s *Store) CreateFriendRequest(from, to int64, msg string) (bool, error) {
 	var rid int64
 	err := s.db.QueryRow(`SELECT id FROM friend_requests WHERE from_id=? AND to_id=? AND status='pending'`, to, from).Scan(&rid)
 	if err == nil && rid > 0 {
-		_, _ = s.db.Exec(`UPDATE friend_requests SET status='accepted', updated_at=? WHERE id=?`, nowMS(), rid)
+		now := nowMS()
+		_, _ = s.db.Exec(`UPDATE friend_requests SET status='accepted', updated_at=? WHERE id=?`, now, rid)
+		// 我这边也留一条已同意的记录，历史里两边都能看到
+		_, _ = s.db.Exec(`INSERT INTO friend_requests(from_id,to_id,status,message,created_at,updated_at) VALUES(?,?,'accepted',?,?,?)`,
+			from, to, msg, now, now)
 		return true, s.AddFriendPair(from, to)
 	}
 	// 我重复申请
@@ -186,6 +195,38 @@ func (s *Store) RespondRequest(id, me int64, accept bool) error {
 	return nil
 }
 
+// 全部好友申请（我发出去的 + 别人发给我的），不管同意还是拒绝都留着
+func (s *Store) AllRequestsFor(userID int64) ([]*FriendRequest, error) {
+	rows, err := s.db.Query(`SELECT id,from_id,to_id,status,message,created_at,COALESCE(updated_at,0)
+		FROM friend_requests WHERE from_id=? OR to_id=?
+		ORDER BY CASE WHEN updated_at>0 THEN updated_at ELSE created_at END DESC, id DESC`, userID, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []*FriendRequest
+	for rows.Next() {
+		r := &FriendRequest{}
+		if err := rows.Scan(&r.ID, &r.FromID, &r.ToID, &r.Status, &r.Message, &r.CreatedAt, &r.UpdatedAt); err == nil {
+			out = append(out, r)
+		}
+	}
+	return out, nil
+}
+
+// 我给好友设的备注
+func (s *Store) FriendRemark(me, friend int64) string {
+	var remark string
+	_ = s.db.QueryRow(`SELECT COALESCE(remark,'') FROM friends WHERE user_id=? AND friend_id=?`, me, friend).Scan(&remark)
+	return remark
+}
+
+// 备注只存在「我这一侧」，对方看不到
+func (s *Store) SetFriendRemark(me, friend int64, remark string) error {
+	_, err := s.db.Exec(`UPDATE friends SET remark=? WHERE user_id=? AND friend_id=?`, remark, me, friend)
+	return err
+}
+
 // ---------- 接口 ----------
 
 func (s *Server) handleFriendList(w http.ResponseWriter, r *http.Request, me int64) {
@@ -197,6 +238,7 @@ func (s *Server) handleFriendList(w http.ResponseWriter, r *http.Request, me int
 			continue
 		}
 		u.Online = s.hub.Online(id)
+		u.Remark = s.store.FriendRemark(me, id)
 		users = append(users, u)
 	}
 	ok(w, map[string]interface{}{"friends": users})
@@ -214,6 +256,55 @@ func (s *Server) handleFriendRequests(w http.ResponseWriter, r *http.Request, me
 		}
 	}
 	ok(w, map[string]interface{}{"requests": list})
+}
+
+// 好友申请记录：包括历史 + 我发出去的申请
+func (s *Server) handleFriendHistory(w http.ResponseWriter, r *http.Request, me int64) {
+	list, err := s.store.AllRequestsFor(me)
+	if err != nil {
+		fail(w, 500, "查询失败")
+		return
+	}
+	for _, it := range list {
+		other := it.FromID
+		if it.FromID == me {
+			other = it.ToID
+		}
+		if u, err := s.store.GetUserByID(other); err == nil {
+			u.Online = s.hub.Online(other)
+			it.Peer = u
+		}
+	}
+	ok(w, map[string]interface{}{"requests": list})
+}
+
+// 给好友设置/修改备注（传空字符串就是清掉备注）
+func (s *Server) handleFriendRemark(w http.ResponseWriter, r *http.Request, me int64) {
+	var req struct {
+		UserID int64  `json:"user_id"`
+		Remark string `json:"remark"`
+	}
+	if err := decodeJSON(r, &req); err != nil || req.UserID <= 0 || req.UserID == me {
+		fail(w, 400, "参数不对")
+		return
+	}
+	if !s.store.IsFriend(me, req.UserID) {
+		fail(w, 400, "还不是好友")
+		return
+	}
+	remark := strings.TrimSpace(req.Remark)
+	if len([]rune(remark)) > 20 {
+		remark = string([]rune(remark)[:20])
+	}
+	if err := s.store.SetFriendRemark(me, req.UserID, remark); err != nil {
+		fail(w, 500, "保存失败")
+		return
+	}
+	// 只通知我自己这边刷新（备注对方看不到）
+	s.hub.SendTo(me, Event{Type: "friend_changed", Data: map[string]interface{}{
+		"user_id": req.UserID,
+	}})
+	ok(w, map[string]interface{}{"ok": true, "remark": remark})
 }
 
 func (s *Server) handleFriendRequest(w http.ResponseWriter, r *http.Request, me int64) {
@@ -299,7 +390,7 @@ func (s *Server) handleFriendRemove(w http.ResponseWriter, r *http.Request, me i
 			"chat_id": chatID,
 		}}, 0)
 		s.hub.BroadcastChat(chatID, Event{Type: "chat_removed", Data: map[string]interface{}{
-			"chat_id":  chatID,
+			"chat_id":   chatID,
 			"by_friend": true,
 		}}, 0)
 	}

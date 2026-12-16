@@ -2,19 +2,21 @@ package main
 
 // 用户
 type User struct {
-	ID        int64  `json:"id"`
-	Username  string `json:"username"`
-	Nickname  string `json:"nickname"`
-	Avatar    string `json:"avatar"`
+	ID       int64  `json:"id"`
+	Username string `json:"username"`
+	Nickname string `json:"nickname"`
+	Avatar   string `json:"avatar"`
 	// 资料卡上的补充信息，没填就不下发
-	Age    int    `json:"age,omitempty"`
-	Region string `json:"region,omitempty"`
-	Gender string `json:"gender,omitempty"`
+	Age       int    `json:"age,omitempty"`
+	Region    string `json:"region,omitempty"`
+	Gender    string `json:"gender,omitempty"`
 	CreatedAt int64  `json:"created_at"`
 	LastSeen  int64  `json:"last_seen"`
 	// 拍一拍后缀：对方双击我头像时显示「拍了拍我的___」
 	PokeSuffix string `json:"poke_suffix,omitempty"`
-	Online    bool   `json:"online"`
+	// 好友备注名：只对设置备注的那个人下发，没设就是空
+	Remark string `json:"remark,omitempty"`
+	Online bool   `json:"online"`
 	// 账号状态：active 正常 / banned 已封禁
 	Status  string `json:"status,omitempty"`
 	IsAdmin bool   `json:"is_admin,omitempty"`
@@ -23,11 +25,11 @@ type User struct {
 	// 客户端上报的版本，只有管理面板会用到
 	AppVersion string `json:"app_version,omitempty"`
 	AppOS      string `json:"app_os,omitempty"`
-	ChatCount    int   `json:"chat_count,omitempty"`
+	ChatCount  int    `json:"chat_count,omitempty"`
 	// 邮箱：对外只给脱敏后的地址，明文留在 emailRaw 里给后端逻辑用
-	Email         string `json:"email,omitempty"`
-	EmailBound    bool   `json:"email_bound"`
-	SecureLogin   bool   `json:"secure_login"`
+	Email       string `json:"email,omitempty"`
+	EmailBound  bool   `json:"email_bound"`
+	SecureLogin bool   `json:"secure_login"`
 	// 仅管理面板返回，明文邮箱方便排查
 	AdminEmail string `json:"admin_email,omitempty"`
 
@@ -59,7 +61,7 @@ type Message struct {
 	EditedAt    int64  `json:"edited_at"`
 	// 表情回应，原样下发 JSON：{"❤️":[1],"😂":[2]}
 	Reactions string `json:"reactions,omitempty"`
-	Deleted     bool   `json:"deleted,omitempty"`
+	Deleted   bool   `json:"deleted,omitempty"`
 	// 图片/视频消息的附件信息
 	Media *Media `json:"media,omitempty"`
 	// 仅实时推送时填充，供客户端通知栏显示"谁发的"

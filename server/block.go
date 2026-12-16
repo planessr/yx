@@ -198,5 +198,6 @@ func (s *Server) handleFriendRelation(w http.ResponseWriter, r *http.Request, me
 		"friend":        s.store.IsFriend(me, peer),
 		"blocked_by_me": s.store.HasBlocked(me, peer),
 		"blocked_me":    s.store.HasBlocked(peer, me),
+		"remark":        s.store.FriendRemark(me, peer),
 	})
 }

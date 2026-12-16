@@ -28,6 +28,7 @@ dependencies:
   just_audio: ^0.10.6
   video_compress: ^3.1.4
   speech_to_text: ^7.5.0
+  lpinyin: ^2.0.3
 dev_dependencies:
   flutter_test:
     sdk: flutter
