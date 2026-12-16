@@ -250,9 +250,12 @@ func (s *Store) DeleteEmptyChats() (int64, error) {
 	// 公告频道「萤讯团队」本来就可能一条消息都没有（比如刚清过库），
 	// 以前这里只按"没有消息"判断，一清消息就把频道连同成员一起删了，
 	// 用户列表里直接消失，重新登录也找不回来。系统频道永不删。
+	// 挂着萤火虫的私聊也不删：消息清光了但会话行留着，重新开聊还是同一个 ID，
+	// 不然一发清理，萤火虫就成孤儿了
 	q := `SELECT c.id FROM chats c
 		WHERE c.type<>'broadcast'
-		AND NOT EXISTS (SELECT 1 FROM messages m WHERE m.chat_id=c.id)`
+		AND NOT EXISTS (SELECT 1 FROM messages m WHERE m.chat_id=c.id)
+		AND NOT EXISTS (SELECT 1 FROM pets p WHERE p.chat_id=c.id)`
 	rows, err := s.db.Query(q)
 	if err != nil {
 		return 0, err

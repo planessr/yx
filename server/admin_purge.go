@@ -145,18 +145,12 @@ func (s *Server) handleAdminPurgeChat(w http.ResponseWriter, r *http.Request) {
 	}
 	before := s.store.DBSize()
 
-	files, _ := s.store.MediaByChat(req.ChatID)
-	for _, f := range files {
-		s.removeMediaFile(f)
+	// 和 App 里删对话走同一套：有萤火虫的会话只清内容、保留会话行，萤火虫不丢
+	msgs, files, kept := s.purgeChat(req.ChatID)
+	deletedChats := int64(1)
+	if kept {
+		deletedChats = 0
 	}
-	res, err := s.store.db.Exec(`DELETE FROM messages WHERE chat_id=?`, req.ChatID)
-	if err != nil {
-		fail(w, 500, "删除消息失败："+err.Error())
-		return
-	}
-	msgs, _ := res.RowsAffected()
-	_, _ = s.store.db.Exec(`DELETE FROM chat_members WHERE chat_id=?`, req.ChatID)
-	_, _ = s.store.db.Exec(`DELETE FROM chats WHERE id=?`, req.ChatID)
 
 	var after int64
 	if req.Vacuum {
@@ -169,12 +163,13 @@ func (s *Server) handleAdminPurgeChat(w http.ResponseWriter, r *http.Request) {
 	if freed < 0 {
 		freed = 0
 	}
-	s.store.AddCleanupLog("manual", "chat:"+itoa64(req.ChatID), 0, msgs, 1, freed)
+	s.store.AddCleanupLog("manual", "chat:"+itoa64(req.ChatID), 0, int64(msgs), deletedChats, freed)
 	ok(w, map[string]interface{}{
 		"deleted_messages": msgs,
-		"deleted_files":    len(files),
+		"deleted_files":    files,
 		"freed_bytes":      freed,
 		"db_bytes":         after,
+		"pet_kept":         kept,
 	})
 }
 

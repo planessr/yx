@@ -151,7 +151,7 @@ func (s *Server) handleClearChat(w http.ResponseWriter, r *http.Request, me int6
 		s.hub.BroadcastChat(chatID, Event{Type: "chat_deleted", Data: map[string]interface{}{
 			"chat_id": chatID,
 		}}, 0)
-		msgs, files := s.purgeChat(chatID)
+		msgs, files, _ := s.purgeChat(chatID)
 		ok(w, map[string]interface{}{
 			"ok":       true,
 			"both":     true,

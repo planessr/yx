@@ -2,9 +2,19 @@ package main
 
 import "log"
 
-// 彻底删掉一条会话：消息、附件记录、对象存储里的对象、会话本身，一个都不留。
+// 一条会话有没有挂萤火虫（有过互动或领养记录都会在 pets 表里留一行）
+func (s *Store) HasPet(chatID int64) bool {
+	var n int
+	_ = s.db.QueryRow(`SELECT COUNT(1) FROM pets WHERE chat_id=?`, chatID).Scan(&n)
+	return n > 0
+}
+
+// 彻底删掉一条会话：消息、附件记录、对象存储里的对象，一个都不留。
 // 对象删不掉时保留那条记录，交给后台的孤儿清理再试，避免「记录没了、桶里还占着」。
-func (s *Server) purgeChat(chatID int64) (msgs int, files int) {
+// 但挂着萤火虫的会话只清内容、不删会话本身（改成双方隐藏）：
+// 萤火虫按会话 ID 存，会话行一删，重新开聊是新 ID，萤火虫就找不回来了。
+// 返回的 kept 表示会话行被保留下来（护住了萤火虫）。
+func (s *Server) purgeChat(chatID int64) (msgs int, files int, kept bool) {
 	rows, err := s.store.db.Query(`SELECT id,path,storage,kind,size,uploader_id,chat_id,message_id,
 		created_at,delivered_at,deleted_at FROM media_files
 		WHERE chat_id=? OR message_id IN (SELECT id FROM messages WHERE chat_id=?)`,
@@ -27,10 +37,18 @@ func (s *Server) purgeChat(chatID int64) (msgs int, files int) {
 		n, _ := res.RowsAffected()
 		msgs = int(n)
 	}
+	if s.store.HasPet(chatID) {
+		// 留着会话和成员，只把它从双方列表里藏起来；再发消息会自动重新出现，
+		// 重新加好友开聊也会复用这个 chat_id，萤火虫原样还在
+		now := nowMS()
+		_, _ = s.store.db.Exec(`UPDATE chat_members SET cleared_at=?, hidden_at=? WHERE chat_id=?`, now, now, chatID)
+		log.Printf("[删除会话] #%d：消息 %d 条、附件 %d 个，会话保留（萤火虫还在）", chatID, msgs, files)
+		return msgs, files, true
+	}
 	_, _ = s.store.db.Exec(`DELETE FROM chat_members WHERE chat_id=?`, chatID)
 	_, _ = s.store.db.Exec(`DELETE FROM chats WHERE id=?`, chatID)
 	log.Printf("[删除会话] #%d：消息 %d 条、附件 %d 个，会话已移除", chatID, msgs, files)
-	return msgs, files
+	return msgs, files, false
 }
 
 // 重新登录时，把「萤讯团队」这类公告频道重新放回列表：
