@@ -544,182 +544,307 @@ class _MeadowPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    final top = groundY;
-    final h = size.height - top;
-    if (h <= 4) return;
+    final bandTop = groundY;
+    final h = size.height - bandTop;
+    if (h <= 6) return;
     final w = size.width;
 
-    // 草坡：上沿是一条起伏的弧，下面由暖绿转深，托住整棵树
-    final band = Path()..moveTo(0, top + h * 0.30);
-    for (double x = 0; x <= w; x += 12) {
+    // 草皮：上沿是一条缓波，往下由绿转深
+    final carpet = Path();
+    for (double x = 0; x <= w; x += 8) {
       final y =
-          top +
-          h * 0.16 +
-          sin(x / w * 5.4 + 0.7) * h * 0.055 +
-          sin(x / 61 + 2.1) * h * 0.022;
-      band.lineTo(x, y);
+          bandTop +
+          sin(x / w * 4.6 + 0.6) * h * 0.05 +
+          sin(x / 57 + 1.4) * h * 0.02 -
+          h * 0.02;
+      if (x == 0) {
+        carpet.moveTo(x, y);
+      } else {
+        carpet.lineTo(x, y);
+      }
     }
-    band
+    carpet
       ..lineTo(w, size.height)
       ..lineTo(0, size.height)
       ..close();
     canvas.drawPath(
-      band,
+      carpet,
       Paint()
         ..shader = const LinearGradient(
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
-          colors: [Color(0xFF1B4034), Color(0xFF0D221B)],
-        ).createShader(Rect.fromLTRB(0, top, w, size.height)),
-    );
-    // 草坡上沿压一道薄薄的亮边，夜里有月光的意思
-    canvas.drawPath(
-      band,
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.3
-        ..color = const Color(0xFF3E7A56).withValues(alpha: 0.55),
+          colors: [Color(0xFF2F6749), Color(0xFF1D4635), Color(0xFF123026)],
+          stops: [0.0, 0.5, 1.0],
+        ).createShader(Rect.fromLTRB(0, bandTop - h * 0.08, w, size.height)),
     );
 
-    // 萤火虫照亮脚下一小片草
+    // 地面本身的草纹：一片一片短短的竖向细线，撑起「草坪」的密度
+    final turf = Random(6031);
+    for (var i = 0; i < 190; i++) {
+      final x = turf.nextDouble() * w;
+      final y = bandTop + h * (0.02 + turf.nextDouble() * 0.98);
+      final hh = h * (0.015 + turf.nextDouble() * 0.035);
+      final a = 0.10 + turf.nextDouble() * 0.16;
+      final lean = (turf.nextDouble() - 0.5) * hh * 1.2;
+      canvas.drawLine(
+        Offset(x, y),
+        Offset(x + lean, y - hh),
+        Paint()
+          ..strokeWidth = 1.2
+          ..strokeCap = StrokeCap.round
+          ..color = const Color(0xFF7FCF78).withValues(alpha: a),
+      );
+    }
+
+    // 上沿一道薄亮边，草坡才有厚度
+    canvas.drawPath(
+      carpet,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.4
+        ..color = const Color(0xFF74C582).withValues(alpha: 0.16),
+    );
+
+    // 萤火虫脚下那片柔光（弱一点，别糊成一块黄油）
     final glow = Rect.fromCenter(
-      center: Offset(cx, top + h * 0.42),
+      center: Offset(cx, bandTop + h * 0.08),
       width: base * 1.15,
-      height: h * 0.9,
+      height: h * 0.42,
     );
     canvas.drawOval(
       glow,
       Paint()
-        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 16)
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 22)
         ..shader = RadialGradient(
           colors: [
-            kBrand.withValues(alpha: 0.16 * bright),
+            kBrand.withValues(alpha: 0.09 * bright),
             kBrand.withValues(alpha: 0),
           ],
         ).createShader(glow),
     );
 
-    final rnd = Random(20240607);
-    final back = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeCap = StrokeCap.round;
-    final front = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeCap = StrokeCap.round;
+    // 三排草：矮而宽的草簇，像真的草皮，不是一丛丛插着的针
+    _row(
+      canvas,
+      size,
+      bandTop: bandTop,
+      h: h,
+      rootMin: 0.00,
+      rootMax: 0.28,
+      hMin: 0.12,
+      hMax: 0.24,
+      bladeW: 2.0,
+      from: const Color(0xFF2C6146),
+      to: const Color(0xFF47885A),
+      clumps: 26,
+      per: const [3, 5],
+      seed: 11,
+    );
+    _row(
+      canvas,
+      size,
+      bandTop: bandTop,
+      h: h,
+      rootMin: 0.16,
+      rootMax: 0.62,
+      hMin: 0.15,
+      hMax: 0.28,
+      bladeW: 2.9,
+      from: const Color(0xFF3F8354),
+      to: const Color(0xFF69B565),
+      clumps: 22,
+      per: const [3, 5],
+      seed: 29,
+    );
+    _row(
+      canvas,
+      size,
+      bandTop: bandTop,
+      h: h,
+      rootMin: 0.40,
+      rootMax: 1.02,
+      hMin: 0.20,
+      hMax: 0.34,
+      bladeW: 3.8,
+      from: const Color(0xFF77C86F),
+      to: const Color(0xFFA6E086),
+      clumps: 16,
+      per: const [2, 4],
+      seed: 43,
+    );
 
-    // 后排：矮一点、偏暗，铺满整条坡
-    back.strokeWidth = 1.6;
-    for (var i = 0; i < 44; i++) {
-      final x = rnd.nextDouble() * w;
-      final hh = h * (0.16 + rnd.nextDouble() * 0.16);
-      final y = top + h * (0.24 + rnd.nextDouble() * 0.32);
-      back.color = const Color(0xFF25503A).withValues(alpha: 0.85);
-      _blade(canvas, back, x, y, hh, (rnd.nextDouble() - 0.5) * hh * 0.9, i);
-    }
+    _flowers(canvas, size, bandTop, h);
+    _sparkles(canvas, size, bandTop, h);
 
-    // 前排：长一点、亮一点，风一吹一片一片地倒
-    front.strokeWidth = 2.1;
-    for (var i = 0; i < 26; i++) {
-      final x = rnd.nextDouble() * w;
-      final hh = h * (0.30 + rnd.nextDouble() * 0.28);
-      final y = top + h * (0.55 + rnd.nextDouble() * 0.45);
-      front.color = Color.lerp(
-        const Color(0xFF3C7A52),
-        const Color(0xFF6FBF74),
-        rnd.nextDouble(),
-      )!.withValues(alpha: 0.9);
-      _blade(
-        canvas,
-        front,
-        x,
-        y,
-        hh,
-        (rnd.nextDouble() - 0.5) * hh * 1.2,
-        i + 60,
-      );
-    }
+    // 最底下一层压暗，草坡才有深度，不会一片死绿
+    final vig = Rect.fromLTRB(0, bandTop + h * 0.55, w, size.height);
+    canvas.drawRect(
+      vig,
+      Paint()
+        ..shader = LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [
+            const Color(0xFF06120D).withValues(alpha: 0),
+            const Color(0xFF06120D).withValues(alpha: 0.42),
+          ],
+        ).createShader(vig),
+    );
+  }
 
-    // 几朵小花：茎 + 花瓣 + 花心
-    const petals = [Color(0xFFF3AFC5), Color(0xFFF7E7C8), Color(0xFFEFD87A)];
-    for (var i = 0; i < 9; i++) {
-      final x = rnd.nextDouble() * w;
-      final y = top + h * (0.62 + rnd.nextDouble() * 0.3);
-      final hh = h * (0.14 + rnd.nextDouble() * 0.12);
-      final phase = rnd.nextDouble() * 6.28;
-      final sway = sin(t * 1.05 + phase) * hh * 0.16;
-      final head = Offset(x + sway, y - hh);
-      canvas.drawPath(
-        Path()
-          ..moveTo(x, y)
-          ..quadraticBezierTo(x + sway * 0.5, y - hh * 0.55, head.dx, head.dy),
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 1.4
-          ..strokeCap = StrokeCap.round
-          ..color = const Color(0xFF3E7A52).withValues(alpha: 0.9),
-      );
-      final col = petals[i % petals.length];
-      final r = h * 0.026 + 1.4;
-      for (var k = 0; k < 5; k++) {
-        final a = k * 2 * pi / 5 + t * 0.12;
-        canvas.drawCircle(
-          Offset(head.dx + cos(a) * r, head.dy + sin(a) * r * 0.9),
-          r * 0.82,
-          Paint()..color = col.withValues(alpha: 0.92),
+  /// 一排草：撒簇心，每簇长 3~5 根，长短朝向都不一样
+  void _row(
+    Canvas canvas,
+    Size size, {
+    required double bandTop,
+    required double h,
+    required double rootMin,
+    required double rootMax,
+    required double hMin,
+    required double hMax,
+    required double bladeW,
+    required Color from,
+    required Color to,
+    required int clumps,
+    required List<int> per,
+    required int seed,
+  }) {
+    final rnd = Random(seed);
+    final w = size.width;
+    for (var c = 0; c < clumps; c++) {
+      final cxp = w * (c + 0.5) / clumps + (rnd.nextDouble() - 0.5) * w * 0.05;
+      final cy =
+          bandTop + h * (rootMin + rnd.nextDouble() * (rootMax - rootMin));
+      final n = per[0] + rnd.nextInt(per[1] - per[0] + 1);
+      for (var i = 0; i < n; i++) {
+        final x = cxp + (rnd.nextDouble() - 0.5) * w * 0.05;
+        final y = cy + rnd.nextDouble() * h * 0.045;
+        final hh = h * (hMin + rnd.nextDouble() * (hMax - hMin));
+        final lean = (rnd.nextDouble() - 0.5) * hh * 0.8;
+        final phase = rnd.nextDouble() * 6.28;
+        final col = Color.lerp(from, to, rnd.nextDouble())!;
+        _blade(
+          canvas,
+          x,
+          y,
+          hh,
+          lean,
+          bladeW * (0.75 + rnd.nextDouble() * 0.6),
+          phase,
+          col,
         );
       }
-      canvas.drawCircle(
-        head,
-        r * 0.62,
-        Paint()..color = const Color(0xFFF6D461),
-      );
     }
+  }
 
-    // 地面上的小闪光：像露水和鳞粉，一闪一闪
-    for (var i = 0; i < 16; i++) {
-      final x = rnd.nextDouble() * w;
-      final y = top + h * (0.2 + rnd.nextDouble() * 0.78);
-      final tw = (sin(t * 2.4 + i * 1.7) + 1) / 2;
-      final a = (0.15 + 0.75 * pow(tw, 3)) * bright;
-      if (a <= 0.03) continue;
-      final r = 0.9 + 1.5 * tw;
+  /// 一根草叶：根部有宽度、往上收成尖，整根跟着风弯
+  void _blade(
+    Canvas canvas,
+    double x,
+    double y,
+    double hh,
+    double lean,
+    double bw,
+    double phase,
+    Color col,
+  ) {
+    final sway = sin(t * (1.05 + (phase % 1) * 0.35) + phase) * hh * 0.10;
+    final tipX = x + lean + sway;
+    final tipY = y - hh;
+    final midX = x + lean * 0.32 + sway * 0.5;
+    final midY = y - hh * 0.56;
+    final path = Path()
+      ..moveTo(x - bw, y)
+      ..quadraticBezierTo(midX - bw * 0.52, midY, tipX, tipY)
+      ..quadraticBezierTo(midX + bw * 0.52, midY, x + bw, y)
+      ..close();
+    canvas.drawPath(path, Paint()..color = col);
+  }
+
+  void _flowers(Canvas canvas, Size size, double bandTop, double h) {
+    final rnd = Random(9182);
+    final w = size.width;
+    const palette = [
+      Color(0xFFF7B3CB),
+      Color(0xFFFBEBCB),
+      Color(0xFFF4D96E),
+      Color(0xFFC6A4F2),
+    ];
+    // 三小丛，每丛两三朵，别均匀撒
+    for (var c = 0; c < 4; c++) {
+      final cxp = w * (0.16 + rnd.nextDouble() * 0.66);
+      final n = 2 + rnd.nextInt(2);
+      for (var i = 0; i < n; i++) {
+        final x = (cxp + (i - n / 2) * (w * 0.035 + rnd.nextDouble() * 10))
+            .clamp(10.0, w - 10.0);
+        final y = bandTop + h * (0.50 + rnd.nextDouble() * 0.40);
+        final hh = h * (0.15 + rnd.nextDouble() * 0.11);
+        final phase = rnd.nextDouble() * 6.28;
+        final sway = sin(t * 1.05 + phase) * hh * 0.12;
+        final head = Offset(x + sway, y - hh);
+        canvas.drawPath(
+          Path()
+            ..moveTo(x, y)
+            ..quadraticBezierTo(
+              x + sway * 0.4,
+              y - hh * 0.55,
+              head.dx,
+              head.dy,
+            ),
+          Paint()
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 2.0
+            ..strokeCap = StrokeCap.round
+            ..color = const Color(0xFF4E9760).withValues(alpha: 0.95),
+        );
+        final col = palette[(c + i) % palette.length];
+        final r = 3.8 + rnd.nextDouble() * 1.4;
+        canvas.drawCircle(
+          head,
+          r * 3.0,
+          Paint()
+            ..color = col.withValues(alpha: 0.20)
+            ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 6),
+        );
+        for (var k = 0; k < 5; k++) {
+          final a = k * 2 * pi / 5 + phase * 0.25;
+          canvas.drawCircle(
+            Offset(head.dx + cos(a) * r, head.dy + sin(a) * r * 0.94),
+            r * 0.74,
+            Paint()..color = col,
+          );
+        }
+        canvas.drawCircle(
+          head,
+          r * 0.52,
+          Paint()..color = const Color(0xFFF8E27B),
+        );
+      }
+    }
+  }
+
+  void _sparkles(Canvas canvas, Size size, double bandTop, double h) {
+    final rnd = Random(5521);
+    for (var i = 0; i < 13; i++) {
+      final x = rnd.nextDouble() * size.width;
+      final y = bandTop + h * (0.18 + rnd.nextDouble() * 0.8);
+      final tw = (sin(t * 2.1 + i * 1.9) + 1) / 2;
+      final a = (0.1 + 0.8 * pow(tw, 4)) * bright;
+      if (a <= 0.04) continue;
+      final r = 0.6 + 1.1 * tw;
       canvas.drawCircle(
         Offset(x, y),
-        r * 2.6,
+        r * 3.2,
         Paint()
-          ..color = const Color(0xFFEAFBD0).withValues(alpha: a * 0.22)
+          ..color = const Color(0xFFEAFBD0).withValues(alpha: a * 0.2)
           ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 3),
       );
       canvas.drawCircle(
         Offset(x, y),
         r,
-        Paint()..color = const Color(0xFFF2FFDF).withValues(alpha: a),
+        Paint()..color = const Color(0xFFF6FFE6).withValues(alpha: a),
       );
     }
-  }
-
-  /// 一根草：从根部往上收，wind 越靠上越明显
-  void _blade(
-    Canvas canvas,
-    Paint paint,
-    double x,
-    double y,
-    double hh,
-    double lean,
-    int seed,
-  ) {
-    final sway = sin(t * (1.1 + (seed % 5) * 0.09) + seed * 0.7) * hh * 0.13;
-    canvas.drawPath(
-      Path()
-        ..moveTo(x, y)
-        ..quadraticBezierTo(
-          x + lean * 0.35 + sway * 0.35,
-          y - hh * 0.6,
-          x + lean + sway,
-          y - hh,
-        ),
-      paint,
-    );
   }
 
   @override
