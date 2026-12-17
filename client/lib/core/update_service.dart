@@ -57,6 +57,47 @@ class UpdateInfo {
   }
 }
 
+/// 版本流水里的一条（服务端 /api/v1/app/history 下发）
+class ReleaseRow {
+  final String version;
+  final String date;
+  final String sha;
+  final List<String> notes;
+  final int size;
+
+  const ReleaseRow({
+    required this.version,
+    required this.date,
+    required this.sha,
+    required this.notes,
+    required this.size,
+  });
+
+  String get sizeText {
+    if (size <= 0) return '';
+    final mb = size / 1024 / 1024;
+    return '${mb.toStringAsFixed(1)} MB';
+  }
+
+  /// 提交哈希只露前 7 位，后面那一长串没意义
+  String get short {
+    if (version.isEmpty) return '未知';
+    return version.length > 7 ? version.substring(0, 7) : version;
+  }
+
+  static ReleaseRow? fromJson(Map<String, dynamic> j) {
+    final v = (j['version'] ?? '').toString();
+    if (v.isEmpty) return null;
+    return ReleaseRow(
+      version: v,
+      date: (j['date'] ?? '').toString(),
+      sha: (j['sha'] ?? '').toString(),
+      notes: (j['notes'] as List?)?.map((e) => e.toString()).toList() ?? [],
+      size: (j['size'] as num?)?.toInt() ?? 0,
+    );
+  }
+}
+
 /// 一个加速源的实测结果
 class MirrorSpeed {
   final String url;
@@ -108,6 +149,37 @@ class UpdateService {
     return info;
   }
 
+  /// 问服务端要版本流水，页面照着画时间线。
+  /// 服务端还没这个接口（旧服务端）就返回空表，页面自己退化成只显示最新一版
+  static Future<List<ReleaseRow>> history() async {
+    try {
+      final res = await http
+          .get(Uri.parse('${AppState.currentServer}/api/v1/app/history'))
+          .timeout(const Duration(seconds: 8));
+      if (res.statusCode != 200) return const [];
+      final body = jsonDecode(utf8.decode(res.bodyBytes));
+      final raw = (body is Map && body['ok'] == true && body['data'] is Map)
+          ? body['data']
+          : body;
+      if (raw is! Map) return const [];
+      final items = raw['items'];
+      if (items is! List) return const [];
+      final out = <ReleaseRow>[];
+      for (final e in items) {
+        if (e is Map) {
+          final row = ReleaseRow.fromJson(Map<String, dynamic>.from(e));
+          if (row != null) out.add(row);
+        }
+      }
+      return out;
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  /// 不管新旧，只要服务端发过版就返回那一版（更新页要拿它当「最新版本」）
+  static Future<UpdateInfo?> latest() => _manifest();
+
   /// 只问自家服务端 /api/v1/version，失败就是失败，不去 GitHub 兜底
   static Future<UpdateInfo?> _manifest() async {
     try {
@@ -124,13 +196,13 @@ class UpdateService {
       return UpdateInfo(
         version: (data['version'] ?? '').toString(),
         date: (data['date'] ?? '').toString(),
-        notes: (data['notes'] as List?)
-                ?.map((e) => e.toString())
-                .toList() ??
+        notes:
+            (data['notes'] as List?)?.map((e) => e.toString()).toList() ??
             const <String>[],
         size: (data['size'] as num?)?.toInt() ?? 0,
         apk: (data['apk'] ?? 'yingxun.apk').toString(),
-        mirrors: (data['mirrors'] as List?)
+        mirrors:
+            (data['mirrors'] as List?)
                 ?.map((e) => e.toString())
                 .where((u) => u.startsWith('http'))
                 .toList() ??
@@ -170,12 +242,14 @@ class UpdateService {
         sw.stop();
         // 只回来几十 KB 的多半是错误页，当它不可用
         if (got >= 64 * 1024 && sw.elapsedMilliseconds > 0) {
-          results.add(MirrorSpeed(
-            url,
-            got * 1000 / sw.elapsedMilliseconds,
-            rangeOk || res.statusCode == 200,
-            got,
-          ));
+          results.add(
+            MirrorSpeed(
+              url,
+              got * 1000 / sw.elapsedMilliseconds,
+              rangeOk || res.statusCode == 200,
+              got,
+            ),
+          );
         }
       } catch (_) {
         // 这个源不通，直接丢掉
@@ -230,7 +304,11 @@ class UpdateService {
         // 第一条是自家服务器：如果它本地还没缓存，会先自己去拉一份，
         // 这一步可能要几十秒，所以给它更长的等待时间
         await _downloadOne(
-          urls[i], dest, total, onProgress, isCancelled,
+          urls[i],
+          dest,
+          total,
+          onProgress,
+          isCancelled,
           firstByteTimeout: i == 0
               ? const Duration(seconds: 90)
               : const Duration(seconds: 30),
@@ -277,7 +355,11 @@ class UpdateService {
           final now = DateTime.now();
           final ms = now.difference(lastTick).inMilliseconds;
           if (ms >= 300) {
-            onProgress(got, expect > 0 ? expect : got, (got - lastBytes) * 1000 / ms);
+            onProgress(
+              got,
+              expect > 0 ? expect : got,
+              (got - lastBytes) * 1000 / ms,
+            );
             lastTick = now;
             lastBytes = got;
           }
@@ -311,7 +393,9 @@ class UpdateService {
   /// 交给系统安装
   static Future<bool> install(File apk) async {
     try {
-      final r = await _channel.invokeMethod<bool>('installApk', {'path': apk.path});
+      final r = await _channel.invokeMethod<bool>('installApk', {
+        'path': apk.path,
+      });
       return r ?? false;
     } catch (_) {
       return false;

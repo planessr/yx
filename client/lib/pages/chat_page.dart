@@ -21,6 +21,7 @@ import '../core/app_state.dart';
 import '../core/native_bridge.dart';
 import '../core/call_manager.dart' show CallState;
 import '../core/theme.dart';
+import '../core/rich_mark.dart';
 import '../core/yx_emoji.dart';
 import '../models/models.dart';
 import '../utils/time_text.dart';
@@ -38,6 +39,7 @@ import '../widgets/quoted_bubble.dart';
 import '../widgets/poke_line.dart';
 import '../widgets/location_card.dart';
 import '../widgets/game_invite.dart';
+import 'update_page.dart';
 import '../widgets/pet_floating.dart';
 import '../widgets/reaction_chips.dart';
 
@@ -555,13 +557,32 @@ class _ChatPageState extends State<ChatPage> {
     );
   }
 
+  /// 这台手机认得的所有消息类型。表里没有的，说明对方用着更新的版本
+  static const _knownTypes = {
+    'text',
+    'image',
+    'video',
+    'file',
+    'audio',
+    'location',
+    'call',
+    'sticker',
+    'poke',
+    'system',
+    'sys',
+  };
+
   Widget _bubble(Message m, Chat chat) {
+    if (!_knownTypes.contains(m.type)) return _tooOldBubble(m, chat);
     if (m.type == 'call') return _callTile(m);
     if (m.type == 'sticker') return _stickerBubble(m);
     if (m.type == 'poke') return _pokeTile(m, chat);
     if (m.type == 'text') {
       final game = gameOfInvite(m.text);
       if (game != null) return _inviteBubble(m, chat, game);
+      // 任何这台手机不认识的卡片（以后的玩法、新卡片都算）都走升级提示，
+      // 宁可提示一句人话，也不要把标记当正文糊上去
+      if (hasUnknownCard(m.text)) return _tooOldBubble(m, chat);
     }
     final mine = m.senderId == widget.app.me?.id;
     final peerRead = widget.app.peerLastRead[chat.id] ?? 0;
@@ -702,7 +723,8 @@ class _ChatPageState extends State<ChatPage> {
   /// 聊天里的游戏邀请卡：点一下直接进这局
   Widget _inviteBubble(Message m, Chat chat, String game) {
     final meta = GameMeta.of(game);
-    if (meta == null) return const SizedBox.shrink();
+    // 不认识的卡片：对方用的版本比我这台手机新，先让我升级再去玩
+    if (meta == null) return _tooOldBubble(m, chat);
     final mine = m.senderId == widget.app.me?.id;
     final peer = chat.peer;
     final peerName = peer?.nickname ?? chat.title;
@@ -746,6 +768,88 @@ class _ChatPageState extends State<ChatPage> {
             name: widget.app.me?.nickname ?? '我',
             id: widget.app.me?.id ?? 0,
             size: size,
+            avatar: widget.app.me?.avatar ?? '',
+          ),
+        ],
+      ],
+    );
+  }
+
+  /// 收到一张这个版本还不认识的游戏卡：原文照显示，点一下直接提示升级
+  Widget _tooOldBubble(Message m, Chat chat) {
+    final mine = m.senderId == widget.app.me?.id;
+    final peer = chat.peer;
+    final fg = Yx.fg(context);
+    final dim = Yx.dim(context);
+    final line = stripCardMarks(m.text);
+    return Row(
+      mainAxisAlignment: mine ? MainAxisAlignment.end : MainAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.end,
+      children: [
+        if (!mine) ...[
+          UserAvatar(
+            name: peer?.nickname ?? chat.title,
+            id: peer?.id ?? chat.id,
+            size: 30,
+            avatar: peer?.avatar ?? '',
+          ),
+          const SizedBox(width: 6),
+        ],
+        Flexible(
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxWidth: MediaQuery.of(context).size.width * 0.70,
+            ),
+            child: GestureDetector(
+              onTap: () => showVersionTooOld(context, what: '这个游戏'),
+              behavior: HitTestBehavior.opaque,
+              child: Container(
+                padding: const EdgeInsets.fromLTRB(13, 11, 13, 12),
+                decoration: BoxDecoration(
+                  color: Yx.bubbleIn(context),
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(
+                    color: const Color(0xFFF5C542).withValues(alpha: 0.45),
+                  ),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        const Icon(
+                          Icons.videogame_asset_off_rounded,
+                          size: 16,
+                          color: Color(0xFFF5C542),
+                        ),
+                        const SizedBox(width: 6),
+                        Text(
+                          line.isEmpty ? '游戏邀请' : line,
+                          style: TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w600,
+                            color: fg,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 7),
+                    Text(
+                      '你的版本过低，请更新。',
+                      style: TextStyle(fontSize: 12.5, color: dim),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+        if (mine) ...[
+          const SizedBox(width: 6),
+          UserAvatar(
+            name: widget.app.me?.nickname ?? '我',
+            id: widget.app.me?.id ?? 0,
+            size: 30,
             avatar: widget.app.me?.avatar ?? '',
           ),
         ],

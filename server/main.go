@@ -141,6 +141,7 @@ func main() {
 
 	mux.HandleFunc("GET /download/{name}", srv.handleDownloadApk)
 	mux.HandleFunc("GET /api/v1/version", srv.handleVersion)
+	mux.HandleFunc("GET /api/v1/app/history", srv.handleAppHistory)
 	// 客户端上传前先问一句能传多大，别自己写死
 	mux.HandleFunc("GET /api/v1/limits", func(w http.ResponseWriter, r *http.Request) {
 		ok(w, srv.store.UploadLimits())

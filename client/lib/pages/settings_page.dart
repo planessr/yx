@@ -8,7 +8,7 @@ import '../core/update_service.dart';
 import '../core/theme.dart';
 import '../widgets/link_status.dart';
 import '../widgets/settings_tiles.dart';
-import '../widgets/update_dialog.dart';
+import 'update_page.dart';
 import '../widgets/user_avatar.dart';
 import 'notification_page.dart';
 import 'account_security_page.dart';
@@ -78,14 +78,11 @@ class _SettingsPageState extends State<SettingsPage> {
     });
   }
 
-  /// 发现新版本时点这一行才打开详情，没发现就再查一次
+  /// 点这一行进「版本与更新」：当前版本、最新版本、历史版本都在这页
   void _onTapUpdate() {
     if (_upd == _UpdState.checking) return;
-    if (_upd == _UpdState.found && _updInfo != null) {
-      showUpdateDialog(context, _updInfo!, manual: true);
-      return;
-    }
-    _checkUpdate();
+    Navigator.of(context)
+        .push(MaterialPageRoute(builder: (_) => const UpdatePage()));
   }
 
   String get _updateSubtitle {

@@ -190,6 +190,11 @@ func (s *Server) handleAdminReleaseMeta(w http.ResponseWriter, r *http.Request) 
 	s.store.SetSetting("release_version", v)
 	s.store.SetSetting("release_notes", req.Notes)
 	s.store.SetSetting("release_date", time.Now().Format("2006-01-02 15:04"))
+	s.appendReleaseHistory(releaseHistoryItem{
+		Version: v,
+		Notes:   splitNotes(req.Notes),
+		Sha:     s.store.GetSetting("release_sha"),
+	})
 
 	manifestMu.Lock()
 	manifestCache = nil
@@ -544,8 +549,80 @@ func (s *Server) releaseCDNURL() string {
 	return apkObj.DownloadURL(key, 45*time.Minute)
 }
 
+// 版本流水的一条
+type releaseHistoryItem struct {
+	Version string   `json:"version"`
+	Date    string   `json:"date"`
+	Notes   []string `json:"notes"`
+	Size    int64    `json:"size"`
+	Sha     string   `json:"sha"`
+}
+
+// 每发一版往流水里压一条，客户端「版本与更新」页照着它画时间线。
+// 同一个版本重复发（换了个包）就顶掉旧的，只留最新那条。
+func (s *Server) appendReleaseHistory(it releaseHistoryItem) {
+	if it.Version == "" {
+		return
+	}
+	if it.Date == "" {
+		it.Date = time.Now().Format("2006-01-02 15:04")
+	}
+	var list []releaseHistoryItem
+	if raw := s.store.GetSetting("release_history"); raw != "" {
+		_ = json.Unmarshal([]byte(raw), &list)
+	}
+	out := []releaseHistoryItem{it}
+	for _, old := range list {
+		if old.Version == it.Version {
+			continue
+		}
+		out = append(out, old)
+		if len(out) >= 40 {
+			break
+		}
+	}
+	if b, err := json.Marshal(out); err == nil {
+		s.store.SetSetting("release_history", string(b))
+	}
+}
+
+// GET /api/v1/app/history  版本历史（公开，客户端更新页直接用）
+func (s *Server) handleAppHistory(w http.ResponseWriter, r *http.Request) {
+	var items []releaseHistoryItem
+	if raw := s.store.GetSetting("release_history"); raw != "" {
+		_ = json.Unmarshal([]byte(raw), &items)
+	}
+	// 当前托管版本没进流水（老版本发布的）也补在第一条，页面才完整
+	if rel := s.hostedRelease(); rel != nil {
+		found := false
+		for _, it := range items {
+			if it.Version == rel.Version {
+				found = true
+				break
+			}
+		}
+		if !found {
+			items = append([]releaseHistoryItem{{
+				Version: rel.Version,
+				Date:    rel.Date,
+				Notes:   rel.Notes,
+				Size:    rel.Size,
+				Sha:     rel.Sha,
+			}}, items...)
+		}
+	}
+	ok(w, map[string]interface{}{"items": items})
+}
+
 // 落库并作废清单缓存
 func (s *Server) saveRelease(version, notes, apkSha, key string, size int64) {
+	s.appendReleaseHistory(releaseHistoryItem{
+		Version: version,
+		Date:    time.Now().Format("2006-01-02 15:04"),
+		Notes:   splitNotes(notes),
+		Size:    size,
+		Sha:     apkSha,
+	})
 	s.store.SetSetting("release_version", version)
 	s.store.SetSetting("release_notes", notes)
 	s.store.SetSetting("release_date", time.Now().Format("2006-01-02 15:04"))

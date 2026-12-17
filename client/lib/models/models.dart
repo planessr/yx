@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import '../core/call_record.dart';
 import '../core/game_invite_mark.dart';
+import '../core/rich_mark.dart';
 
 class User {
   final int id;
@@ -304,6 +305,9 @@ class Message {
     if (type == 'text') {
       final inv = inviteSummary(text);
       if (inv != null) return inv;
+      if (hasUnknownCard(text)) return '〔请更新版本查看〕';
+      final plain = stripCardMarks(text);
+      if (plain != text) return plain.isEmpty ? '〔新卡片〕' : plain;
     }
     if (type == 'image') return '[图片]';
     if (type == 'video') return '[视频]';
