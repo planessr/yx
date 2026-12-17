@@ -75,7 +75,10 @@ object Sfx {
         }
     }
 
-    private val NAMES = listOf("jump", "pass", "fall", "save", "lose", "rope")
+    private val NAMES = listOf(
+        "jump", "pass", "fall", "save", "lose", "rope",
+        "dice", "step", "good", "bad", "trap", "task", "win", "restart"
+    )
 
     // ---------------------------------------------------------------- 合成
 
@@ -112,6 +115,65 @@ object Sfx {
 
         // 绳子划过空气，很轻
         "rope" -> whoosh(250, 0.34f, 1500f)
+
+        // 骰子落桌：几下叠在一起的清脆木声
+        "dice" -> mix(
+            place(noise(35, 0.42f, 22f, 2600f), 0, 620),
+            place(noise(30, 0.34f, 24f, 2200f), 90, 620),
+            place(noise(30, 0.30f, 24f, 2400f), 180, 620),
+            place(noise(26, 0.26f, 26f, 2800f), 270, 620),
+            place(noise(22, 0.22f, 28f, 3000f), 360, 620),
+            place(bell(1320f, 60, 0.22f), 470, 620),
+            place(bell(1760f, 70, 0.18f), 490, 620)
+        )
+
+        // 走一格：很轻的一下
+        "step" -> mix(
+            place(sweep(720f, 520f, 70, 0.30f, 7f), 0, 90),
+            place(noise(40, 0.12f, 22f, 3200f), 0, 90)
+        )
+
+        // 前进 / 好事：两个音往上
+        "good" -> mix(
+            place(bell(784f, 180, 0.30f), 0, 420),
+            place(bell(1047f, 240, 0.28f), 110, 420)
+        )
+
+        // 后退 / 倒霉：两个音往下
+        "bad" -> mix(
+            place(sweep(620f, 480f, 150, 0.34f, 3.5f), 0, 400),
+            place(sweep(480f, 360f, 200, 0.34f, 3.0f), 140, 400)
+        )
+
+        // 踩到陷阱：闷响 + 低音
+        "trap" -> mix(
+            place(sweep(190f, 70f, 220, 0.55f, 4.0f), 0, 460),
+            place(noise(160, 0.26f, 10f, 700f), 0, 460),
+            place(sweep(160f, 110f, 260, 0.28f, 3.0f), 180, 460)
+        )
+
+        // 指令格：温柔的小铃铛琶音
+        "task" -> mix(
+            place(bell(880f, 200, 0.24f), 0, 560),
+            place(bell(1175f, 220, 0.22f), 90, 560),
+            place(bell(1568f, 260, 0.20f), 180, 560)
+        )
+
+        // 回到起点：一路往下滑
+        "restart" -> mix(
+            place(sweep(660f, 180f, 420, 0.42f, 2.4f), 0, 560),
+            place(noise(200, 0.16f, 8f, 1100f), 100, 560)
+        )
+
+        // 胜利：明亮的小号角
+        "win" -> mix(
+            place(bell(523f, 200, 0.34f), 0, 1200),
+            place(bell(659f, 200, 0.34f), 120, 1200),
+            place(bell(784f, 220, 0.34f), 240, 1200),
+            place(bell(1047f, 460, 0.40f), 370, 1200),
+            place(bell(1319f, 520, 0.26f), 520, 1200),
+            place(bell(1568f, 620, 0.22f), 640, 1200)
+        )
 
         else -> FloatArray(0)
     }

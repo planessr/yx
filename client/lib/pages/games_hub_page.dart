@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../core/app_state.dart';
 import '../core/theme.dart';
 import '../models/models.dart';
+import 'dice_game_page.dart';
 import 'rope_game_page.dart';
 
 /// 游戏中心：加号里点「游戏」进来的二级页面。
@@ -41,6 +42,20 @@ class _GamesHubPageState extends State<GamesHubPage> {
     );
   }
 
+  void _openDice() {
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => DiceGamePage(
+          app: widget.app,
+          chatId: widget.chat.id,
+          peerId: widget.chat.peer?.id ?? 0,
+          myName: widget.app.me?.nickname ?? '我',
+          peerName: widget.peerName,
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final dark = Yx.dark(context);
@@ -68,6 +83,16 @@ class _GamesHubPageState extends State<GamesHubPage> {
             onTap: _openRope,
           ),
           const SizedBox(height: 11),
+          _gameCard(
+            dark: dark,
+            title: '掷骰子大冒险',
+            desc: '轮流掷骰子走格，踩陷阱、做任务，先到终点赢',
+            tag: '情侣 · 实时',
+            badge: null,
+            accent: const Color(0xFFF48FB1),
+            kind: _ArtKind.dice,
+            onTap: _openDice,
+          ),
           const SizedBox(height: 24),
           _sectionTitle(dark, '还在做'),
           const SizedBox(height: 10),
@@ -292,7 +317,7 @@ class _GamesHubPageState extends State<GamesHubPage> {
   }
 }
 
-enum _ArtKind { rope, firefly, stone, brush }
+enum _ArtKind { rope, firefly, stone, brush, dice }
 
 /// 卡片左边的插画：都是现画的，跟着卡片走
 class _CardArt extends CustomPainter {
@@ -394,6 +419,32 @@ class _CardArt extends CustomPainter {
             Offset((23 + i * 10) * s, 30 * s),
             4.2 * s,
             Paint()..color = accent.withValues(alpha: 0.4),
+          );
+        }
+        break;
+
+      case _ArtKind.dice:
+        // 一个圆角骰子，带三个点
+        final rect = RRect.fromRectAndRadius(
+          Rect.fromCenter(center: c, width: 26 * s, height: 26 * s),
+          Radius.circular(6 * s),
+        );
+        canvas.drawRRect(
+          rect,
+          Paint()
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 2.2 * s
+            ..color = accent,
+        );
+        for (final off in const [
+          Offset(-5.5, -5.5),
+          Offset(0, 0),
+          Offset(5.5, 5.5),
+        ]) {
+          canvas.drawCircle(
+            Offset(c.dx + off.dx * s, c.dy + off.dy * s),
+            2.3 * s,
+            Paint()..color = accent,
           );
         }
         break;
