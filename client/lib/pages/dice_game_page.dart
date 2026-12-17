@@ -7,17 +7,19 @@ import 'package:just_audio/just_audio.dart';
 import '../core/app_state.dart';
 import '../core/native_bridge.dart';
 import '../core/theme.dart';
+import '../widgets/user_avatar.dart';
 
-/// 双人「掷骰子大冒险」：情侣蛇形棋盘。
+/// 双人「掷骰子大冒险」：一局 30 格的礼盒棋盘。
 ///
-/// 30 格，轮流掷 1–6 走格；踩到前进/后退/回起点/陷阱/指令格会触发对应事件。
-/// 对局不落库，动作通过现有的 gameRelay 长连接同步给对方，进页面先握手 ready。
+/// 每局开局随机铺礼盒：前进、后退、回起点、陷阱、互动任务。
+/// 走到哪一格，那只礼盒就晃一下，然后开盒、出内容。
 class DiceGamePage extends StatefulWidget {
   const DiceGamePage({
     super.key,
     required this.app,
     required this.chatId,
     required this.peerId,
+    required this.peerAvatar,
     required this.myName,
     required this.peerName,
   });
@@ -25,6 +27,7 @@ class DiceGamePage extends StatefulWidget {
   final AppState app;
   final int chatId;
   final int peerId;
+  final String peerAvatar;
   final String myName;
   final String peerName;
 
@@ -32,63 +35,46 @@ class DiceGamePage extends StatefulWidget {
   State<DiceGamePage> createState() => _DiceGamePageState();
 }
 
-enum _TileKind { start, end, none, forward, back, restart, trap, task }
-
-class _Tile {
-  const _Tile(
-    this.kind, {
-    this.delta = 0,
-    this.label = '',
-    this.emoji = '',
-    this.task = '',
-  });
-
-  final _TileKind kind;
-  final int delta;
-  final String label;
-  final String emoji;
-  final String task;
+/// 格子类型
+class _T {
+  static const none = 0;
+  static const forward = 1;
+  static const back = 2;
+  static const restart = 3;
+  static const trap = 4;
+  static const task = 5;
+  static const end = 8;
+  static const start = 9;
 }
 
 const int _kEnd = 29;
-const int _kCols = 6;
-const int _kRows = 5;
 
-const List<_Tile> _kTiles = [
-  _Tile(_TileKind.start, label: '起点', emoji: '🚩'),
-  _Tile(_TileKind.none),
-  _Tile(_TileKind.forward, delta: 2, label: '前进+2', emoji: '🚀'),
-  _Tile(_TileKind.task, label: '指令', emoji: '💌', task: '让对方叫你一声老公'),
-  _Tile(_TileKind.none),
-  _Tile(_TileKind.back, delta: 2, label: '后退-2', emoji: '💧'),
-  _Tile(_TileKind.trap, label: '陷阱', emoji: '🪤'),
-  _Tile(_TileKind.none),
-  _Tile(_TileKind.forward, delta: 3, label: '前进+3', emoji: '🚀'),
-  _Tile(_TileKind.task, label: '指令', emoji: '💌', task: '让对方叫你一声老婆'),
-  _Tile(_TileKind.none),
-  _Tile(_TileKind.none),
-  _Tile(_TileKind.restart, label: '回起点', emoji: '🕳️'),
-  _Tile(_TileKind.task, label: '指令', emoji: '💌', task: '亲对方一下'),
-  _Tile(_TileKind.back, delta: 3, label: '后退-3', emoji: '💧'),
-  _Tile(_TileKind.trap, label: '陷阱', emoji: '🪤'),
-  _Tile(_TileKind.forward, delta: 2, label: '前进+2', emoji: '🚀'),
-  _Tile(_TileKind.none),
-  _Tile(_TileKind.task, label: '指令', emoji: '💌', task: '夸对方三句'),
-  _Tile(_TileKind.none),
-  _Tile(_TileKind.back, delta: 2, label: '后退-2', emoji: '💧'),
-  _Tile(_TileKind.task, label: '指令', emoji: '💌', task: '说一句情话'),
-  _Tile(_TileKind.trap, label: '陷阱', emoji: '🪤'),
-  _Tile(_TileKind.none),
-  _Tile(_TileKind.forward, delta: 2, label: '前进+2', emoji: '🚀'),
-  _Tile(_TileKind.task, label: '指令', emoji: '💌', task: '给对方发一个爱心'),
-  _Tile(_TileKind.none),
-  _Tile(_TileKind.back, delta: 2, label: '后退-2', emoji: '💧'),
-  _Tile(_TileKind.task, label: '指令', emoji: '💌', task: '下次见面给对方一个拥抱'),
-  _Tile(_TileKind.end, label: '终点', emoji: '🏆'),
+/// 互动任务池：每次踩到任务格随机抽一条
+const List<String> _kTasks = [
+  '让对方叫你一声老公',
+  '让对方叫你一声老婆',
+  '亲对方一下',
+  '夸对方三句，要具体',
+  '说一句情话，不许重复上次的',
+  '给对方发一个爱心表情',
+  '下次见面给对方一个拥抱',
+  '给对方唱一句歌',
+  '把手机壁纸换成对方的照片',
+  '讲一件今天最想和对方说的事',
+  '让对方点一份想吃的，你请',
+  '互相说一句「我喜欢你哪里」',
+  '给对方揉肩 60 秒',
+  '发一张此刻的自拍',
+  '在聊天里发一句语音「想你了」',
+  '十指相扣保持一分钟',
 ];
 
-class _DiceGamePageState extends State<DiceGamePage> {
+class _DiceGamePageState extends State<DiceGamePage>
+    with SingleTickerProviderStateMixin {
   final Random _rnd = Random();
+
+  /// 本局棋盘：30 个格子类型，开局随机
+  List<int> _layout = const [];
 
   int _myPos = 0;
   int _peerPos = 0;
@@ -105,12 +91,23 @@ class _DiceGamePageState extends State<DiceGamePage> {
 
   final Map<int, bool> _skip = {};
 
-  _Tile? _eventTile;
+  /// 正在晃的那只礼盒
+  int _shakeIdx = -1;
+
+  int _eventType = 0;
+  int _eventDelta = 0;
   int _eventUid = 0;
   String _eventText = '';
+  bool _eventOpen = false;
+
   String _banner = '';
   Timer? _bannerTimer;
   Timer? _diceTimer;
+
+  late final AnimationController _shake = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 760),
+  );
 
   AudioPlayer? _bgm;
   bool _disposed = false;
@@ -119,13 +116,13 @@ class _DiceGamePageState extends State<DiceGamePage> {
   int get _myId => app.me?.id ?? 0;
   int get _peerId => widget.peerId;
   bool get _isMyTurn => _turnUid == _myId;
+  bool get _isStarter => _starterUid == _myId;
   int get _starterUid => (_peerId > 0 && _peerId < _myId) ? _peerId : _myId;
-  int get _myPosNow => _myPos;
-  int get _peerPosNow => _peerPos;
 
   @override
   void initState() {
     super.initState();
+    _layout = _genLayout();
     _turnUid = _starterUid;
     app.onGameEvent = _onEvent;
     Sfx.warm();
@@ -141,6 +138,7 @@ class _DiceGamePageState extends State<DiceGamePage> {
     app.onGameEvent = null;
     _bannerTimer?.cancel();
     _diceTimer?.cancel();
+    _shake.dispose();
     try {
       _bgm?.dispose();
     } catch (_) {}
@@ -154,7 +152,7 @@ class _DiceGamePageState extends State<DiceGamePage> {
       _bgm = p;
       await p.setAsset('assets/sounds/dice_bgm.m4a');
       await p.setLoopMode(LoopMode.one);
-      await p.setVolume(0.38);
+      await p.setVolume(0.36);
       if (!_muted && !_disposed) {
         unawaited(p.play());
       }
@@ -173,6 +171,40 @@ class _DiceGamePageState extends State<DiceGamePage> {
     } catch (_) {}
   }
 
+  // ---------------------------------------------------------------- 棋盘生成
+
+  /// 每局随机铺一遍礼盒：起点终点固定，其余随机撒
+  List<int> _genLayout() {
+    final types = List<int>.filled(30, _T.none);
+    types[0] = _T.start;
+    types[_kEnd] = _T.end;
+    final slots = [for (var i = 1; i < _kEnd; i++) i]..shuffle(_rnd);
+    var k = 0;
+    int take() => slots[k++];
+    for (var i = 0; i < 6; i++) {
+      types[take()] = _T.task;
+    }
+    for (var i = 0; i < 3; i++) {
+      types[take()] = _T.forward;
+    }
+    for (var i = 0; i < 3; i++) {
+      types[take()] = _T.back;
+    }
+    for (var i = 0; i < 2; i++) {
+      types[take()] = _T.trap;
+    }
+    types[take()] = _T.restart;
+    return types;
+  }
+
+  int _typeAt(int idx) {
+    if (idx < 0 || idx >= _layout.length) return _T.none;
+    return _layout[idx];
+  }
+
+  /// 前进/后退的步数：2 或 3，按格子固定，两边一致
+  int _deltaAt(int idx) => 2 + (idx % 2);
+
   // ---------------------------------------------------------------- 收发
 
   void _onEvent(Map<String, dynamic> d) {
@@ -188,13 +220,25 @@ class _DiceGamePageState extends State<DiceGamePage> {
       case 'ready':
         _onPeerReady();
         break;
+      case 'layout':
+        _adoptLayout(p);
+        break;
       case 'roll':
         _onRemoteRoll(p);
         break;
       case 'reset':
+        _adoptLayout(p);
         _resetLocal();
         break;
     }
+  }
+
+  void _adoptLayout(Map<String, dynamic> p) {
+    final raw = p['tiles'];
+    if (raw is! List || raw.length != 30) return;
+    final next = [for (final e in raw) (e as num).toInt()];
+    if (!mounted) return;
+    setState(() => _layout = next);
   }
 
   void _onPeerReady() {
@@ -204,21 +248,19 @@ class _DiceGamePageState extends State<DiceGamePage> {
       _readyReplied = true;
       unawaited(app.gameRelay(widget.chatId, 'ready', {}));
     }
-    // 对方后进来/重进了：把对局拉回起点，保证两边棋盘一致
-    if (_myPos != 0 || _peerPos != 0 || _over) {
-      _restart(send: true);
+    // 发起方把这一局的棋盘推给对方，保证两边礼盒位置一样
+    if (_isStarter) {
+      unawaited(app.gameRelay(widget.chatId, 'layout', {'tiles': _layout}));
     }
+    if (_over) _restart(send: true);
   }
 
   void _onRemoteRoll(Map<String, dynamic> p) {
-    if (_over) return;
+    if (_over || _busy || _rolling) return;
+    _adoptLayout(p);
     final uid = (p['uid'] as num?)?.toInt() ?? 0;
     if (uid != _peerId) return;
-    if (_busy || _rolling) return;
-    setState(() {
-      _busy = true;
-      _rolling = false;
-    });
+    setState(() => _busy = true);
     Sfx.play('dice');
     unawaited(_playTurn(p));
   }
@@ -241,13 +283,13 @@ class _DiceGamePageState extends State<DiceGamePage> {
     setState(() {
       _busy = true;
       _rolling = true;
-      _eventTile = null;
+      _eventType = 0;
       _eventText = '';
+      _eventOpen = false;
       _diceTimer?.cancel();
     });
     Sfx.play('dice');
 
-    // 骰子滚一会儿再停
     _diceTimer = Timer.periodic(const Duration(milliseconds: 65), (_) {
       if (!mounted) return;
       setState(() => _dice = 1 + _rnd.nextInt(6));
@@ -269,7 +311,7 @@ class _DiceGamePageState extends State<DiceGamePage> {
     final raw = from + v;
     final base = min(_kEnd, raw);
     int to = base;
-    String type = 'none';
+    int type = _T.none;
     int delta = 0;
     String text = '';
     bool skip = false;
@@ -277,32 +319,29 @@ class _DiceGamePageState extends State<DiceGamePage> {
     if (base >= _kEnd) {
       to = _kEnd;
     } else {
-      final t = _kTiles[base];
-      switch (t.kind) {
-        case _TileKind.forward:
-          type = 'forward';
-          delta = t.delta;
-          to = min(_kEnd, base + t.delta);
+      final t = _typeAt(base);
+      switch (t) {
+        case _T.forward:
+          type = _T.forward;
+          delta = _deltaAt(base);
+          to = min(_kEnd, base + delta);
           break;
-        case _TileKind.back:
-          type = 'back';
-          delta = t.delta;
-          to = max(0, base - t.delta);
+        case _T.back:
+          type = _T.back;
+          delta = _deltaAt(base);
+          to = max(0, base - delta);
           break;
-        case _TileKind.restart:
-          type = 'restart';
+        case _T.restart:
+          type = _T.restart;
           to = 0;
           break;
-        case _TileKind.trap:
-          type = 'trap';
+        case _T.trap:
+          type = _T.trap;
           skip = true;
           break;
-        case _TileKind.task:
-          type = 'task';
-          text = t.task;
-          break;
-        default:
-          type = 'none';
+        case _T.task:
+          type = _T.task;
+          text = _kTasks[_rnd.nextInt(_kTasks.length)];
           break;
       }
     }
@@ -317,6 +356,7 @@ class _DiceGamePageState extends State<DiceGamePage> {
       'delta': delta,
       'text': text,
       'skip': skip,
+      'tiles': _layout,
     };
   }
 
@@ -325,8 +365,8 @@ class _DiceGamePageState extends State<DiceGamePage> {
     final v = (p['v'] as num?)?.toInt() ?? 1;
     final from = (p['from'] as num?)?.toInt() ?? 0;
     final to = (p['to'] as num?)?.toInt() ?? 0;
-    final land = (p['land'] as num?)?.toInt() ?? to;
-    final type = p['type'] as String? ?? 'none';
+    final type = (p['type'] as num?)?.toInt() ?? _T.none;
+    final delta = (p['delta'] as num?)?.toInt() ?? 0;
     final text = p['text'] as String? ?? '';
     final skip = p['skip'] == true;
 
@@ -334,22 +374,27 @@ class _DiceGamePageState extends State<DiceGamePage> {
     setState(() {
       _dice = v;
       _rolling = false;
-      _eventTile = null;
+      _eventType = 0;
       _eventText = '';
+      _eventOpen = false;
     });
-    await Future.delayed(const Duration(milliseconds: 320));
+    await Future.delayed(const Duration(milliseconds: 300));
     if (_disposed || !mounted) return;
 
     _setPos(uid, from);
 
-    if (type == 'restart') {
-      await Future.delayed(const Duration(milliseconds: 260));
+    if (type == _T.restart) {
+      _shakeBox(from);
+      await Future.delayed(const Duration(milliseconds: 620));
       if (_disposed || !mounted) return;
       Sfx.play('restart');
-      // 掉回起点的小动画：先弹一下再归零
-      _setPos(uid, from);
-      await Future.delayed(const Duration(milliseconds: 220));
-      if (_disposed || !mounted) return;
+      var cur = from;
+      while (cur > 0) {
+        cur = max(0, cur - 2);
+        _setPos(uid, cur);
+        await Future.delayed(const Duration(milliseconds: 85));
+        if (_disposed || !mounted) return;
+      }
       _setPos(uid, 0);
       await Future.delayed(const Duration(milliseconds: 260));
     } else {
@@ -359,53 +404,43 @@ class _DiceGamePageState extends State<DiceGamePage> {
         cur += dir;
         _setPos(uid, cur);
         Sfx.play('step');
-        await Future.delayed(const Duration(milliseconds: 175));
+        await Future.delayed(const Duration(milliseconds: 160));
         if (_disposed || !mounted) return;
       }
+    }
+
+    // 落在礼盒上：晃一晃，再开盒
+    if (type != _T.none) {
+      _shakeBox(to);
+      await Future.delayed(const Duration(milliseconds: 560));
+      if (_disposed || !mounted) return;
+      switch (type) {
+        case _T.forward:
+          Sfx.play('good');
+          break;
+        case _T.back:
+          Sfx.play('bad');
+          break;
+        case _T.trap:
+          Sfx.play('trap');
+          break;
+        case _T.task:
+          Sfx.play('task');
+          break;
+      }
+      setState(() {
+        _eventType = type;
+        _eventDelta = delta;
+        _eventUid = uid;
+        _eventText = text;
+        _eventOpen = true;
+      });
       await Future.delayed(const Duration(milliseconds: 200));
-    }
-    if (_disposed || !mounted) return;
-
-    // 触发落点事件（只触发一次，不连锁）
-    if (type != 'none') {
-      final t = _kTiles[land.clamp(0, _kEnd)];
-      if (t.kind == _TileKind.forward ||
-          t.kind == _TileKind.back ||
-          t.kind == _TileKind.restart ||
-          t.kind == _TileKind.trap ||
-          t.kind == _TileKind.task) {
-        setState(() {
-          _eventTile = t;
-          _eventUid = uid;
-          _eventText = text;
-        });
-        switch (type) {
-          case 'forward':
-            Sfx.play('good');
-            break;
-          case 'back':
-            Sfx.play('bad');
-            break;
-          case 'restart':
-            Sfx.play('restart');
-            break;
-          case 'trap':
-            Sfx.play('trap');
-            break;
-          case 'task':
-            Sfx.play('task');
-            break;
-        }
-        await Future.delayed(const Duration(milliseconds: 420));
-        if (_disposed || !mounted) return;
-      }
+      if (_disposed || !mounted) return;
     }
 
-    if (skip) {
-      _skip[uid] = true;
-    }
+    if (skip) _skip[uid] = true;
 
-    // 到终点：赢了
     if (to >= _kEnd) {
       if (!mounted) return;
       setState(() {
@@ -413,6 +448,7 @@ class _DiceGamePageState extends State<DiceGamePage> {
         _iWon = uid == _myId;
         _busy = false;
         _rolling = false;
+        _eventOpen = false;
       });
       Sfx.play('win');
       return;
@@ -421,13 +457,17 @@ class _DiceGamePageState extends State<DiceGamePage> {
     await _finishTurn(uid);
   }
 
+  void _shakeBox(int idx) {
+    _shakeIdx = idx;
+    _shake.forward(from: 0);
+  }
+
   Future<void> _finishTurn(int mover) async {
-    int next = mover == _myId ? _peerId : _myId;
+    final next = mover == _myId ? _peerId : _myId;
     if (_skip[next] == true) {
       _skip[next] = false;
       if (!mounted) return;
-      final who = next == _myId ? '你' : '对方';
-      _showBanner('$who 掉进陷阱，暂停一回合');
+      _showBanner('${next == _myId ? '你' : '对方'} 掉进陷阱，暂停一回合');
       Sfx.play('bad');
       await Future.delayed(const Duration(milliseconds: 1500));
       if (_disposed || !mounted) return;
@@ -453,8 +493,10 @@ class _DiceGamePageState extends State<DiceGamePage> {
   }
 
   void _restart({bool send = true}) {
+    if (!mounted) return;
+    setState(() => _layout = _genLayout());
     if (send) {
-      unawaited(app.gameRelay(widget.chatId, 'reset', {}));
+      unawaited(app.gameRelay(widget.chatId, 'reset', {'tiles': _layout}));
     }
     _resetLocal();
   }
@@ -471,9 +513,11 @@ class _DiceGamePageState extends State<DiceGamePage> {
       _busy = false;
       _rolling = false;
       _dice = 0;
-      _eventTile = null;
+      _eventType = 0;
       _eventText = '';
+      _eventOpen = false;
       _banner = '';
+      _shakeIdx = -1;
       _turnUid = _starterUid;
     });
   }
@@ -484,10 +528,14 @@ class _DiceGamePageState extends State<DiceGamePage> {
   Widget build(BuildContext context) {
     final dark = Yx.dark(context);
     return Scaffold(
-      backgroundColor: dark ? const Color(0xFF0A111A) : kLightBg,
+      backgroundColor: dark ? const Color(0xFF0B1E30) : const Color(0xFFDFF3FF),
       appBar: AppBar(
-        backgroundColor: dark ? const Color(0xFF0A111A) : kLightBg,
-        title: const Text('掷骰子大冒险'),
+        backgroundColor: Colors.transparent,
+        elevation: 0,
+        title: const Text(
+          '掷骰子大冒险',
+          style: TextStyle(fontWeight: FontWeight.w800),
+        ),
         actions: [
           IconButton(
             onPressed: () => _showRules(dark),
@@ -505,26 +553,90 @@ class _DiceGamePageState extends State<DiceGamePage> {
         ],
       ),
       body: SafeArea(
+        top: false,
         child: Stack(
           children: [
+            Positioned.fill(child: _backdrop(dark)),
             Column(
               children: [
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(14, 4, 14, 8),
+                  padding: const EdgeInsets.fromLTRB(14, 2, 14, 4),
                   child: _playersRow(dark),
                 ),
                 Expanded(child: _board(dark)),
                 if (_banner.isNotEmpty)
                   Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 6, 16, 0),
+                    padding: const EdgeInsets.fromLTRB(16, 2, 16, 0),
                     child: _bannerBox(dark),
                   ),
-                if (_eventTile != null) _eventCard(dark),
+                if (_eventOpen) _eventCard(dark),
                 _controls(dark),
               ],
             ),
             if (_over) _winOverlay(dark),
           ],
+        ),
+      ),
+    );
+  }
+
+  /// 背景：天蓝渐变 + 几团柔光，让棋盘浮起来
+  Widget _backdrop(bool dark) {
+    return Stack(
+      children: [
+        Positioned.fill(
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: dark
+                    ? const [
+                        Color(0xFF16344E),
+                        Color(0xFF0D2337),
+                        Color(0xFF081826),
+                      ]
+                    : const [
+                        Color(0xFFC9EBFF),
+                        Color(0xFFE6F5FF),
+                        Color(0xFFF3FBF2),
+                      ],
+              ),
+            ),
+          ),
+        ),
+        Positioned(
+          left: -40,
+          top: 40,
+          child: _blob(const Color(0xFFFFE9A8), dark ? 0.16 : 0.55, 190),
+        ),
+        Positioned(
+          right: -50,
+          top: 180,
+          child: _blob(const Color(0xFFB6F0D0), dark ? 0.14 : 0.5, 210),
+        ),
+        Positioned(
+          left: 30,
+          bottom: -30,
+          child: _blob(const Color(0xFFFFC7DE), dark ? 0.12 : 0.45, 200),
+        ),
+      ],
+    );
+  }
+
+  Widget _blob(Color color, double alpha, double size) {
+    return IgnorePointer(
+      child: Container(
+        width: size,
+        height: size,
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          gradient: RadialGradient(
+            colors: [
+              color.withValues(alpha: alpha),
+              color.withValues(alpha: 0),
+            ],
+          ),
         ),
       ),
     );
@@ -539,7 +651,9 @@ class _DiceGamePageState extends State<DiceGamePage> {
           child: _playerCard(
             dark,
             name: widget.myName,
-            pos: _myPosNow,
+            pos: _myPos,
+            uid: _myId,
+            avatar: app.me?.avatar ?? '',
             isMe: true,
             active: myActive,
           ),
@@ -549,7 +663,9 @@ class _DiceGamePageState extends State<DiceGamePage> {
           child: _playerCard(
             dark,
             name: widget.peerName,
-            pos: _peerPosNow,
+            pos: _peerPos,
+            uid: _peerId,
+            avatar: widget.peerAvatar,
             isMe: false,
             active: peerActive,
           ),
@@ -562,73 +678,104 @@ class _DiceGamePageState extends State<DiceGamePage> {
     bool dark, {
     required String name,
     required int pos,
+    required int uid,
+    required String avatar,
     required bool isMe,
     required bool active,
   }) {
-    final accent = isMe ? kBrand : const Color(0xFF6BB8FF);
-    final textColor = isMe ? const Color(0xFF0E1621) : Colors.white;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+    final accent = isMe ? const Color(0xFF5FD16A) : const Color(0xFF57A9F5);
+    final progress = (pos / _kEnd).clamp(0.0, 1.0);
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 220),
+      padding: const EdgeInsets.fromLTRB(9, 8, 9, 8),
       decoration: BoxDecoration(
-        color: Yx.card(context),
-        borderRadius: BorderRadius.circular(14),
+        color: dark ? const Color(0xFF14304A) : Colors.white,
+        borderRadius: BorderRadius.circular(18),
         border: Border.all(
-          color: active ? accent : Yx.line(context),
-          width: active ? 1.6 : 1,
+          color: active
+              ? accent
+              : (dark ? const Color(0xFF23496B) : Colors.white),
+          width: active ? 2 : 1,
         ),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: dark ? 0.3 : 0.08),
+            blurRadius: 12,
+            offset: const Offset(0, 4),
+          ),
+        ],
       ),
       child: Row(
         children: [
-          Container(
-            width: 30,
-            height: 30,
-            alignment: Alignment.center,
-            decoration: BoxDecoration(color: accent, shape: BoxShape.circle),
-            child: Text(
-              isMe ? '我' : 'TA',
-              style: TextStyle(
-                fontSize: isMe ? 12 : 10,
-                fontWeight: FontWeight.w700,
-                color: textColor,
-              ),
-            ),
+          _RingAvatar(
+            name: name,
+            id: uid,
+            avatar: avatar,
+            size: 34,
+            ring: accent,
+            active: active,
           ),
           const SizedBox(width: 8),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  name,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w600,
-                    color: Yx.fg(context),
-                  ),
+                Row(
+                  children: [
+                    Flexible(
+                      child: Text(
+                        name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w700,
+                          color: Yx.fg(context),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 4),
+                    Text(
+                      '$pos/$_kEnd',
+                      style: TextStyle(
+                        fontSize: 10,
+                        fontWeight: FontWeight.w600,
+                        color: Yx.dim(context),
+                      ),
+                    ),
+                  ],
                 ),
-                const SizedBox(height: 2),
-                Text(
-                  pos == 0 ? '在起点' : '第 $pos 格',
-                  style: TextStyle(fontSize: 11, color: Yx.dim(context)),
+                const SizedBox(height: 5),
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(4),
+                  child: LinearProgressIndicator(
+                    value: progress,
+                    minHeight: 5,
+                    backgroundColor: dark
+                        ? const Color(0xFF1E3D5A)
+                        : const Color(0xFFEDF1F5),
+                    valueColor: AlwaysStoppedAnimation(accent),
+                  ),
                 ),
               ],
             ),
           ),
           if (active)
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-              decoration: BoxDecoration(
-                color: accent.withValues(alpha: 0.18),
-                borderRadius: BorderRadius.circular(6),
-              ),
-              child: Text(
-                '该你了',
-                style: TextStyle(
-                  fontSize: 9,
-                  fontWeight: FontWeight.w600,
-                  color: isMe && !dark ? kBrandDeep : accent,
+            Padding(
+              padding: const EdgeInsets.only(left: 5),
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 3),
+                decoration: BoxDecoration(
+                  color: accent,
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: const Text(
+                  '该你',
+                  style: TextStyle(
+                    fontSize: 8.5,
+                    fontWeight: FontWeight.w800,
+                    color: Colors.white,
+                  ),
                 ),
               ),
             ),
@@ -640,33 +787,53 @@ class _DiceGamePageState extends State<DiceGamePage> {
   Widget _board(bool dark) {
     return LayoutBuilder(
       builder: (ctx, c) {
-        const gap = 5.0;
-        final maxW = c.maxWidth - 24;
-        final maxH = c.maxHeight - 8;
-        final cellW = (maxW - gap * (_kCols - 1)) / _kCols;
-        final cellH = (maxH - gap * (_kRows - 1)) / _kRows;
-        final cell = max(30.0, min(cellW, cellH));
-        final boardW = cell * _kCols + gap * (_kCols - 1);
-        final boardH = cell * _kRows + gap * (_kRows - 1);
+        const cols = 6;
+        const rows = 5;
+        const gap = 6.0;
+        const pad = 12.0;
+        final availW = c.maxWidth - 22 - pad * 2;
+        final availH = c.maxHeight - 8 - pad * 2;
+        final cellW = (availW - gap * (cols - 1)) / cols;
+        final cellH = (availH - gap * (rows - 1)) / rows;
+        final cell = max(26.0, min(cellW, cellH));
+        final boardW = cell * cols + gap * (cols - 1) + pad * 2;
+        final boardH = cell * rows + gap * (rows - 1) + pad * 2;
+
         return Center(
-          child: SizedBox(
+          child: Container(
             width: boardW,
             height: boardH,
+            padding: const EdgeInsets.all(pad),
+            decoration: BoxDecoration(
+              color: dark ? const Color(0xFF10283E) : const Color(0xFFFFFDF4),
+              borderRadius: BorderRadius.circular(26),
+              border: Border.all(
+                color: dark ? const Color(0xFF2C5877) : Colors.white,
+                width: 3,
+              ),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: dark ? 0.4 : 0.12),
+                  blurRadius: 24,
+                  offset: const Offset(0, 12),
+                ),
+              ],
+            ),
             child: Column(
               children: [
-                for (var row = 0; row < _kRows; row++) ...[
-                  if (row > 0) SizedBox(height: gap),
+                for (var row = 0; row < rows; row++) ...[
+                  if (row > 0) const SizedBox(height: gap),
                   SizedBox(
                     height: cell,
                     child: Row(
                       children: [
-                        for (var i = 0; i < _kCols; i++) ...[
+                        for (var i = 0; i < cols; i++) ...[
                           if (i > 0) const SizedBox(width: gap),
                           _cell(
                             dark,
                             row.isEven
-                                ? row * _kCols + i
-                                : row * _kCols + (_kCols - 1 - i),
+                                ? row * cols + i
+                                : row * cols + (cols - 1 - i),
                             cell,
                           ),
                         ],
@@ -683,165 +850,207 @@ class _DiceGamePageState extends State<DiceGamePage> {
   }
 
   Widget _cell(bool dark, int idx, double size) {
-    final tile = _kTiles[idx];
-    final color = _kindColor(tile.kind);
-    final solid = tile.kind == _TileKind.start || tile.kind == _TileKind.end;
+    final type = _typeAt(idx);
+    final empty = type == _T.none;
+    final color = _typeColor(type);
+    final showMe = _myPos == idx;
+    final showPeer = _peerPos == idx;
+    final hasToken = showMe || showPeer;
 
-    Color bg;
-    Color fg;
-    if (solid) {
-      bg = color.withValues(alpha: dark ? 0.85 : 0.9);
-      fg = const Color(0xFF0E1621);
-    } else if (tile.kind == _TileKind.none) {
-      bg = dark ? const Color(0xFF131E2B) : kLightCard;
-      fg = Yx.dim(context);
-    } else {
-      bg = color.withValues(alpha: dark ? 0.24 : 0.18);
-      fg = dark
-          ? Color.lerp(color, Colors.white, 0.45)!
-          : Color.lerp(color, Colors.black, 0.35)!;
-    }
-
-    final showMe = _myPosNow == idx;
-    final showPeer = _peerPosNow == idx;
-
-    return Container(
-      width: size,
-      height: size,
-      decoration: BoxDecoration(
-        color: bg,
-        borderRadius: BorderRadius.circular(9),
-        border: Border.all(
-          color: tile.kind == _TileKind.none
-              ? Yx.line(context)
-              : color.withValues(alpha: dark ? 0.55 : 0.45),
-          width: 1,
-        ),
-      ),
-      child: Stack(
-        children: [
-          Positioned(
-            left: 4,
-            top: 2,
-            child: Text(
-              '${idx == 0 ? '起' : idx}',
-              style: TextStyle(
-                fontSize: 8,
-                fontWeight: FontWeight.w600,
-                color: fg.withValues(alpha: 0.75),
-              ),
+    Widget content = Stack(
+      children: [
+        Positioned.fill(
+          child: CustomPaint(
+            painter: _GiftPainter(
+              fill: color,
+              dark: dark,
+              empty: empty,
+              bright: !empty,
             ),
           ),
-          Center(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (tile.emoji.isNotEmpty)
-                  Text(tile.emoji, style: TextStyle(fontSize: size * 0.24)),
-                if (tile.label.isNotEmpty)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 1),
-                    child: FittedBox(
-                      fit: BoxFit.scaleDown,
-                      child: Text(
-                        tile.label,
-                        style: TextStyle(
-                          fontSize: 8.5,
-                          height: 1.1,
-                          fontWeight: FontWeight.w600,
-                          color: fg,
-                        ),
+        ),
+        Positioned(
+          left: 4,
+          top: 2,
+          child: Text(
+            idx == 0 ? '起' : '$idx',
+            style: TextStyle(
+              fontSize: 7.5,
+              fontWeight: FontWeight.w800,
+              color: empty
+                  ? (dark ? const Color(0xFF6E8AA3) : const Color(0xFFA7B6C4))
+                  : Colors.white.withValues(alpha: 0.95),
+            ),
+          ),
+        ),
+        Positioned(
+          left: 1,
+          right: 1,
+          top: size * 0.38,
+          child: Column(
+            children: [
+              Text(
+                _typeEmoji(type),
+                style: TextStyle(fontSize: size * 0.25, height: 1.0),
+              ),
+              if (!hasToken && !empty)
+                Padding(
+                  padding: const EdgeInsets.only(top: 1),
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      _typeLabel(idx, type),
+                      style: const TextStyle(
+                        fontSize: 7.5,
+                        height: 1.1,
+                        fontWeight: FontWeight.w800,
+                        color: Colors.white,
+                        shadows: [
+                          Shadow(color: Color(0x55000000), blurRadius: 2),
+                        ],
                       ),
                     ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+        if (hasToken)
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: 1,
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                if (showMe)
+                  _RingAvatar(
+                    name: widget.myName,
+                    id: _myId,
+                    avatar: app.me?.avatar ?? '',
+                    size: hasToken && showPeer ? 15 : 19,
+                    ring: const Color(0xFF5FD16A),
+                    active: false,
+                  ),
+                if (showMe && showPeer) const SizedBox(width: 2),
+                if (showPeer)
+                  _RingAvatar(
+                    name: widget.peerName,
+                    id: _peerId,
+                    avatar: widget.peerAvatar,
+                    size: showMe && showPeer ? 15 : 19,
+                    ring: const Color(0xFF57A9F5),
+                    active: false,
                   ),
               ],
             ),
           ),
-          if (showMe || showPeer)
-            Positioned(
-              left: 1,
-              right: 1,
-              bottom: 2,
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  if (showMe) _token(isMe: true, small: showMe && showPeer),
-                  if (showMe && showPeer) const SizedBox(width: 2),
-                  if (showPeer) _token(isMe: false, small: showMe && showPeer),
-                ],
-              ),
-            ),
-        ],
-      ),
+      ],
     );
+
+    if (idx == _shakeIdx) {
+      content = AnimatedBuilder(
+        animation: _shake,
+        builder: (_, child) {
+          final v = _shake.value;
+          final decay = 1 - v;
+          final angle = sin(v * pi * 7) * 0.13 * decay;
+          final scale = 1 + 0.09 * sin(pi * v);
+          return Transform.rotate(
+            angle: angle,
+            child: Transform.scale(scale: scale, child: child),
+          );
+        },
+        child: content,
+      );
+    }
+
+    return SizedBox(width: size, height: size, child: content);
   }
 
-  Widget _token({required bool isMe, required bool small}) {
-    final d = small ? 13.0 : 17.0;
-    final color = isMe ? kBrand : const Color(0xFF6BB8FF);
-    return Container(
-      width: d,
-      height: d,
-      alignment: Alignment.center,
-      decoration: BoxDecoration(
-        color: color,
-        shape: BoxShape.circle,
-        border: Border.all(color: const Color(0xFF0E1621), width: 1),
-        boxShadow: const [
-          BoxShadow(
-            color: Color(0x33000000),
-            blurRadius: 2,
-            offset: Offset(0, 1),
-          ),
-        ],
-      ),
-      child: Text(
-        isMe ? '我' : 'TA',
-        style: TextStyle(
-          fontSize: small ? 6.5 : 8,
-          height: 1,
-          fontWeight: FontWeight.w800,
-          color: isMe ? const Color(0xFF0E1621) : Colors.white,
-        ),
-      ),
-    );
+  Color _typeColor(int type) {
+    switch (type) {
+      case _T.start:
+        return const Color(0xFF48CE6B);
+      case _T.end:
+        return const Color(0xFFFFC12E);
+      case _T.forward:
+        return const Color(0xFF33BE9A);
+      case _T.back:
+        return const Color(0xFFFF9A4D);
+      case _T.restart:
+        return const Color(0xFF9B7BF0);
+      case _T.trap:
+        return const Color(0xFFFF6B78);
+      case _T.task:
+        return const Color(0xFFFF8FBE);
+      default:
+        return const Color(0xFFE3EDF6);
+    }
   }
 
-  Color _kindColor(_TileKind kind) {
-    switch (kind) {
-      case _TileKind.start:
-        return kBrand;
-      case _TileKind.end:
-        return const Color(0xFFF2C14E);
-      case _TileKind.forward:
-        return const Color(0xFF56C596);
-      case _TileKind.back:
-        return const Color(0xFFF0A45B);
-      case _TileKind.restart:
-        return const Color(0xFFA98BF0);
-      case _TileKind.trap:
-        return const Color(0xFFE06969);
-      case _TileKind.task:
-        return const Color(0xFFF48FB1);
-      case _TileKind.none:
-        return Colors.grey;
+  String _typeEmoji(int type) {
+    switch (type) {
+      case _T.start:
+        return '🚩';
+      case _T.end:
+        return '🏆';
+      case _T.forward:
+        return '🚀';
+      case _T.back:
+        return '💧';
+      case _T.restart:
+        return '🕳️';
+      case _T.trap:
+        return '🪤';
+      case _T.task:
+        return '💝';
+      default:
+        return '🎁';
+    }
+  }
+
+  String _typeLabel(int idx, int type) {
+    switch (type) {
+      case _T.start:
+        return '起点';
+      case _T.end:
+        return '终点';
+      case _T.forward:
+        return '+${_deltaAt(idx)}';
+      case _T.back:
+        return '-${_deltaAt(idx)}';
+      case _T.restart:
+        return '回起点';
+      case _T.trap:
+        return '暂停';
+      case _T.task:
+        return '任务';
+      default:
+        return '';
     }
   }
 
   Widget _bannerBox(bool dark) {
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
       decoration: BoxDecoration(
-        color: dark ? const Color(0xFF1D2A38) : kLightChip,
+        color: dark ? const Color(0xFF1B3A55) : Colors.white,
         borderRadius: BorderRadius.circular(12),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: dark ? 0.25 : 0.06),
+            blurRadius: 10,
+          ),
+        ],
       ),
       child: Text(
         _banner,
         textAlign: TextAlign.center,
         style: TextStyle(
           fontSize: 12.5,
-          fontWeight: FontWeight.w600,
+          fontWeight: FontWeight.w700,
           color: Yx.fg(context),
         ),
       ),
@@ -849,55 +1058,73 @@ class _DiceGamePageState extends State<DiceGamePage> {
   }
 
   Widget _eventCard(bool dark) {
-    final tile = _eventTile!;
     final mine = _eventUid == _myId;
-    final color = _kindColor(tile.kind);
-    String title = '';
-    String desc = '';
-    String icon = tile.emoji;
-    switch (tile.kind) {
-      case _TileKind.forward:
-        title = mine ? '好运！' : '对方踩到了顺风车';
-        desc = mine ? '前进 ${tile.delta} 步' : '前进 ${tile.delta} 步';
+    final color = _typeColor(_eventType);
+    String title;
+    String desc;
+    String icon;
+    switch (_eventType) {
+      case _T.forward:
+        title = mine ? '开出一张顺风车' : '对方开出一张顺风车';
+        desc = '前进 $_eventDelta 步';
+        icon = '🚀';
         break;
-      case _TileKind.back:
-        title = mine ? '哎呀…' : '对方踩到水坑';
-        desc = '后退 ${tile.delta} 步';
+      case _T.back:
+        title = mine ? '哎呀，是个水坑' : '对方踩到了水坑';
+        desc = '后退 $_eventDelta 步';
+        icon = '💧';
         break;
-      case _TileKind.restart:
+      case _T.restart:
         title = mine ? '大坑！' : '对方掉进大坑';
         desc = '回到起点，从头再来';
+        icon = '🕳️';
         break;
-      case _TileKind.trap:
+      case _T.trap:
         title = mine ? '掉进陷阱' : '对方掉进陷阱';
         desc = '下一回合暂停一次';
+        icon = '🪤';
         break;
-      case _TileKind.task:
-        title = mine ? '互动任务（你来完成）' : '互动任务（让TA完成）';
-        desc = _eventText.isNotEmpty ? _eventText : tile.task;
-        icon = '💌';
+      case _T.task:
+        title = mine ? '抽到一个互动任务' : '对方抽到一个互动任务';
+        desc = _eventText;
+        icon = '💝';
         break;
       default:
         title = '';
         desc = '';
+        icon = '🎁';
         break;
     }
-    final fg = dark
-        ? Color.lerp(color, Colors.white, 0.55)!
-        : Color.lerp(color, Colors.black, 0.35)!;
+
     return Padding(
-      padding: const EdgeInsets.fromLTRB(14, 8, 14, 0),
+      padding: const EdgeInsets.fromLTRB(14, 6, 14, 0),
       child: Container(
-        padding: const EdgeInsets.fromLTRB(14, 10, 8, 10),
+        padding: const EdgeInsets.fromLTRB(12, 10, 6, 10),
         decoration: BoxDecoration(
-          color: color.withValues(alpha: dark ? 0.22 : 0.14),
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: color.withValues(alpha: 0.5)),
+          color: dark ? const Color(0xFF16324B) : Colors.white,
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(color: color.withValues(alpha: 0.75), width: 2),
+          boxShadow: [
+            BoxShadow(
+              color: color.withValues(alpha: 0.28),
+              blurRadius: 16,
+              offset: const Offset(0, 6),
+            ),
+          ],
         ),
         child: Row(
           children: [
-            Text(icon, style: const TextStyle(fontSize: 24)),
-            const SizedBox(width: 10),
+            Container(
+              width: 42,
+              height: 42,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: color.withValues(alpha: dark ? 0.3 : 0.18),
+                borderRadius: BorderRadius.circular(13),
+              ),
+              child: Text(icon, style: const TextStyle(fontSize: 22)),
+            ),
+            const SizedBox(width: 11),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -905,17 +1132,18 @@ class _DiceGamePageState extends State<DiceGamePage> {
                   Text(
                     title,
                     style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w700,
-                      color: fg,
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w600,
+                      color: Yx.dim(context),
                     ),
                   ),
-                  const SizedBox(height: 2),
+                  const SizedBox(height: 3),
                   Text(
-                    desc,
+                    desc.isEmpty ? ' ' : desc,
                     style: TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w700,
+                      fontSize: 14.5,
+                      height: 1.3,
+                      fontWeight: FontWeight.w800,
                       color: Yx.fg(context),
                     ),
                   ),
@@ -923,10 +1151,7 @@ class _DiceGamePageState extends State<DiceGamePage> {
               ),
             ),
             IconButton(
-              onPressed: () => setState(() {
-                _eventTile = null;
-                _eventText = '';
-              }),
+              onPressed: () => setState(() => _eventOpen = false),
               icon: Icon(Icons.close_rounded, size: 18, color: Yx.dim(context)),
             ),
           ],
@@ -958,21 +1183,23 @@ class _DiceGamePageState extends State<DiceGamePage> {
     } else if (_over) {
       hint = _iWon ? '你赢了！' : '对方先到终点了';
     } else if (_isMyTurn && !_busy) {
-      hint = '轮到你了，掷骰子吧';
+      hint = '轮到你了，挑一个礼盒';
     } else {
       hint = '等对方掷骰子…';
     }
 
-    final btnColor = canRoll
-        ? kBrand
-        : (dark ? const Color(0xFF223041) : kLightChip);
-    final btnFg = canRoll ? const Color(0xFF0E1621) : Yx.dim(context);
-
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 10, 16, 14),
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
       child: Column(
         children: [
-          Text(hint, style: TextStyle(fontSize: 12, color: Yx.dim(context))),
+          Text(
+            hint,
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+              color: Yx.dim(context),
+            ),
+          ),
           const SizedBox(height: 8),
           Row(
             children: [
@@ -980,23 +1207,61 @@ class _DiceGamePageState extends State<DiceGamePage> {
               const SizedBox(width: 12),
               Expanded(
                 child: SizedBox(
-                  height: 54,
-                  child: FilledButton(
-                    onPressed: canRoll ? _roll : null,
-                    style: FilledButton.styleFrom(
-                      backgroundColor: btnColor,
-                      disabledBackgroundColor: btnColor,
-                      foregroundColor: btnFg,
-                      disabledForegroundColor: btnFg,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(16),
-                      ),
+                  height: 58,
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(20),
+                      boxShadow: canRoll
+                          ? [
+                              BoxShadow(
+                                color: const Color(0xFF48CE6B)
+                                    .withValues(alpha: 0.45),
+                                blurRadius: 16,
+                                offset: const Offset(0, 6),
+                              ),
+                            ]
+                          : null,
                     ),
-                    child: Text(
-                      label,
-                      style: const TextStyle(
-                        fontSize: 17,
-                        fontWeight: FontWeight.w700,
+                    child: FilledButton(
+                      onPressed: canRoll ? _roll : null,
+                      style: FilledButton.styleFrom(
+                        padding: EdgeInsets.zero,
+                        backgroundColor: canRoll
+                            ? null
+                            : (dark ? const Color(0xFF1B3A55) : Colors.white),
+                        disabledBackgroundColor: dark
+                            ? const Color(0xFF1B3A55)
+                            : Colors.white,
+                        foregroundColor: Colors.white,
+                        disabledForegroundColor: Yx.dim(context),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(20),
+                        ),
+                      ),
+                      child: Ink(
+                        decoration: BoxDecoration(
+                          gradient: canRoll
+                              ? const LinearGradient(
+                                  begin: Alignment.topCenter,
+                                  end: Alignment.bottomCenter,
+                                  colors: [
+                                    Color(0xFF66DE7C),
+                                    Color(0xFF3BB955),
+                                  ],
+                                )
+                              : null,
+                          borderRadius: BorderRadius.circular(20),
+                        ),
+                        child: Center(
+                          child: Text(
+                            label,
+                            style: TextStyle(
+                              fontSize: 18,
+                              fontWeight: FontWeight.w800,
+                              color: canRoll ? Colors.white : Yx.dim(context),
+                            ),
+                          ),
+                        ),
                       ),
                     ),
                   ),
@@ -1012,28 +1277,32 @@ class _DiceGamePageState extends State<DiceGamePage> {
   Widget _winOverlay(bool dark) {
     return Positioned.fill(
       child: Container(
-        color: const Color(0xAA000000),
+        color: Colors.black.withValues(alpha: 0.55),
         alignment: Alignment.center,
         child: Container(
           margin: const EdgeInsets.symmetric(horizontal: 32),
-          padding: const EdgeInsets.fromLTRB(22, 26, 22, 20),
+          padding: const EdgeInsets.fromLTRB(22, 24, 22, 18),
           decoration: BoxDecoration(
-            color: dark ? const Color(0xFF16222F) : kLightCard,
-            borderRadius: BorderRadius.circular(22),
+            color: dark ? const Color(0xFF14304A) : Colors.white,
+            borderRadius: BorderRadius.circular(26),
             border: Border.all(
-              color: const Color(0xFFF2C14E).withValues(alpha: 0.55),
+              color: const Color(0xFFFFC12E).withValues(alpha: 0.8),
+              width: 3,
             ),
+            boxShadow: const [
+              BoxShadow(color: Color(0x66000000), blurRadius: 30),
+            ],
           ),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Text(_iWon ? '🏆' : '💫', style: const TextStyle(fontSize: 46)),
+              Text(_iWon ? '🏆' : '💫', style: const TextStyle(fontSize: 48)),
               const SizedBox(height: 10),
               Text(
                 _iWon ? '你赢了！' : '对方赢了',
                 style: TextStyle(
                   fontSize: 22,
-                  fontWeight: FontWeight.w800,
+                  fontWeight: FontWeight.w900,
                   color: Yx.fg(context),
                 ),
               ),
@@ -1052,15 +1321,15 @@ class _DiceGamePageState extends State<DiceGamePage> {
                 child: FilledButton(
                   onPressed: () => _restart(send: true),
                   style: FilledButton.styleFrom(
-                    backgroundColor: kBrand,
-                    foregroundColor: const Color(0xFF0E1621),
+                    backgroundColor: const Color(0xFF48CE6B),
+                    foregroundColor: Colors.white,
                     shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(14),
+                      borderRadius: BorderRadius.circular(16),
                     ),
                   ),
                   child: const Text(
-                    '再来一局',
-                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+                    '再来一局（重新铺礼盒）',
+                    style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800),
                   ),
                 ),
               ),
@@ -1075,22 +1344,26 @@ class _DiceGamePageState extends State<DiceGamePage> {
     showDialog<void>(
       context: context,
       builder: (ctx) => AlertDialog(
-        backgroundColor: dark ? const Color(0xFF16222F) : kLightCard,
-        title: Text('怎么玩', style: TextStyle(color: Yx.fg(context))),
+        backgroundColor: dark ? const Color(0xFF14304A) : Colors.white,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
+        title: Text(
+          '怎么玩',
+          style: TextStyle(color: Yx.fg(context), fontWeight: FontWeight.w800),
+        ),
         content: SingleChildScrollView(
           child: Text(
-            '1. 两个人轮流掷骰子（1–6），棋子按点数往前走。\n'
-            '2. 先到第 29 格终点的人赢。\n'
-            '3. 踩到特殊格子立即触发：\n'
-            '   🚀 前进格：额外前进 2–3 步\n'
-            '   💧 后退格：后退 2–3 步\n'
-            '   🕳️ 回起点：从头再来\n'
+            '1. 棋盘 30 格，每局开局礼盒位置和内容都随机重铺。\n'
+            '2. 两个人轮流掷骰子（1–6），先到第 29 格终点的人赢。\n'
+            '3. 走到礼盒上，盒子会晃一晃然后开盒：\n'
+            '   🚀 顺风车：额外前进 2–3 步\n'
+            '   💧 水坑：后退 2–3 步\n'
+            '   🕳️ 大坑：退回起点\n'
             '   🪤 陷阱：下一回合暂停一次\n'
-            '   💌 指令格：弹出情侣互动任务，不用移动\n'
-            '4. 中途退出会结束本局，再进来重新开始。',
+            '   💝 互动任务：随机抽一条情侣任务\n'
+            '4. 中途退出会结束本局，再进来重新铺一盘。',
             style: TextStyle(
               fontSize: 13.5,
-              height: 1.6,
+              height: 1.65,
               color: Yx.fg(context),
             ),
           ),
@@ -1106,7 +1379,169 @@ class _DiceGamePageState extends State<DiceGamePage> {
   }
 }
 
-/// 骰子面：圆点画出来，没掷时显示一个淡淡的问号
+/// 带彩色描边的圆头像，棋子和玩家卡都用它
+class _RingAvatar extends StatelessWidget {
+  const _RingAvatar({
+    required this.name,
+    required this.id,
+    required this.avatar,
+    required this.size,
+    required this.ring,
+    required this.active,
+  });
+
+  final String name;
+  final int id;
+  final String avatar;
+  final double size;
+  final Color ring;
+  final bool active;
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 200),
+      width: size,
+      height: size,
+      padding: EdgeInsets.all(size * 0.07),
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        color: Colors.white,
+        border: Border.all(color: ring, width: size * 0.09),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: active ? 0.3 : 0.18),
+            blurRadius: active ? 8 : 4,
+            offset: const Offset(0, 2),
+          ),
+        ],
+      ),
+      child: ClipOval(
+        child: UserAvatar(name: name, id: id, avatar: avatar, size: size),
+      ),
+    );
+  }
+}
+
+/// 礼盒本体：盒身渐变、盖子、十字丝带、蝴蝶结，全是画出来的
+class _GiftPainter extends CustomPainter {
+  _GiftPainter({
+    required this.fill,
+    required this.dark,
+    required this.empty,
+    required this.bright,
+  });
+
+  final Color fill;
+  final bool dark;
+  final bool empty;
+  final bool bright;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final w = size.width;
+    final h = size.height;
+    final rad = Radius.circular(w * 0.22);
+    final rect = Rect.fromLTWH(0, 0, w, h);
+
+    // 投影
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(rect.translate(0, h * 0.06), rad),
+      Paint()
+        ..color = Colors.black.withValues(alpha: dark ? 0.35 : 0.12)
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 3),
+    );
+
+    // 盒身
+    final topC = empty
+        ? (dark ? const Color(0xFF1A354D) : const Color(0xFFF2F7FB))
+        : Color.lerp(fill, Colors.white, 0.18)!;
+    final botC = empty
+        ? (dark ? const Color(0xFF13293C) : const Color(0xFFE4EDF5))
+        : Color.lerp(fill, Colors.black, dark ? 0.36 : 0.16)!;
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(rect, rad),
+      Paint()
+        ..shader = LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [topC, botC],
+        ).createShader(rect),
+    );
+
+    // 盖子
+    final lidH = h * 0.32;
+    canvas.drawRRect(
+      RRect.fromRectAndCorners(
+        Rect.fromLTWH(0, 0, w, lidH),
+        topLeft: rad,
+        topRight: rad,
+      ),
+      Paint()
+        ..color = empty
+            ? (dark ? const Color(0xFF23425C) : const Color(0xFFF8FBFF))
+            : Color.lerp(fill, Colors.white, 0.34)!,
+    );
+    canvas.drawRect(
+      Rect.fromLTWH(0, lidH - 1, w, 1),
+      Paint()..color = Colors.black.withValues(alpha: dark ? 0.3 : 0.08),
+    );
+
+    // 丝带
+    final ribbonColor = empty
+        ? Colors.white.withValues(alpha: 0.06)
+        : Colors.white.withValues(alpha: 0.86);
+    final ribbon = Paint()..color = ribbonColor;
+    final rw = w * 0.16;
+    canvas.drawRect(
+      Rect.fromLTWH(w / 2 - rw / 2, lidH * 0.5, rw, h - lidH * 0.5),
+      ribbon,
+    );
+    canvas.drawRect(Rect.fromLTWH(0, lidH * 0.52, w, h * 0.06), ribbon);
+
+    // 蝴蝶结
+    final bowC = Offset(w / 2, lidH * 0.42);
+    final bowR = w * 0.1;
+    final bowPaint = Paint()
+      ..color = empty
+          ? Colors.white.withValues(alpha: 0.07)
+          : Colors.white.withValues(alpha: 0.95);
+    for (final s in [-1.0, 1.0]) {
+      canvas.save();
+      canvas.translate(bowC.dx + s * bowR * 0.95, bowC.dy - bowR * 0.3);
+      canvas.rotate(s * 0.62);
+      canvas.drawOval(
+        Rect.fromCenter(
+          center: Offset.zero,
+          width: bowR * 2.0,
+          height: bowR * 1.3,
+        ),
+        bowPaint,
+      );
+      canvas.restore();
+    }
+    canvas.drawCircle(bowC, bowR * 0.45, bowPaint);
+
+    // 高光
+    if (bright) {
+      canvas.drawOval(
+        Rect.fromLTWH(w * 0.08, h * 0.4, w * 0.34, h * 0.28),
+        Paint()
+          ..color = Colors.white.withValues(alpha: 0.22)
+          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 6),
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _GiftPainter o) =>
+      o.fill != fill ||
+      o.dark != dark ||
+      o.empty != empty ||
+      o.bright != bright;
+}
+
+/// 骰子：白底圆角、圆点骰面，掷的时候描边发光
 class _DiceBox extends StatelessWidget {
   const _DiceBox({
     required this.value,
@@ -1120,29 +1555,31 @@ class _DiceBox extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final bg = dark ? const Color(0xFF16222F) : kLightCard;
-    final fg = dark ? const Color(0xFFE9EEF4) : const Color(0xFF0E1621);
-    final border = rolling ? kBrand : Yx.line(context);
+    final bg = dark ? const Color(0xFF17334C) : Colors.white;
+    final fg = dark ? const Color(0xFFE9EEF4) : const Color(0xFF20313F);
+    final border = rolling ? const Color(0xFF48CE6B) : Colors.white;
     return AnimatedContainer(
       duration: const Duration(milliseconds: 120),
-      width: 62,
-      height: 62,
+      width: 66,
+      height: 66,
       decoration: BoxDecoration(
         color: bg,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: border, width: rolling ? 2 : 1),
-        boxShadow: const [
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: border, width: rolling ? 3 : 2),
+        boxShadow: [
           BoxShadow(
-            color: Color(0x22000000),
-            blurRadius: 6,
-            offset: Offset(0, 2),
+            color: rolling
+                ? const Color(0xFF48CE6B).withValues(alpha: 0.4)
+                : Colors.black.withValues(alpha: dark ? 0.35 : 0.12),
+            blurRadius: 14,
+            offset: const Offset(0, 5),
           ),
         ],
       ),
       child: value <= 0
-          ? Center(child: Text('🎲', style: TextStyle(fontSize: 28)))
+          ? const Center(child: Text('🎲', style: TextStyle(fontSize: 30)))
           : Padding(
-              padding: const EdgeInsets.all(11),
+              padding: const EdgeInsets.all(12),
               child: CustomPaint(
                 painter: _DicePips(value: value, color: fg),
               ),
@@ -1171,7 +1608,7 @@ class _DicePips extends CustomPainter {
     final list = _pips[value] ?? _pips[1]!;
     final cellW = size.width / 3;
     final cellH = size.height / 3;
-    final r = min(cellW, cellH) * 0.22;
+    final r = min(cellW, cellH) * 0.23;
     final paint = Paint()..color = color;
     for (final p in list) {
       final row = p ~/ 3;

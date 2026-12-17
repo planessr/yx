@@ -49,6 +49,7 @@ class _GamesHubPageState extends State<GamesHubPage> {
           app: widget.app,
           chatId: widget.chat.id,
           peerId: widget.chat.peer?.id ?? 0,
+          peerAvatar: widget.chat.peer?.avatar ?? '',
           myName: widget.app.me?.nickname ?? '我',
           peerName: widget.peerName,
         ),
