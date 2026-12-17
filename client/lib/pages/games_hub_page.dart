@@ -6,7 +6,7 @@ import '../core/app_state.dart';
 import '../core/theme.dart';
 import '../models/models.dart';
 import 'dice_game_page.dart';
-import 'rope_game_page.dart';
+import 'jump_game_page.dart';
 
 /// 游戏中心：加号里点「游戏」进来的二级页面。
 ///
@@ -29,13 +29,13 @@ class GamesHubPage extends StatefulWidget {
 }
 
 class _GamesHubPageState extends State<GamesHubPage> {
-  void _openRope() {
+  void _openJump() {
     Navigator.of(context).push(
       MaterialPageRoute(
-        builder: (_) => RopeGamePage(
+        builder: (_) => JumpGamePage(
           app: widget.app,
           chatId: widget.chat.id,
-          myName: widget.app.me?.nickname ?? '我',
+          peerId: widget.chat.peer?.id ?? 0,
           peerName: widget.peerName,
         ),
       ),
@@ -75,13 +75,13 @@ class _GamesHubPageState extends State<GamesHubPage> {
           const SizedBox(height: 10),
           _gameCard(
             dark: dark,
-            title: '一起跳绳',
-            desc: '两个人一根绳，谁绊倒就按一下拉他起来',
-            tag: '合作 · 实时',
+            title: '跳一跳',
+            desc: '按住蓄力、松手起跳，落在中心算完美，分数实时比',
+            tag: '对战 · 实时',
             badge: null,
             accent: const Color(0xFF3FA9C9),
-            kind: _ArtKind.rope,
-            onTap: _openRope,
+            kind: _ArtKind.jump,
+            onTap: _openJump,
           ),
           const SizedBox(height: 11),
           _gameCard(
@@ -318,7 +318,7 @@ class _GamesHubPageState extends State<GamesHubPage> {
   }
 }
 
-enum _ArtKind { rope, firefly, stone, brush, dice }
+enum _ArtKind { rope, jump, firefly, stone, brush, dice }
 
 /// 卡片左边的插画：都是现画的，跟着卡片走
 class _CardArt extends CustomPainter {
@@ -422,6 +422,58 @@ class _CardArt extends CustomPainter {
             Paint()..color = accent.withValues(alpha: 0.4),
           );
         }
+        break;
+
+      case _ArtKind.jump:
+        // 一个等距方块 + 站在上面的小人
+        final half = 13 * s;
+        final depth = 7 * s;
+        final cx = c.dx;
+        final cy = c.dy + 8 * s;
+        canvas.drawPath(
+          Path()
+            ..moveTo(cx, cy - depth)
+            ..lineTo(cx + half, cy)
+            ..lineTo(cx, cy + depth)
+            ..lineTo(cx - half, cy)
+            ..close(),
+          Paint()..color = accent.withValues(alpha: 0.9),
+        );
+        canvas.drawPath(
+          Path()
+            ..moveTo(cx - half, cy)
+            ..lineTo(cx, cy + depth)
+            ..lineTo(cx, cy + depth + 7 * s)
+            ..lineTo(cx - half, cy + 7 * s)
+            ..close(),
+          Paint()..color = accent.withValues(alpha: 0.55),
+        );
+        canvas.drawPath(
+          Path()
+            ..moveTo(cx + half, cy)
+            ..lineTo(cx, cy + depth)
+            ..lineTo(cx, cy + depth + 7 * s)
+            ..lineTo(cx + half, cy + 7 * s)
+            ..close(),
+          Paint()..color = accent.withValues(alpha: 0.35),
+        );
+        // 小人
+        canvas.drawRRect(
+          RRect.fromRectAndRadius(
+            Rect.fromCenter(
+              center: Offset(cx, cy - 9 * s),
+              width: 5 * s,
+              height: 12 * s,
+            ),
+            Radius.circular(2.5 * s),
+          ),
+          Paint()..color = const Color(0xFF34424F),
+        );
+        canvas.drawCircle(
+          Offset(cx, cy - 17 * s),
+          3.2 * s,
+          Paint()..color = const Color(0xFFF2F5F8),
+        );
         break;
 
       case _ArtKind.dice:
