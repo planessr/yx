@@ -6,6 +6,7 @@ import '../core/app_state.dart';
 import '../core/theme.dart';
 import '../models/models.dart';
 import 'dice_game_page.dart';
+import 'gomoku_page.dart';
 import 'jump_game_page.dart';
 
 /// 游戏中心：加号里点「游戏」进来的二级页面。
@@ -36,6 +37,21 @@ class _GamesHubPageState extends State<GamesHubPage> {
           app: widget.app,
           chatId: widget.chat.id,
           peerId: widget.chat.peer?.id ?? 0,
+          peerName: widget.peerName,
+        ),
+      ),
+    );
+  }
+
+  void _openGomoku() {
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => GomokuPage(
+          app: widget.app,
+          chatId: widget.chat.id,
+          peerId: widget.chat.peer?.id ?? 0,
+          peerAvatar: widget.chat.peer?.avatar ?? '',
+          myName: widget.app.me?.nickname ?? '我',
           peerName: widget.peerName,
         ),
       ),
@@ -86,6 +102,17 @@ class _GamesHubPageState extends State<GamesHubPage> {
           const SizedBox(height: 11),
           _gameCard(
             dark: dark,
+            title: '五子棋',
+            desc: '十五路棋盘轮流出子，五子连成一线就赢，退出接着下',
+            tag: '对战 · 实时',
+            badge: null,
+            accent: const Color(0xFF8A7BEA),
+            kind: _ArtKind.stone,
+            onTap: _openGomoku,
+          ),
+          const SizedBox(height: 11),
+          _gameCard(
+            dark: dark,
             title: '掷骰子大冒险',
             desc: '轮流掷骰子走格，踩陷阱、做任务，先到终点赢',
             tag: '情侣 · 实时',
@@ -97,17 +124,6 @@ class _GamesHubPageState extends State<GamesHubPage> {
           const SizedBox(height: 24),
           _sectionTitle(dark, '还在做'),
           const SizedBox(height: 10),
-          _gameCard(
-            dark: dark,
-            title: '五子棋',
-            desc: '轮流出子，随时退出随时接着下',
-            tag: '对战',
-            badge: null,
-            accent: const Color(0xFF8A7BEA),
-            kind: _ArtKind.stone,
-            onTap: null,
-          ),
-          const SizedBox(height: 11),
           _gameCard(
             dark: dark,
             title: '你画我猜',
@@ -153,7 +169,7 @@ class _GamesHubPageState extends State<GamesHubPage> {
                 ),
                 const SizedBox(height: 7),
                 Text(
-                  '都是两个人的：一个甩绳一个跳。萤火虫在聊天页里飘着，点它就行。',
+                  '都是两个人的：跳一跳比手感，五子棋拼脑子，掷骰子看运气。萤火虫在聊天页里飘着，点它就行。',
                   style: TextStyle(
                     fontSize: 12.5,
                     height: 1.55,
