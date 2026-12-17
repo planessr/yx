@@ -10,29 +10,8 @@ import '../pages/jump_game_page.dart';
 /// 游戏邀请卡：在聊天里发一条特殊文本，客户端把它画成一张卡，
 /// 对方点一下就进同一个游戏页，进去之后两边自动握手对上。
 ///
-/// 文本格式是「一行说明 + 一行标记」，标记放后面：
-/// 万一哪天通知栏把原文露出来，看到的也是人话，不是一串代码。
-const String kInviteMark = '[[game:';
-
-String inviteText(String game, String detail) =>
-    '$detail\n$kInviteMark$game]]';
-
-/// 从消息文本里认出是哪一局游戏，不是邀请卡就返回 null
-String? gameOfInvite(String text) {
-  final i = text.indexOf(kInviteMark);
-  if (i < 0) return null;
-  final rest = text.substring(i + kInviteMark.length);
-  final j = rest.indexOf(']]');
-  if (j <= 0) return null;
-  return rest.substring(0, j);
-}
-
-/// 邀请卡上那条说明（标记之前的部分）
-String inviteLine(String text) {
-  final i = text.indexOf(kInviteMark);
-  final head = i < 0 ? text : text.substring(0, i);
-  return head.trim();
-}
+/// 文本约定和解析都在 core/game_invite_mark.dart 里，那边不依赖界面。
+export '../core/game_invite_mark.dart';
 
 class GameMeta {
   const GameMeta(this.key, this.title, this.tag, this.accent, this.icon);

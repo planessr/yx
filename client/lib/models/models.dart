@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import '../core/call_record.dart';
+import '../core/game_invite_mark.dart';
 
 class User {
   final int id;
@@ -300,6 +301,10 @@ class Message {
 
   /// 会话列表里显示的简短描述
   String get preview {
+    if (type == 'text') {
+      final inv = inviteSummary(text);
+      if (inv != null) return inv;
+    }
     if (type == 'image') return '[图片]';
     if (type == 'video') return '[视频]';
     if (type == 'audio') return '[语音]';
