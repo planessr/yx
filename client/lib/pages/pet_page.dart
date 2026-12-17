@@ -19,6 +19,13 @@ int petForm(int level) {
 
 String petAsset(int level) => 'assets/pet/f${petForm(level)}.png';
 
+/// 背景里的成长之树：跟着萤火虫形态从嫩芽长成星光古树
+String petTreeAsset(int level) => 'assets/pet/tree${petForm(level)}.png';
+
+/// 树在舞台里占画面高度的比例
+double petTreeScale(int form) =>
+    const [0.0, 0.24, 0.36, 0.47, 0.58, 0.68][form.clamp(1, 5)];
+
 /// 每个形态在画面上占多大：幼虫最小，星萤最大
 double petSpriteScale(int form) =>
     const [0.0, 0.58, 0.82, 0.92, 1.0, 1.08][form.clamp(1, 5)];
@@ -401,6 +408,7 @@ class _PetStage extends StatelessWidget {
         final groundY = box.maxHeight * 0.73;
         final float = sin(t * 1.15) * 5 - hop * 30;
         final breath = 1 + 0.016 * sin(t * 2.1);
+        final treeH = box.maxHeight * petTreeScale(form);
         return Stack(
           children: [
             Positioned.fill(
@@ -414,6 +422,21 @@ class _PetStage extends StatelessWidget {
                   hop: hop,
                   burst: burst,
                   burstGain: burstGain,
+                ),
+              ),
+            ),
+            // 背景成长树：扎在萤火虫脚下这片地上，等级越高树越大
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: box.maxHeight - (groundY + base * 0.04),
+              height: treeH,
+              child: IgnorePointer(
+                child: Image.asset(
+                  petTreeAsset(level),
+                  fit: BoxFit.contain,
+                  alignment: Alignment.bottomCenter,
+                  filterQuality: FilterQuality.medium,
                 ),
               ),
             ),
