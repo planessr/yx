@@ -751,13 +751,17 @@ class _ChatPageState extends State<ChatPage> {
                 game: meta,
                 line: inviteLine(m.text),
                 mine: mine,
-                onTap: () => openInvitedGame(
-                  context,
-                  widget.app,
-                  chat,
-                  game,
-                  peerName: peerName,
-                ),
+                // 长按是弹菜单，这一次抬手要吞掉，不能顺便进游戏
+                onTap: () {
+                  if (_tapBlocked()) return;
+                  openInvitedGame(
+                    context,
+                    widget.app,
+                    chat,
+                    game,
+                    peerName: peerName,
+                  );
+                },
               ),
             ),
           ),
