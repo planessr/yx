@@ -434,7 +434,8 @@ func (s *Store) AdminMessages(chatID, beforeID int64, limit int) ([]map[string]i
 		return nil, err
 	}
 	defer rows.Close()
-	var out []map[string]interface{}
+	// 空会话也要返回 []，返回 null 会让后台前端读 .length 报错
+	out := []map[string]interface{}{}
 	for rows.Next() {
 		var id, chatIDv, senderID, created int64
 		var nick, typ, text string
@@ -461,7 +462,7 @@ func (s *Store) ChatMemberNames(chatID int64) []string {
 		return nil
 	}
 	defer rows.Close()
-	var out []string
+	out := []string{}
 	for rows.Next() {
 		var n string
 		if err := rows.Scan(&n); err == nil {

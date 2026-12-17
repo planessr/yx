@@ -2246,7 +2246,7 @@ async function loadChats(){
   if(!id){ toast('请填写用户 ID','err'); return; }
   const who = document.getElementById('chatWho');
   try{
-    const list = await api('/chats?user_id='+id);
+    const list = (await api('/chats?user_id='+id)) || [];
     const user = (overviewUsers||[]).find(u=>u.id===id);
     who.innerHTML = `<span class="who">用户 #${id}${user?' · '+esc(user.nickname||user.username):''}</span>
       <span class="sid">共 ${list.length} 个会话</span>`;
@@ -2386,7 +2386,9 @@ async function purgeChatByID(id, btn){
   if(!confirm(`清空会话 #${id}（与 ${peer}）？\n消息、图片、语音全部删除，不可恢复。`)) return;
   try{
     const r = await api('/chat/purge', {method:'POST', body:{chat_id:id}});
-    toast(`已清空，删掉 ${r.deleted_messages||0} 条消息`,'ok');
+    toast(r.pet_kept
+      ? `消息已清空（${r.deleted_messages||0} 条）；这条会话挂着萤火虫，会话行保留`
+      : `已删除会话，清掉 ${r.deleted_messages||0} 条消息`,'ok');
     loadChats();
   }catch(e){ toast(e.message,'err'); }
 }
@@ -2405,10 +2407,11 @@ async function loadMsgs(chatID, btn){
   const peer = btn && btn.dataset.peer ? btn.dataset.peer : '';
   try{
     const d = await api(`/messages?chat_id=${chatID}`);
+    const msgs = (d && d.messages) || [];
     document.getElementById('msgPanel').classList.remove('hidden');
     document.getElementById('msgTitle').textContent = `会话 #${chatID}${peer?' 与 '+peer:''}`;
-    document.getElementById('msgList').innerHTML = d.messages.length
-      ? d.messages.map(m=>`<div class="m">
+    document.getElementById('msgList').innerHTML = msgs.length
+      ? msgs.map(m=>`<div class="m">
           <button class="del" onclick="delMsg(${m.id}, this)">删除</button>
           <div><span class="who">${esc(m.sender||'用户'+m.sender_id)}</span><span class="t">${timeStr(m.created_at)}</span></div>
           <div class="body">${esc(m.text)}</div>
