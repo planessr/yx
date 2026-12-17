@@ -84,7 +84,7 @@ class _JumpGamePageState extends State<JumpGamePage>
   bool _disposed = false;
 
   /// 一个世界单位在屏幕上的横向长度
-  double _s = 110;
+  double _s = 116;
   double _w = 390;
   double _h = 780;
 
@@ -207,7 +207,7 @@ class _JumpGamePageState extends State<JumpGamePage>
 
   void _extend() {
     while (_plats.length < _cur + 6) {
-      final gap = 0.82 + _rnd.nextDouble() * 0.98;
+      final gap = 1.02 + _rnd.nextDouble() * 0.86;
       final shrink = (1.0 - min(_plats.length, 40) * 0.004).clamp(0.78, 1.0);
       final tint = _rnd.nextDouble() < 0.32 ? 1 + _rnd.nextInt(4) : 0;
       final type = _rnd.nextDouble() < 0.4
@@ -414,7 +414,7 @@ class _JumpGamePageState extends State<JumpGamePage>
   void _layout(double w, double h) {
     _w = w;
     _h = h;
-    _s = min(w * 0.30, 150);
+    _s = min(w * 0.29, 148);
   }
 
   Widget _hud() {
@@ -642,13 +642,13 @@ class _Scene extends CustomPainter {
   final double h;
 
   static const double _kx = 0.92;
-  static const double _ky = 0.38;
+  static const double _ky = 0.50;
 
   /// 台子厚度（相对本体宽度）
   static const double _boxH = 0.34;
 
-  double get _anchorX => w * 0.26;
-  double get _anchorY => h * 0.64;
+  double get _anchorX => w * 0.30;
+  double get _anchorY => h * 0.66;
 
   Offset _pos(double u) =>
       Offset(_anchorX + (u - cam) * s * _kx, _anchorY - (u - cam) * s * _ky);
@@ -776,42 +776,41 @@ class _Scene extends CustomPainter {
 
   void _block(Canvas canvas, Offset c, double halfW, _Plat p, bool pressed) {
     final t = _JumpGamePageState._tints[p.tint];
-    final boxH = s * _boxH * p.scale;
-    final depth = halfW * 0.42;
-    final shear = halfW * 0.16;
+    // 等距方块：顶面是菱形，左、右两面各露一半
+    final sq = halfW * 0.52;
+    final h = s * 0.235 * p.scale;
+    final sink = pressed ? s * 0.018 * squash : 0.0;
+    final dx = c.dx;
+    final dy = c.dy + sink;
 
-    // 台面被踩下去一点
-    final sink = pressed ? s * 0.02 * squash : 0.0;
-    final top = c.dy - depth + sink;
+    final top = Offset(dx, dy - sq);
+    final right = Offset(dx + halfW, dy);
+    final bottom = Offset(dx, dy + sq);
+    final left = Offset(dx - halfW, dy);
 
     // 落地投影
     canvas.drawOval(
       Rect.fromCenter(
-        center: Offset(c.dx + halfW * 0.05, c.dy + boxH + depth * 0.55),
-        width: halfW * 2.1,
-        height: depth * 1.0,
+        center: Offset(dx - halfW * 0.04, dy + h + sq * 0.55),
+        width: halfW * 1.95,
+        height: sq * 0.95,
       ),
       Paint()
-        ..color = const Color(0xFF6C7A88).withValues(alpha: 0.16)
-        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 6),
+        ..color = const Color(0xFF6C7A88).withValues(alpha: 0.17)
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 7),
     );
 
     if (p.type == _BlockType.cylinder) {
-      // 圆柱：顶面椭圆 + 筒身
-      final topRect = Rect.fromCenter(
-        center: Offset(c.dx, top),
-        width: halfW * 2,
-        height: depth * 2,
-      );
+      // 圆柱：上下两个椭圆 + 两侧母线
       final body = Path()
-        ..moveTo(c.dx - halfW, top)
-        ..lineTo(c.dx - halfW, c.dy + boxH)
+        ..moveTo(left.dx, dy)
+        ..lineTo(left.dx, dy + h)
         ..arcToPoint(
-          Offset(c.dx + halfW, c.dy + boxH),
-          radius: Radius.elliptical(halfW, depth),
+          Offset(right.dx, dy + h),
+          radius: Radius.elliptical(halfW, sq),
           clockwise: false,
         )
-        ..lineTo(c.dx + halfW, top)
+        ..lineTo(right.dx, dy)
         ..close();
       canvas.drawPath(
         body,
@@ -820,56 +819,84 @@ class _Scene extends CustomPainter {
               LinearGradient(
                 begin: Alignment.centerLeft,
                 end: Alignment.centerRight,
-                colors: [t[1], t[2], t[3]],
-                stops: const [0.0, 0.55, 1.0],
+                colors: [t[1], t[0], t[2], t[3]],
+                stops: const [0.0, 0.32, 0.72, 1.0],
               ).createShader(
-                Rect.fromLTWH(c.dx - halfW, top, halfW * 2, boxH + depth),
+                Rect.fromLTWH(dx - halfW, dy - sq, halfW * 2, h + sq * 2),
               ),
       );
-      canvas.drawOval(topRect, Paint()..color = t[0]);
+      final topRect = Rect.fromCenter(
+        center: Offset(dx, dy),
+        width: halfW * 2,
+        height: sq * 2,
+      );
       canvas.drawOval(
-        topRect.deflate(halfW * 0.10),
+        topRect,
         Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 1
-          ..color = Colors.white.withValues(alpha: 0.5),
+          ..shader = LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [Colors.white, t[0]],
+          ).createShader(topRect),
       );
     } else {
-      // 方台：顶面平行四边形 + 正面 + 右侧面
+      // 左面偏暗、右面更暗，顶面最亮 —— 光从左上打过来
+      canvas.drawPath(
+        Path()
+          ..moveTo(left.dx, dy)
+          ..lineTo(bottom.dx, bottom.dy)
+          ..lineTo(bottom.dx, bottom.dy + h)
+          ..lineTo(left.dx, dy + h)
+          ..close(),
+        Paint()..color = t[1],
+      );
+      canvas.drawPath(
+        Path()
+          ..moveTo(right.dx, dy)
+          ..lineTo(bottom.dx, bottom.dy)
+          ..lineTo(bottom.dx, bottom.dy + h)
+          ..lineTo(right.dx, dy + h)
+          ..close(),
+        Paint()..color = t[3],
+      );
       final topPath = Path()
-        ..moveTo(c.dx - halfW + shear, top)
-        ..lineTo(c.dx + halfW + shear, top)
-        ..lineTo(c.dx + halfW - shear, c.dy)
-        ..lineTo(c.dx - halfW - shear, c.dy)
+        ..moveTo(top.dx, top.dy)
+        ..lineTo(right.dx, right.dy)
+        ..lineTo(bottom.dx, bottom.dy)
+        ..lineTo(left.dx, left.dy)
         ..close();
-      final front = Path()
-        ..moveTo(c.dx - halfW - shear, c.dy)
-        ..lineTo(c.dx + halfW - shear, c.dy)
-        ..lineTo(c.dx + halfW - shear, c.dy + boxH)
-        ..lineTo(c.dx - halfW - shear, c.dy + boxH)
-        ..close();
-      final side = Path()
-        ..moveTo(c.dx + halfW - shear, c.dy)
-        ..lineTo(c.dx + halfW + shear, c.dy - depth)
-        ..lineTo(c.dx + halfW + shear, c.dy - depth + boxH)
-        ..lineTo(c.dx + halfW - shear, c.dy + boxH)
-        ..close();
-
-      canvas.drawPath(front, Paint()..color = t[1]);
-      canvas.drawPath(side, Paint()..color = t[3]);
-      canvas.drawPath(topPath, Paint()..color = t[0]);
-
-      // 台面上的一圈细高光
+      final topRect = Rect.fromLTRB(dx - halfW, dy - sq, dx + halfW, dy + sq);
+      canvas.drawPath(
+        topPath,
+        Paint()
+          ..shader = LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [Colors.white, t[0]],
+          ).createShader(topRect),
+      );
       canvas.drawPath(
         topPath,
         Paint()
           ..style = PaintingStyle.stroke
-          ..strokeWidth = 1
-          ..color = Colors.white.withValues(alpha: 0.55),
+          ..strokeWidth = 1.1
+          ..color = Colors.white.withValues(alpha: 0.65),
       );
     }
-  }
 
+    // 贴着方块的一层浅影，让它站得住
+    canvas.drawPath(
+      Path()
+        ..moveTo(left.dx, dy + h)
+        ..lineTo(bottom.dx, bottom.dy + h)
+        ..lineTo(right.dx, dy + h)
+        ..lineTo(bottom.dx, bottom.dy + h + sq * 0.16)
+        ..close(),
+      Paint()
+        ..color = const Color(0xFF5C6A78).withValues(alpha: 0.06)
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 4),
+    );
+  }
   // ------------------------------------------------------------- 背景
 
   void _background(Canvas canvas, Size size) {
