@@ -300,18 +300,12 @@ func activeStores() []ObjectStore {
 }
 
 // 这类文件该落哪个桶：
-// 分桶模式下图片、视频走 COS，文件（含语音、安装包）走自建 S3；
-// 语音是聊天记录的一部分，只存在自己的文件服务器上，不进腾讯云 COS；
+// 分桶模式下图片、视频、语音（含缩略图和压缩图）走腾讯云 COS，
+// 其余普通文件（文档、安装包）走自建 S3；
 // 哪个桶没配好就退回另一个，宁可走错桶也不能让用户传不上去。
 func objFor(kind string) ObjectStore {
-	// 语音单独拎出来：不管后台是哪种模式，只要配了自建 S3 就只往那儿放
-	if kind == "audio" {
-		if o := storeByKind("s3"); o != nil {
-			return o
-		}
-	}
 	if dualMode {
-		if kind == "image" || kind == "video" {
+		if kind == "image" || kind == "video" || kind == "audio" {
 			if o := storeByKind("cos"); o != nil {
 				return o
 			}

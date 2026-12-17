@@ -45,10 +45,10 @@ func (s *Server) handleMediaPresign(w http.ResponseWriter, r *http.Request, me i
 		return
 	}
 
-	// 按文件类型选桶：分桶模式下图片视频进 COS，文件（含语音、安装包）进自建 S3
+	// 按文件类型选桶：分桶模式下图片、视频、语音进 COS，普通文件进自建 S3
 	st := objFor(kind)
-	if kind == "audio" && st != nil && st.Kind() != "s3" {
-		log.Printf("[存储] 语音落到了 %s：后台没配自建 S3，语音暂时只能跟着图片一起走", st.Kind())
+	if kind == "audio" && st != nil && st.Kind() != "cos" {
+		log.Printf("[存储] 语音落到了 %s：COS 没配好，退回另一个桶了", st.Kind())
 	}
 	if st == nil {
 		// 一律不允许落到服务器磁盘：存储没配好就让用户去后台配
