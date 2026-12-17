@@ -208,6 +208,12 @@ class _PetPageState extends State<PetPage> with TickerProviderStateMixin {
       appBar: AppBar(
         backgroundColor: const Color(0xFF06101A),
         foregroundColor: const Color(0xFFE9EEF4),
+        // 这页固定用深色底，标题颜色必须写死浅色：否则浅色模式下会继承深色标题字，看不见
+        titleTextStyle: const TextStyle(
+          color: Color(0xFFE9EEF4),
+          fontSize: 20,
+          fontWeight: FontWeight.w600,
+        ),
         title: Text(p == null ? '一起养萤火虫' : p.name),
         actions: [
           IconButton(
@@ -888,6 +894,11 @@ class PetPreview extends StatelessWidget {
       appBar: AppBar(
         backgroundColor: const Color(0xFF06101A),
         foregroundColor: const Color(0xFFE9EEF4),
+        titleTextStyle: const TextStyle(
+          color: Color(0xFFE9EEF4),
+          fontSize: 20,
+          fontWeight: FontWeight.w600,
+        ),
         title: Text(pet.name),
         actions: const [
           Padding(
