@@ -430,18 +430,55 @@ class _PetStage extends StatelessWidget {
                 ),
               ),
             ),
-            // 背景成长树：扎在萤火虫脚下这片地上，等级越高树越大
+            // 背景成长树：扎在萤火虫脚下这片地上，等级越高树越大。
+            // 整棵树绕着根部轻轻摆，像被风吹着的树冠
             Positioned(
               left: treeLeft,
               width: treeW,
               bottom: box.maxHeight - (groundY + base * 0.04),
               height: treeH,
               child: IgnorePointer(
-                child: Image.asset(
-                  petTreeAsset(level),
-                  fit: BoxFit.contain,
-                  alignment: Alignment.bottomCenter,
-                  filterQuality: FilterQuality.medium,
+                child: Transform.translate(
+                  offset: Offset(sin(t * 0.68 + 0.4) * treeW * 0.006, 0),
+                  child: Transform.rotate(
+                    angle: sin(t * 0.74) * 0.009 + sin(t * 0.29 + 1.1) * 0.005,
+                    alignment: Alignment.bottomCenter,
+                    child: Image.asset(
+                      petTreeAsset(level),
+                      fit: BoxFit.contain,
+                      alignment: Alignment.bottomCenter,
+                      filterQuality: FilterQuality.medium,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            // 树脚下那片草坪：草叶、花、地面闪光
+            Positioned.fill(
+              child: IgnorePointer(
+                child: CustomPaint(
+                  painter: _MeadowPainter(
+                    t: t,
+                    base: base,
+                    groundY: groundY + base * 0.02,
+                    cx: cx,
+                    bright: 0.5 + (vibe / 100) * 0.5,
+                  ),
+                ),
+              ),
+            ),
+            // 飘下来的叶子和前面的萤火小光点（盖在人和草上面，才有前后景）
+            Positioned.fill(
+              child: IgnorePointer(
+                child: CustomPaint(
+                  painter: _FrontPainter(
+                    t: t,
+                    groundY: groundY + base * 0.02,
+                    treeLeft: treeLeft,
+                    treeW: treeW,
+                    treeTop: box.maxHeight - (groundY + base * 0.04) - treeH,
+                    bright: 0.5 + (vibe / 100) * 0.5,
+                  ),
                 ),
               ),
             ),
@@ -487,6 +524,315 @@ class _PetStage extends StatelessWidget {
       },
     );
   }
+}
+
+/// 树脚下那片草坪：一层草坡、两排会摆的草叶、几朵花，外加地上亮晶晶的点
+class _MeadowPainter extends CustomPainter {
+  _MeadowPainter({
+    required this.t,
+    required this.base,
+    required this.groundY,
+    required this.cx,
+    required this.bright,
+  });
+
+  final double t;
+  final double base;
+  final double groundY;
+  final double cx;
+  final double bright;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final top = groundY;
+    final h = size.height - top;
+    if (h <= 4) return;
+    final w = size.width;
+
+    // 草坡：上沿是一条起伏的弧，下面由暖绿转深，托住整棵树
+    final band = Path()..moveTo(0, top + h * 0.30);
+    for (double x = 0; x <= w; x += 12) {
+      final y =
+          top +
+          h * 0.16 +
+          sin(x / w * 5.4 + 0.7) * h * 0.055 +
+          sin(x / 61 + 2.1) * h * 0.022;
+      band.lineTo(x, y);
+    }
+    band
+      ..lineTo(w, size.height)
+      ..lineTo(0, size.height)
+      ..close();
+    canvas.drawPath(
+      band,
+      Paint()
+        ..shader = const LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [Color(0xFF1B4034), Color(0xFF0D221B)],
+        ).createShader(Rect.fromLTRB(0, top, w, size.height)),
+    );
+    // 草坡上沿压一道薄薄的亮边，夜里有月光的意思
+    canvas.drawPath(
+      band,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.3
+        ..color = const Color(0xFF3E7A56).withValues(alpha: 0.55),
+    );
+
+    // 萤火虫照亮脚下一小片草
+    final glow = Rect.fromCenter(
+      center: Offset(cx, top + h * 0.42),
+      width: base * 1.15,
+      height: h * 0.9,
+    );
+    canvas.drawOval(
+      glow,
+      Paint()
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 16)
+        ..shader = RadialGradient(
+          colors: [
+            kBrand.withValues(alpha: 0.16 * bright),
+            kBrand.withValues(alpha: 0),
+          ],
+        ).createShader(glow),
+    );
+
+    final rnd = Random(20240607);
+    final back = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeCap = StrokeCap.round;
+    final front = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeCap = StrokeCap.round;
+
+    // 后排：矮一点、偏暗，铺满整条坡
+    back.strokeWidth = 1.6;
+    for (var i = 0; i < 44; i++) {
+      final x = rnd.nextDouble() * w;
+      final hh = h * (0.16 + rnd.nextDouble() * 0.16);
+      final y = top + h * (0.24 + rnd.nextDouble() * 0.32);
+      back.color = const Color(0xFF25503A).withValues(alpha: 0.85);
+      _blade(canvas, back, x, y, hh, (rnd.nextDouble() - 0.5) * hh * 0.9, i);
+    }
+
+    // 前排：长一点、亮一点，风一吹一片一片地倒
+    front.strokeWidth = 2.1;
+    for (var i = 0; i < 26; i++) {
+      final x = rnd.nextDouble() * w;
+      final hh = h * (0.30 + rnd.nextDouble() * 0.28);
+      final y = top + h * (0.55 + rnd.nextDouble() * 0.45);
+      front.color = Color.lerp(
+        const Color(0xFF3C7A52),
+        const Color(0xFF6FBF74),
+        rnd.nextDouble(),
+      )!.withValues(alpha: 0.9);
+      _blade(
+        canvas,
+        front,
+        x,
+        y,
+        hh,
+        (rnd.nextDouble() - 0.5) * hh * 1.2,
+        i + 60,
+      );
+    }
+
+    // 几朵小花：茎 + 花瓣 + 花心
+    const petals = [Color(0xFFF3AFC5), Color(0xFFF7E7C8), Color(0xFFEFD87A)];
+    for (var i = 0; i < 9; i++) {
+      final x = rnd.nextDouble() * w;
+      final y = top + h * (0.62 + rnd.nextDouble() * 0.3);
+      final hh = h * (0.14 + rnd.nextDouble() * 0.12);
+      final phase = rnd.nextDouble() * 6.28;
+      final sway = sin(t * 1.05 + phase) * hh * 0.16;
+      final head = Offset(x + sway, y - hh);
+      canvas.drawPath(
+        Path()
+          ..moveTo(x, y)
+          ..quadraticBezierTo(x + sway * 0.5, y - hh * 0.55, head.dx, head.dy),
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.4
+          ..strokeCap = StrokeCap.round
+          ..color = const Color(0xFF3E7A52).withValues(alpha: 0.9),
+      );
+      final col = petals[i % petals.length];
+      final r = h * 0.026 + 1.4;
+      for (var k = 0; k < 5; k++) {
+        final a = k * 2 * pi / 5 + t * 0.12;
+        canvas.drawCircle(
+          Offset(head.dx + cos(a) * r, head.dy + sin(a) * r * 0.9),
+          r * 0.82,
+          Paint()..color = col.withValues(alpha: 0.92),
+        );
+      }
+      canvas.drawCircle(
+        head,
+        r * 0.62,
+        Paint()..color = const Color(0xFFF6D461),
+      );
+    }
+
+    // 地面上的小闪光：像露水和鳞粉，一闪一闪
+    for (var i = 0; i < 16; i++) {
+      final x = rnd.nextDouble() * w;
+      final y = top + h * (0.2 + rnd.nextDouble() * 0.78);
+      final tw = (sin(t * 2.4 + i * 1.7) + 1) / 2;
+      final a = (0.15 + 0.75 * pow(tw, 3)) * bright;
+      if (a <= 0.03) continue;
+      final r = 0.9 + 1.5 * tw;
+      canvas.drawCircle(
+        Offset(x, y),
+        r * 2.6,
+        Paint()
+          ..color = const Color(0xFFEAFBD0).withValues(alpha: a * 0.22)
+          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 3),
+      );
+      canvas.drawCircle(
+        Offset(x, y),
+        r,
+        Paint()..color = const Color(0xFFF2FFDF).withValues(alpha: a),
+      );
+    }
+  }
+
+  /// 一根草：从根部往上收，wind 越靠上越明显
+  void _blade(
+    Canvas canvas,
+    Paint paint,
+    double x,
+    double y,
+    double hh,
+    double lean,
+    int seed,
+  ) {
+    final sway = sin(t * (1.1 + (seed % 5) * 0.09) + seed * 0.7) * hh * 0.13;
+    canvas.drawPath(
+      Path()
+        ..moveTo(x, y)
+        ..quadraticBezierTo(
+          x + lean * 0.35 + sway * 0.35,
+          y - hh * 0.6,
+          x + lean + sway,
+          y - hh,
+        ),
+      paint,
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant _MeadowPainter o) =>
+      o.t != t || o.base != base || o.groundY != groundY || o.bright != bright;
+}
+
+/// 树上飘下来的叶子 + 前面飞的小萤火点
+class _FrontPainter extends CustomPainter {
+  _FrontPainter({
+    required this.t,
+    required this.groundY,
+    required this.treeLeft,
+    required this.treeW,
+    required this.treeTop,
+    required this.bright,
+  });
+
+  final double t;
+  final double groundY;
+  final double treeLeft;
+  final double treeW;
+  final double treeTop;
+  final double bright;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    _leaves(canvas, size);
+    _flies(canvas, size);
+  }
+
+  void _leaves(Canvas canvas, Size size) {
+    final cy = treeTop + (groundY - treeTop) * 0.55;
+    for (var i = 0; i < 6; i++) {
+      final speed = 0.055 + (i % 3) * 0.016;
+      final p = (t * speed + i * 0.17) % 1.0;
+      // 从树冠边缘出发，斜斜地飘到草地上
+      final sx = treeLeft + treeW * (0.2 + ((i * 37) % 60) / 100);
+      final x =
+          sx +
+          sin(p * 5.2 + i * 1.9) * treeW * 0.10 +
+          p * ((i.isEven) ? 26 : -22);
+      final y = cy + (groundY - cy) * p + sin(p * 3.1 + i) * 10;
+      final fade = p < 0.12
+          ? p / 0.12
+          : p > 0.82
+          ? (1 - p) / 0.18
+          : 1.0;
+      if (fade <= 0.02) continue;
+      canvas.save();
+      canvas.translate(x, y);
+      canvas.rotate(sin(p * 6.4 + i) * 0.9 + i * 0.6);
+      final w = 7.0 + (i % 3) * 2.4;
+      final col = i.isEven ? const Color(0xFF7DC06A) : const Color(0xFFA9D96B);
+      final leaf = Path()
+        ..moveTo(0, -w * 0.5)
+        ..quadraticBezierTo(w * 0.62, -w * 0.1, 0, w * 0.5)
+        ..quadraticBezierTo(-w * 0.62, -w * 0.1, 0, -w * 0.5)
+        ..close();
+      canvas.drawPath(
+        leaf,
+        Paint()..color = col.withValues(alpha: 0.9 * fade * bright),
+      );
+      canvas.drawLine(
+        Offset(0, -w * 0.42),
+        Offset(0, w * 0.42),
+        Paint()
+          ..strokeWidth = 0.7
+          ..color = const Color(0xFF2C5A3A).withValues(alpha: 0.6 * fade),
+      );
+      canvas.restore();
+    }
+  }
+
+  void _flies(Canvas canvas, Size size) {
+    final rnd = Random(7717);
+    for (var i = 0; i < 12; i++) {
+      final bx = rnd.nextDouble() * size.width;
+      final by =
+          groundY - 10 - rnd.nextDouble() * (size.height - groundY) * 1.5;
+      final ampX = 12 + rnd.nextDouble() * 26;
+      final ampY = 8 + rnd.nextDouble() * 18;
+      final sp = 0.35 + rnd.nextDouble() * 0.45;
+      final x = bx + sin(t * sp + i * 2.1) * ampX;
+      final y = by + sin(t * sp * 1.37 + i * 1.3) * ampY;
+      final pulse = (sin(t * 1.9 + i * 1.7) + 1) / 2;
+      final a = (0.25 + 0.75 * pow(pulse, 2.2)) * bright;
+      final r = 1.6 + 1.5 * pulse;
+      canvas.drawCircle(
+        Offset(x, y),
+        r * 5.2,
+        Paint()
+          ..color = kBrand.withValues(alpha: 0.16 * a)
+          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 5),
+      );
+      canvas.drawCircle(
+        Offset(x, y),
+        r * 2.1,
+        Paint()
+          ..color = kBrand.withValues(alpha: 0.42 * a)
+          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 2.4),
+      );
+      canvas.drawCircle(
+        Offset(x, y),
+        r * 0.85,
+        Paint()..color = const Color(0xFFF4FFD9).withValues(alpha: a),
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _FrontPainter o) =>
+      o.t != t || o.groundY != groundY || o.bright != bright;
 }
 
 /// 夜里的草地、地上的一圈光、接触阴影、两侧的草、迸开的光点
