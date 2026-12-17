@@ -56,3 +56,4 @@ flutter:
     - assets/sounds/wechat.wav
     - assets/sounds/msg_wechat.wav
     - assets/sounds/dice_bgm.m4a
+    - assets/sounds/gomoku_bgm.m4a

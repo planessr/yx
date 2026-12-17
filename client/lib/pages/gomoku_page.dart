@@ -3,11 +3,13 @@ import 'dart:convert';
 import 'dart:math';
 
 import 'package:flutter/material.dart';
+import 'package:just_audio/just_audio.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../core/app_state.dart';
 import '../core/native_bridge.dart';
 import '../core/theme.dart';
+import '../widgets/game_invite.dart';
 import '../widgets/user_avatar.dart';
 
 /// 双人五子棋：15 路棋盘，轮流出子，落子实时同步给对方。
@@ -55,6 +57,27 @@ class _GomokuPageState extends State<GomokuPage> with TickerProviderStateMixin {
   bool _readyReplied = false;
   bool _muted = false;
 
+  /// 已经点过「开始」，接下来才是邀请
+  bool _started = false;
+
+  /// 对方在申请悔棋
+  bool _undoAsk = false;
+
+  /// 我发过悔棋申请，等他点头
+  bool _undoSent = false;
+
+  /// 邀请确实发出去了
+  bool _invited = false;
+
+  /// 上次存档留下多少手，开始面板上提一句
+  int _lastHand = 0;
+
+  /// 落点预览：先点一下选中，可以拖着挪，再点一下才真的落
+  int _ghost = -1;
+  bool _dragging = false;
+
+  AudioPlayer? _bgm;
+
   AnimationController? _pulse;
   late final AnimationController _drop = AnimationController(
     vsync: this,
@@ -85,6 +108,7 @@ class _GomokuPageState extends State<GomokuPage> with TickerProviderStateMixin {
     )..repeat(reverse: true);
     app.onGameEvent = _onEvent;
     Sfx.warm();
+    _initBgm();
     _restore();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       unawaited(app.gameRelay(widget.chatId, 'ready', {}));
@@ -94,6 +118,9 @@ class _GomokuPageState extends State<GomokuPage> with TickerProviderStateMixin {
   @override
   void dispose() {
     app.onGameEvent = null;
+    try {
+      _bgm?.dispose();
+    } catch (_) {}
     _pulse?.dispose();
     _drop.dispose();
     _win.dispose();
@@ -124,7 +151,10 @@ class _GomokuPageState extends State<GomokuPage> with TickerProviderStateMixin {
         ]);
       }
       if (!mounted) return;
-      setState(() => _applyMoves(list));
+      setState(() {
+        _lastHand = list.length;
+        _applyMoves(list);
+      });
     } catch (_) {}
   }
 
@@ -158,6 +188,20 @@ class _GomokuPageState extends State<GomokuPage> with TickerProviderStateMixin {
         break;
       case 'reset':
         _resetLocal();
+        break;
+      case 'undo_req':
+        if (!mounted) return;
+        setState(() => _undoAsk = true);
+        Sfx.play('step');
+        break;
+      case 'undo_ok':
+        _applyUndo(_myId);
+        if (mounted) setState(() => _undoSent = false);
+        break;
+      case 'undo_no':
+        if (!mounted) return;
+        setState(() => _undoSent = false);
+        _say('TA 没同意这次悔棋');
         break;
     }
   }
@@ -290,14 +334,85 @@ class _GomokuPageState extends State<GomokuPage> with TickerProviderStateMixin {
     return const [];
   }
 
+  /// 第一次点选中、可以拖着挪，再点同一处才落子
   void _tapAt(int r, int c) {
     if (!_isMyTurn || _over) return;
-    if (_cells[r * _kN + c] != 0) return;
-    setState(() => _place(r, c, _myId));
+    final idx = r * _kN + c;
+    if (_cells[idx] != 0) return;
+    if (_ghost == idx) {
+      _commit();
+      return;
+    }
+    setState(() {
+      _ghost = idx;
+      _undoSent = false;
+    });
+    Sfx.play('step');
+  }
+
+  /// 拖动时预览跟着手指走，多挪几次也不怕落错
+  void _dragTo(Offset p, _Geo geo) {
+    if (!_isMyTurn || _over) return;
+    final hit = geo.hit(p, loose: true);
+    if (hit == null) return;
+    final idx = hit[0] * _kN + hit[1];
+    if (_cells[idx] != 0 || idx == _ghost) return;
+    setState(() => _ghost = idx);
+  }
+
+  void _commit() {
+    final idx = _ghost;
+    if (idx < 0 || _cells[idx] != 0) return;
+    final r = idx ~/ _kN, c = idx % _kN;
+    setState(() {
+      _ghost = -1;
+      _place(r, c, _myId);
+    });
     _drop.forward(from: 0);
     Sfx.play('step');
     _save();
     unawaited(app.gameRelay(widget.chatId, 'move', {'r': r, 'c': c}));
+  }
+
+  // ---------------------------------------------------------------- 悔棋
+
+  bool get _canUndo =>
+      _winnerUid == 0 && _moves.any((m) => m[2] == _myId) && !_undoSent;
+
+  void _askUndo() {
+    if (!_canUndo) return;
+    setState(() => _undoSent = true);
+    unawaited(app.gameRelay(widget.chatId, 'undo_req', {}));
+    _say('已经问 TA 了，等 TA 同意');
+  }
+
+  void _answerUndo(bool ok) {
+    setState(() => _undoAsk = false);
+    unawaited(app.gameRelay(widget.chatId, ok ? 'undo_ok' : 'undo_no', {}));
+    if (ok) _applyUndo(_peerId);
+  }
+
+  /// 撤到对方最后一次落子之前：把他自己那手连同后面的一起去掉
+  void _applyUndo(int uid) {
+    var at = -1;
+    for (var i = _moves.length - 1; i >= 0; i--) {
+      if (_moves[i][2] == uid) {
+        at = i;
+        break;
+      }
+    }
+    if (at < 0) return;
+    final keep = [
+      for (var i = 0; i < at; i++) [_moves[i][0], _moves[i][1], _moves[i][2]],
+    ];
+    setState(() {
+      _undoAsk = false;
+      _undoSent = false;
+      _ghost = -1;
+      _win.value = 0;
+      _applyMoves(keep);
+    });
+    _save();
   }
 
   void _resetLocal() {
@@ -311,7 +426,11 @@ class _GomokuPageState extends State<GomokuPage> with TickerProviderStateMixin {
       _winLine = const [];
       _lastIdx = -1;
       _turnUid = _starterUid;
+      _ghost = -1;
+      _undoAsk = false;
+      _undoSent = false;
     });
+    _win.value = 0;
     _save();
   }
 
@@ -320,9 +439,52 @@ class _GomokuPageState extends State<GomokuPage> with TickerProviderStateMixin {
     if (send) unawaited(app.gameRelay(widget.chatId, 'reset', {}));
   }
 
+  Future<void> _initBgm() async {
+    try {
+      final p = AudioPlayer();
+      _bgm = p;
+      await p.setAsset('assets/sounds/gomoku_bgm.m4a');
+      await p.setLoopMode(LoopMode.one);
+      await p.setVolume(0.34);
+      if (!_muted) unawaited(p.play());
+    } catch (_) {}
+  }
+
   void _toggleMute() {
     setState(() => _muted = !_muted);
     Sfx.mute(_muted);
+    try {
+      if (_muted) {
+        _bgm?.pause();
+      } else {
+        _bgm?.play();
+      }
+    } catch (_) {}
+  }
+
+  /// 把邀请卡发到聊天里
+  Future<void> _invite() async {
+    await app.sendText(
+      widget.chatId,
+      inviteText('gomoku', '${widget.myName} 邀请你来一局五子棋'),
+    );
+    if (!mounted) return;
+    setState(() => _invited = true);
+    Sfx.play('good');
+  }
+
+  void _say(String text) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(text, style: const TextStyle(fontSize: 12.5)),
+          behavior: SnackBarBehavior.floating,
+          duration: const Duration(seconds: 2),
+          backgroundColor: const Color(0xFF1E2A36),
+        ),
+      );
   }
 
   // ---------------------------------------------------------------- 界面
@@ -347,19 +509,121 @@ class _GomokuPageState extends State<GomokuPage> with TickerProviderStateMixin {
           child: LayoutBuilder(
             builder: (ctx, box) {
               final boardW = min(box.maxWidth - 26, box.maxHeight * 0.56);
-              return Column(
+              return Stack(
                 children: [
-                  _header(dark),
-                  const SizedBox(height: 6),
-                  _players(dark),
-                  const Spacer(),
-                  _board(dark, boardW),
-                  const SizedBox(height: 16),
-                  _footer(dark),
-                  const Spacer(flex: 2),
+                  Column(
+                    children: [
+                      _header(dark),
+                      const SizedBox(height: 6),
+                      _players(dark),
+                      const Spacer(),
+                      _board(dark, boardW),
+                      const SizedBox(height: 16),
+                      _footer(dark),
+                      const Spacer(flex: 2),
+                    ],
+                  ),
+                  if (!_started) _startPanel(dark),
                 ],
               );
             },
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// 进来先看到的那一屏：点「开始」之后底下才出现邀请
+  Widget _startPanel(bool dark) {
+    return Positioned.fill(
+      child: ColoredBox(
+        color: (dark ? const Color(0xFF070C12) : const Color(0xFFF3F5F7))
+            .withValues(alpha: 0.86),
+        child: Center(
+          child: Container(
+            margin: const EdgeInsets.symmetric(horizontal: 34),
+            padding: const EdgeInsets.fromLTRB(22, 24, 22, 18),
+            decoration: BoxDecoration(
+              color: dark ? const Color(0xFF121C26) : Colors.white,
+              borderRadius: BorderRadius.circular(20),
+              border: Border.all(
+                color: dark ? const Color(0xFF243140) : kLightLine,
+              ),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: dark ? 0.45 : 0.1),
+                  blurRadius: 26,
+                  offset: const Offset(0, 14),
+                ),
+              ],
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  width: 54,
+                  height: 54,
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF8A7BEA).withValues(alpha: 0.16),
+                    borderRadius: BorderRadius.circular(15),
+                  ),
+                  child: const Icon(
+                    Icons.grid_3x3_rounded,
+                    size: 27,
+                    color: Color(0xFF8A7BEA),
+                  ),
+                ),
+                const SizedBox(height: 14),
+                Text(
+                  '五子棋',
+                  style: TextStyle(
+                    fontSize: 19,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: 0.5,
+                    color: Yx.fg(context),
+                  ),
+                ),
+                const SizedBox(height: 7),
+                Text(
+                  '十五路棋盘，轮流出子，五子连成一线就赢${_lastHand > 0 ? '\n上一盘下到第 $_lastHand 手，接着下' : ''}',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    height: 1.6,
+                    color: Yx.dim(context),
+                  ),
+                ),
+                const SizedBox(height: 18),
+                SizedBox(
+                  width: double.infinity,
+                  height: 46,
+                  child: FilledButton(
+                    onPressed: () => setState(() => _started = true),
+                    style: FilledButton.styleFrom(
+                      backgroundColor: kBrand,
+                      foregroundColor: const Color(0xFF16210A),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(13),
+                      ),
+                    ),
+                    child: const Text(
+                      '开始',
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: 1.2,
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 9),
+                Text(
+                  '点开始之后，下一屏可以点「邀请好友」把卡片发到聊天里',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(fontSize: 10.5, color: Yx.dim(context)),
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -393,6 +657,18 @@ class _GomokuPageState extends State<GomokuPage> with TickerProviderStateMixin {
               style: TextStyle(fontSize: 11.5, color: Yx.dim(context)),
             ),
           const Spacer(),
+          IconButton(
+            onPressed: _canUndo ? _askUndo : null,
+            visualDensity: VisualDensity.compact,
+            tooltip: '悔棋',
+            icon: Icon(
+              Icons.undo_rounded,
+              size: 19,
+              color: _canUndo
+                  ? Yx.fg(context)
+                  : Yx.dim(context).withValues(alpha: 0.35),
+            ),
+          ),
           _iconBtn(
             dark,
             _muted ? Icons.volume_off_rounded : Icons.volume_up_rounded,
@@ -562,6 +838,17 @@ class _GomokuPageState extends State<GomokuPage> with TickerProviderStateMixin {
           final hit = geo.hit(d.localPosition);
           if (hit != null) _tapAt(hit[0], hit[1]);
         },
+        // 选中之后可以直接拖着挪，松手停在哪儿就等第二下确认
+        onPanStart: (d) {
+          if (_ghost >= 0) {
+            _dragging = true;
+            _dragTo(d.localPosition, _Geo(w));
+          }
+        },
+        onPanUpdate: (d) {
+          if (_dragging) _dragTo(d.localPosition, _Geo(w));
+        },
+        onPanEnd: (_) => _dragging = false,
         child: SizedBox(
           width: w,
           height: w,
@@ -599,6 +886,8 @@ class _GomokuPageState extends State<GomokuPage> with TickerProviderStateMixin {
                         pulse: _pulse?.value ?? 0,
                         geo: _Geo(w),
                         blackUid: _iAmBlack ? _myId : _peerId,
+                        ghostIdx: _ghost,
+                        ghostBlack: _iAmBlack,
                         dark: dark,
                       ),
                     );
@@ -648,9 +937,76 @@ class _GomokuPageState extends State<GomokuPage> with TickerProviderStateMixin {
   }
 
   Widget _footer(bool dark) {
+    // 对方在申请悔棋，先把这条处理完
+    if (_undoAsk) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 20),
+        child: Column(
+          children: [
+            Text(
+              '${widget.peerName} 想悔一手',
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+                color: Yx.fg(context),
+              ),
+            ),
+            const SizedBox(height: 11),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                SizedBox(
+                  height: 40,
+                  width: 108,
+                  child: FilledButton(
+                    onPressed: () => _answerUndo(true),
+                    style: FilledButton.styleFrom(
+                      backgroundColor: kBrand,
+                      foregroundColor: const Color(0xFF16210A),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(11),
+                      ),
+                    ),
+                    child: const Text(
+                      '同意',
+                      style: TextStyle(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                SizedBox(
+                  height: 40,
+                  width: 108,
+                  child: OutlinedButton(
+                    onPressed: () => _answerUndo(false),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: Yx.dim(context),
+                      side: BorderSide(
+                        color: dark
+                            ? const Color(0xFF2A3644)
+                            : const Color(0xFFD8DEE6),
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(11),
+                      ),
+                    ),
+                    child: const Text('不用了', style: TextStyle(fontSize: 13)),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      );
+    }
+
     final text = _over
         ? (_draw ? '棋盘满了，和棋' : (_winnerUid == _myId ? '你赢了这局' : '这局输了，再来'))
         : (_isMyTurn ? '轮到你落子' : '等 ${widget.peerName} 落子…');
+
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 20),
       child: Column(
@@ -669,7 +1025,7 @@ class _GomokuPageState extends State<GomokuPage> with TickerProviderStateMixin {
                 ),
                 const SizedBox(width: 6),
                 Text(
-                  '对方还没进来',
+                  _invited ? '邀请已发到聊天，等他点开' : '对方还没进来',
                   style: TextStyle(fontSize: 11.5, color: Yx.dim(context)),
                 ),
               ] else
@@ -703,9 +1059,51 @@ class _GomokuPageState extends State<GomokuPage> with TickerProviderStateMixin {
                 ),
               ),
             )
+          else if (!_peerReady)
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                SizedBox(
+                  height: 42,
+                  width: 166,
+                  child: FilledButton.icon(
+                    onPressed: _invite,
+                    icon: const Icon(Icons.person_add_alt_1_rounded, size: 17),
+                    label: Text(
+                      _invited ? '再发一张邀请' : '邀请好友',
+                      style: const TextStyle(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    style: FilledButton.styleFrom(
+                      backgroundColor: _invited ? Colors.white : kBrand,
+                      foregroundColor: _invited
+                          ? Yx.fg(context)
+                          : const Color(0xFF16210A),
+                      side: _invited
+                          ? BorderSide(
+                              color: dark
+                                  ? const Color(0xFF2A3644)
+                                  : const Color(0xFFDCE2E8),
+                            )
+                          : null,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            )
+          else if (_undoSent)
+            Text(
+              '悔棋申请已发出，等 TA 回应…',
+              style: TextStyle(fontSize: 11.5, color: Yx.dim(context)),
+            )
           else
             Text(
-              '点交叉点落子 · 五子连成一线就赢',
+              _ghost >= 0 ? '再点一下确认落子 · 也可以拖动调整' : '点一下选位置，再点一下落子',
               style: TextStyle(fontSize: 11, color: Yx.dim(context)),
             ),
         ],
@@ -726,12 +1124,14 @@ class _Geo {
 
   Offset at(int r, int c) => Offset(margin + c * cell, margin + r * cell);
 
-  List<int>? hit(Offset p) {
+  /// 找手指最近的那个交叉点。loose 是拖动时用的，容差放宽到半个格，
+  /// 手指不用压得特别准也能落到想要的位置。
+  List<int>? hit(Offset p, {bool loose = false}) {
     final c = ((p.dx - margin) / cell).round();
     final r = ((p.dy - margin) / cell).round();
     if (r < 0 || r >= _kN || c < 0 || c >= _kN) return null;
     final near = at(r, c);
-    if ((near - p).distance > cell * 0.62) return null;
+    if (!loose && (near - p).distance > cell * 0.62) return null;
     return [r, c];
   }
 }
@@ -749,6 +1149,8 @@ class _BoardPainter extends CustomPainter {
     required this.pulse,
     required this.geo,
     required this.blackUid,
+    required this.ghostIdx,
+    required this.ghostBlack,
     required this.dark,
   });
 
@@ -762,6 +1164,8 @@ class _BoardPainter extends CustomPainter {
   final double pulse;
   final _Geo geo;
   final int blackUid;
+  final int ghostIdx;
+  final bool ghostBlack;
   final bool dark;
 
   /// 黑子是先手那位
@@ -772,6 +1176,7 @@ class _BoardPainter extends CustomPainter {
     _wood(canvas, size);
     _grid(canvas);
     _stones(canvas);
+    _ghost(canvas);
     _winLinePaint(canvas);
   }
 
@@ -970,6 +1375,40 @@ class _BoardPainter extends CustomPainter {
           ..color = kBrand.withValues(alpha: 0.42 + pulse * 0.34),
       );
     }
+  }
+
+  /// 预览的那颗：半透明 + 一圈虚线感的描边，提醒还没落下去
+  void _ghost(Canvas canvas) {
+    if (ghostIdx < 0 || ghostIdx >= _kCells || cells[ghostIdx] != 0) return;
+    final c = geo.at(ghostIdx ~/ _kN, ghostIdx % _kN);
+    final r = geo.cell * 0.45;
+    final rect = Rect.fromCircle(center: c, radius: r);
+    canvas.drawCircle(
+      c,
+      r,
+      Paint()
+        ..shader = RadialGradient(
+          center: const Alignment(-0.36, -0.44),
+          radius: 1.02,
+          colors: ghostBlack
+              ? [
+                  const Color(0xFF2A323A).withValues(alpha: 0.55),
+                  const Color(0xFF0C1014).withValues(alpha: 0.42),
+                ]
+              : [
+                  Colors.white.withValues(alpha: 0.85),
+                  const Color(0xFFD8DEE6).withValues(alpha: 0.55),
+                ],
+        ).createShader(rect),
+    );
+    canvas.drawCircle(
+      c,
+      r + 3,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.6
+        ..color = kBrand.withValues(alpha: 0.75),
+    );
   }
 
   // ------------------------------------------------------------- 连线

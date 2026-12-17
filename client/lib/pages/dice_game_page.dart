@@ -7,6 +7,7 @@ import 'package:just_audio/just_audio.dart';
 import '../core/app_state.dart';
 import '../core/native_bridge.dart';
 import '../core/theme.dart';
+import '../widgets/game_invite.dart';
 import '../widgets/user_avatar.dart';
 
 /// 双人「掷骰子大冒险」：一局 30 格的礼盒棋盘。
@@ -144,6 +145,24 @@ class _DiceGamePageState extends State<DiceGamePage>
     } catch (_) {}
     Sfx.mute(false);
     super.dispose();
+  }
+
+  /// 往聊天里发一张邀请卡，对方点开就进这一局
+  Future<void> _invitePeer() async {
+    await app.sendText(
+      widget.chatId,
+      inviteText('dice', '${widget.myName} 邀请你来一局掷骰子大冒险'),
+    );
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        const SnackBar(
+          content: Text('邀请已发到聊天', style: TextStyle(fontSize: 12.5)),
+          behavior: SnackBarBehavior.floating,
+          duration: Duration(seconds: 2),
+        ),
+      );
   }
 
   Future<void> _initBgm() async {
@@ -537,6 +556,11 @@ class _DiceGamePageState extends State<DiceGamePage>
           style: TextStyle(fontWeight: FontWeight.w800),
         ),
         actions: [
+          IconButton(
+            onPressed: _invitePeer,
+            tooltip: '邀请对方',
+            icon: Icon(Icons.person_add_alt_1_rounded, color: Yx.dim(context)),
+          ),
           IconButton(
             onPressed: () => _showRules(dark),
             tooltip: '规则',

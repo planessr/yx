@@ -37,6 +37,7 @@ import '../widgets/frosted_action_menu.dart';
 import '../widgets/quoted_bubble.dart';
 import '../widgets/poke_line.dart';
 import '../widgets/location_card.dart';
+import '../widgets/game_invite.dart';
 import '../widgets/pet_floating.dart';
 import '../widgets/reaction_chips.dart';
 
@@ -558,6 +559,10 @@ class _ChatPageState extends State<ChatPage> {
     if (m.type == 'call') return _callTile(m);
     if (m.type == 'sticker') return _stickerBubble(m);
     if (m.type == 'poke') return _pokeTile(m, chat);
+    if (m.type == 'text') {
+      final game = gameOfInvite(m.text);
+      if (game != null) return _inviteBubble(m, chat, game);
+    }
     final mine = m.senderId == widget.app.me?.id;
     final peerRead = widget.app.peerLastRead[chat.id] ?? 0;
     final read = mine && m.id != 0 && m.id <= peerRead;
@@ -690,6 +695,60 @@ class _ChatPageState extends State<ChatPage> {
           ),
         ),
         if (mine) ...[const SizedBox(width: 6), avatar],
+      ],
+    );
+  }
+
+  /// 聊天里的游戏邀请卡：点一下直接进这局
+  Widget _inviteBubble(Message m, Chat chat, String game) {
+    final meta = GameMeta.of(game);
+    if (meta == null) return const SizedBox.shrink();
+    final mine = m.senderId == widget.app.me?.id;
+    final peer = chat.peer;
+    final peerName = peer?.nickname ?? chat.title;
+    const size = 30.0;
+    return Row(
+      mainAxisAlignment: mine ? MainAxisAlignment.end : MainAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.end,
+      children: [
+        if (!mine) ...[
+          UserAvatar(
+            name: peerName,
+            id: peer?.id ?? chat.id,
+            size: size,
+            avatar: peer?.avatar ?? '',
+          ),
+          const SizedBox(width: 6),
+        ],
+        Flexible(
+          child: Builder(
+            builder: (bubbleCtx) => _tagBubble(
+              m,
+              bubbleCtx,
+              GameInviteCard(
+                game: meta,
+                line: inviteLine(m.text),
+                mine: mine,
+                onTap: () => openInvitedGame(
+                  context,
+                  widget.app,
+                  chat,
+                  game,
+                  peerName: peerName,
+                ),
+              ),
+            ),
+          ),
+        ),
+        if (mine) ...[
+          const SizedBox(width: 6),
+          UserAvatar(
+            name: widget.app.me?.nickname ?? '我',
+            id: widget.app.me?.id ?? 0,
+            size: size,
+            avatar: widget.app.me?.avatar ?? '',
+          ),
+        ],
       ],
     );
   }

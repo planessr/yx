@@ -7,6 +7,7 @@ import 'package:just_audio/just_audio.dart';
 
 import '../core/app_state.dart';
 import '../core/native_bridge.dart';
+import '../widgets/game_invite.dart';
 
 /// 「跳一跳」：按住蓄力、松手起跳，落在下一个方块上。
 ///
@@ -155,6 +156,26 @@ class _JumpGamePageState extends State<JumpGamePage>
       await p.setVolume(0.22);
       if (!_muted && !_disposed) unawaited(p.play());
     } catch (_) {}
+  }
+
+  Future<void> _invitePeer() async {
+    await app.sendText(
+      widget.chatId,
+      inviteText(
+        'jump',
+        '${widget.peerName.isEmpty ? 'TA' : widget.peerName} 来比一局跳一跳',
+      ),
+    );
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        const SnackBar(
+          content: Text('邀请已发到聊天', style: TextStyle(fontSize: 12.5)),
+          behavior: SnackBarBehavior.floating,
+          duration: Duration(seconds: 2),
+        ),
+      );
   }
 
   void _toggleMute() {
@@ -337,7 +358,11 @@ class _JumpGamePageState extends State<JumpGamePage>
             _layout(box.maxWidth, box.maxHeight);
             return Listener(
               behavior: HitTestBehavior.opaque,
-              onPointerDown: (_) => _startCharge(),
+              onPointerDown: (e) {
+                // 顶部那排是按钮，别一点就开始蓄力
+                if (e.localPosition.dy < 120) return;
+                _startCharge();
+              },
               onPointerUp: (_) => _release(),
               onPointerCancel: (_) => _release(),
               child: Stack(
@@ -471,6 +496,17 @@ class _JumpGamePageState extends State<JumpGamePage>
           Column(
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
+              GestureDetector(
+                onTap: _invitePeer,
+                child: const Padding(
+                  padding: EdgeInsets.only(bottom: 10, right: 12),
+                  child: Icon(
+                    Icons.person_add_alt_1_rounded,
+                    size: 19,
+                    color: Color(0xFF9AA6B4),
+                  ),
+                ),
+              ),
               GestureDetector(
                 onTap: _toggleMute,
                 behavior: HitTestBehavior.opaque,
@@ -643,9 +679,6 @@ class _Scene extends CustomPainter {
 
   static const double _kx = 0.92;
   static const double _ky = 0.50;
-
-  /// 台子厚度（相对本体宽度）
-  static const double _boxH = 0.34;
 
   double get _anchorX => w * 0.30;
   double get _anchorY => h * 0.66;
