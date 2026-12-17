@@ -85,6 +85,7 @@ class _DiceGamePageState extends State<DiceGamePage>
   bool _peerReady = false;
   bool _readyReplied = false;
   bool _busy = false;
+  bool _invited = false;
   bool _rolling = false;
   bool _over = false;
   bool _iWon = false;
@@ -154,15 +155,8 @@ class _DiceGamePageState extends State<DiceGamePage>
       inviteText('dice', '${widget.myName} 邀请你来一局掷骰子大冒险'),
     );
     if (!mounted) return;
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(
-        const SnackBar(
-          content: Text('邀请已发到聊天', style: TextStyle(fontSize: 12.5)),
-          behavior: SnackBarBehavior.floating,
-          duration: Duration(seconds: 2),
-        ),
-      );
+    // 不发底部横幅，直接在页面里那句提示上体现
+    setState(() => _invited = true);
   }
 
   Future<void> _initBgm() async {
@@ -1203,7 +1197,7 @@ class _DiceGamePageState extends State<DiceGamePage>
 
     String hint;
     if (!_peerReady) {
-      hint = '让对方也点进这个游戏，两边连上就能开局';
+      hint = _invited ? '邀请已发到聊天，等对方点开就能开局' : '让对方也点进这个游戏，两边连上就能开局';
     } else if (_over) {
       hint = _iWon ? '你赢了！' : '对方先到终点了';
     } else if (_isMyTurn && !_busy) {

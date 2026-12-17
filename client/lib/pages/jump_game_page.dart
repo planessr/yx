@@ -76,6 +76,8 @@ class _JumpGamePageState extends State<JumpGamePage>
   int _best = 0;
   int _combo = 0;
   int _peerScore = 0;
+  bool _invited = false;
+  Timer? _noteTimer;
 
   String _perf = '';
   double _perfT = 0;
@@ -167,15 +169,12 @@ class _JumpGamePageState extends State<JumpGamePage>
       ),
     );
     if (!mounted) return;
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(
-        const SnackBar(
-          content: Text('邀请已发到聊天', style: TextStyle(fontSize: 12.5)),
-          behavior: SnackBarBehavior.floating,
-          duration: Duration(seconds: 2),
-        ),
-      );
+    // 页面里给一句就行，不弹底部横幅
+    setState(() => _invited = true);
+    _noteTimer?.cancel();
+    _noteTimer = Timer(const Duration(milliseconds: 2400), () {
+      if (mounted) setState(() => _invited = false);
+    });
   }
 
   void _toggleMute() {
@@ -388,6 +387,36 @@ class _JumpGamePageState extends State<JumpGamePage>
                     ),
                   ),
                   _hud(),
+                  // 邀请发出后页面里飘一句，两秒自己淡掉
+                  if (_invited)
+                    Positioned(
+                      left: 0,
+                      right: 0,
+                      top: 58,
+                      child: IgnorePointer(
+                        child: Center(
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 6,
+                            ),
+                            decoration: BoxDecoration(
+                              color: Colors.white.withValues(alpha: 0.9),
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            child: Text(
+                              '邀请已发到聊天，等 TA 点开',
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w600,
+                                color: const Color(0xFF6E7B8A),
+                                decoration: TextDecoration.none,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
                   if (_perfT > 0 && _perf.isNotEmpty)
                     Positioned(
                       left: 0,
