@@ -24,7 +24,7 @@ String petTreeAsset(int level) => 'assets/pet/tree${petForm(level)}.png';
 
 /// 树在舞台里占画面高度的比例
 double petTreeScale(int form) =>
-    const [0.0, 0.24, 0.36, 0.47, 0.58, 0.68][form.clamp(1, 5)];
+    const [0.0, 0.34, 0.48, 0.60, 0.70, 0.78][form.clamp(1, 5)];
 
 /// 每个形态在画面上占多大：幼虫最小，星萤最大
 double petSpriteScale(int form) =>
@@ -404,11 +404,15 @@ class _PetStage extends StatelessWidget {
     final form = petForm(level);
     return LayoutBuilder(
       builder: (ctx, box) {
-        final base = min(box.maxWidth * 0.60, 300.0) * petSpriteScale(form);
+        // 萤火虫缩一点、站到右边，把左边让给树，两个都能完整看到
+        final base = min(box.maxWidth * 0.42, 260.0) * petSpriteScale(form);
         final groundY = box.maxHeight * 0.73;
         final float = sin(t * 1.15) * 5 - hop * 30;
         final breath = 1 + 0.016 * sin(t * 2.1);
+        final cx = box.maxWidth * 0.69;
         final treeH = box.maxHeight * petTreeScale(form);
+        final treeW = min(treeH, box.maxWidth * 0.76);
+        final treeLeft = box.maxWidth * 0.38 - treeW / 2;
         return Stack(
           children: [
             Positioned.fill(
@@ -418,6 +422,7 @@ class _PetStage extends StatelessWidget {
                   vibe: vibe,
                   base: base,
                   groundY: groundY,
+                  cx: cx,
                   lift: float,
                   hop: hop,
                   burst: burst,
@@ -427,8 +432,8 @@ class _PetStage extends StatelessWidget {
             ),
             // 背景成长树：扎在萤火虫脚下这片地上，等级越高树越大
             Positioned(
-              left: 0,
-              right: 0,
+              left: treeLeft,
+              width: treeW,
               bottom: box.maxHeight - (groundY + base * 0.04),
               height: treeH,
               child: IgnorePointer(
@@ -459,7 +464,7 @@ class _PetStage extends StatelessWidget {
                 ),
               ),
             Positioned(
-              left: (box.maxWidth - base) / 2,
+              left: cx - base / 2,
               top: groundY - base * 0.985 + float,
               width: base,
               height: base,
@@ -491,6 +496,7 @@ class _ScenePainter extends CustomPainter {
     required this.vibe,
     required this.base,
     required this.groundY,
+    required this.cx,
     required this.lift,
     required this.hop,
     required this.burst,
@@ -501,6 +507,7 @@ class _ScenePainter extends CustomPainter {
   final int vibe;
   final double base;
   final double groundY;
+  final double cx;
   final double lift;
   final double hop;
   final double burst;
@@ -510,7 +517,6 @@ class _ScenePainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    final cx = size.width / 2;
     _night(canvas, size);
 
     // 身外的光雾（跟着身子一起浮）
@@ -691,6 +697,7 @@ class _ScenePainter extends CustomPainter {
       o.vibe != vibe ||
       o.base != base ||
       o.groundY != groundY ||
+      o.cx != cx ||
       o.lift != lift ||
       o.hop != hop ||
       o.burst != burst ||
