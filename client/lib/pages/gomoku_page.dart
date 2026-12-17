@@ -9,6 +9,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../core/app_state.dart';
 import '../core/native_bridge.dart';
 import '../core/theme.dart';
+import '../widgets/yx_toast.dart';
 import '../widgets/game_invite.dart';
 import '../widgets/user_avatar.dart';
 
@@ -68,8 +69,6 @@ class _GomokuPageState extends State<GomokuPage> with TickerProviderStateMixin {
 
   /// 邀请确实发出去了
   bool _invited = false;
-  String _note = '';
-  Timer? _sayTimer;
 
   /// 上次存档留下多少手，开始面板上提一句
   int _lastHand = 0;
@@ -475,14 +474,9 @@ class _GomokuPageState extends State<GomokuPage> with TickerProviderStateMixin {
     Sfx.play('good');
   }
 
-  /// 页面内的一行小字，两秒后自己消失（不弹底部横幅）
   void _say(String text) {
     if (!mounted) return;
-    _sayTimer?.cancel();
-    setState(() => _note = text);
-    _sayTimer = Timer(const Duration(milliseconds: 2400), () {
-      if (mounted) setState(() => _note = '');
-    });
+    yxToast(context, text);
   }
 
   // ---------------------------------------------------------------- 界面
@@ -514,7 +508,6 @@ class _GomokuPageState extends State<GomokuPage> with TickerProviderStateMixin {
                       _header(dark),
                       const SizedBox(height: 6),
                       _players(dark),
-                      _noteLine(),
                       const Spacer(),
                       _board(dark, boardW),
                       const SizedBox(height: 16),
@@ -526,23 +519,6 @@ class _GomokuPageState extends State<GomokuPage> with TickerProviderStateMixin {
                 ],
               );
             },
-          ),
-        ),
-      ),
-    );
-  }
-
-  /// 悔棋这类回执：一行很小的小字，占固定高度，不挤动棋盘
-  Widget _noteLine() {
-    return SizedBox(
-      height: 20,
-      child: Center(
-        child: AnimatedOpacity(
-          opacity: _note.isEmpty ? 0 : 1,
-          duration: const Duration(milliseconds: 160),
-          child: Text(
-            _note,
-            style: TextStyle(fontSize: 11.5, color: Yx.dim(context)),
           ),
         ),
       ),

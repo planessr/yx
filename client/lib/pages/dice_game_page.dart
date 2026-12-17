@@ -7,6 +7,7 @@ import 'package:just_audio/just_audio.dart';
 import '../core/app_state.dart';
 import '../core/native_bridge.dart';
 import '../core/theme.dart';
+import '../widgets/yx_toast.dart';
 import '../widgets/game_invite.dart';
 import '../widgets/user_avatar.dart';
 
@@ -155,8 +156,8 @@ class _DiceGamePageState extends State<DiceGamePage>
       inviteText('dice', '${widget.myName} 邀请你来一局掷骰子大冒险'),
     );
     if (!mounted) return;
-    // 不发底部横幅，直接在页面里那句提示上体现
     setState(() => _invited = true);
+    yxToast(context, '邀请已发到聊天，等对方点开');
   }
 
   Future<void> _initBgm() async {
