@@ -471,6 +471,23 @@ class _DiceGamePageState extends State<DiceGamePage>
     await _finishTurn(uid);
   }
 
+  /// 手指点在哪只礼盒上，就用哪只开奖（效果等同掷骰子）
+  void _tapBox(int idx) {
+    if (_over) return;
+    if (!_peerReady) {
+      yxToast(context, '等对方也进来，两边连上才能开局');
+      return;
+    }
+    if (!_isMyTurn) {
+      yxToast(context, '轮到对方了，等他掷完');
+      return;
+    }
+    if (_busy || _rolling) return;
+    Sfx.play('step');
+    _shakeBox(idx);
+    _roll();
+  }
+
   void _shakeBox(int idx) {
     _shakeIdx = idx;
     _shake.forward(from: 0);
@@ -808,73 +825,121 @@ class _DiceGamePageState extends State<DiceGamePage>
       builder: (ctx, c) {
         const cols = 6;
         const rows = 5;
-        const gap = 6.0;
-        const pad = 12.0;
-        final availW = c.maxWidth - 22 - pad * 2;
-        final availH = c.maxHeight - 8 - pad * 2;
-        final cellW = (availW - gap * (cols - 1)) / cols;
-        final cellH = (availH - gap * (rows - 1)) / rows;
-        final cell = max(26.0, min(cellW, cellH));
-        final boardW = cell * cols + gap * (cols - 1) + pad * 2;
-        final boardH = cell * rows + gap * (rows - 1) + pad * 2;
+        const gap = 7.0;
+        const pad = 11.0;
+
+        // 整块地图铺满玩家栏和底部按钮之间的所有空间：
+        // 宽按屏幕分，高按剩下的高度分，格子是竖着的长条，不是小方块
+        final boardW = c.maxWidth - 16;
+        final boardH = c.maxHeight - 6;
+        final cw = (boardW - pad * 2 - gap * (cols - 1)) / cols;
+        final ch = min((boardH - pad * 2 - gap * (rows - 1)) / rows, cw * 2.15);
+        final realW = cw * cols + gap * (cols - 1) + pad * 2;
+        final realH = ch * rows + gap * (rows - 1) + pad * 2;
 
         return Center(
-          child: Container(
-            width: boardW,
-            height: boardH,
-            padding: const EdgeInsets.all(pad),
-            decoration: BoxDecoration(
-              color: dark ? const Color(0xFF10283E) : const Color(0xFFFFFDF4),
-              borderRadius: BorderRadius.circular(26),
-              border: Border.all(
-                color: dark ? const Color(0xFF2C5877) : Colors.white,
-                width: 3,
-              ),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: dark ? 0.4 : 0.12),
-                  blurRadius: 24,
-                  offset: const Offset(0, 12),
+          child: Stack(
+            children: [
+              // 底板：比面板大一点、往下错一点，做出棋盘的厚度
+              Positioned(
+                left: 3,
+                right: 3,
+                top: 9,
+                bottom: -9,
+                child: Container(
+                  decoration: BoxDecoration(
+                    color: dark
+                        ? const Color(0xFF08182A)
+                        : const Color(0xFFB9D2E4),
+                    borderRadius: BorderRadius.circular(26),
+                  ),
                 ),
-              ],
-            ),
-            child: Column(
-              children: [
-                for (var row = 0; row < rows; row++) ...[
-                  if (row > 0) const SizedBox(height: gap),
-                  SizedBox(
-                    height: cell,
-                    child: Row(
+              ),
+              Container(
+                width: realW,
+                height: realH,
+                padding: const EdgeInsets.all(pad),
+                decoration: BoxDecoration(
+                  color: dark
+                      ? const Color(0xFF0D2235)
+                      : const Color(0xFFFFFDF4),
+                  borderRadius: BorderRadius.circular(26),
+                  border: Border.all(
+                    color: dark ? const Color(0xFF2C5877) : Colors.white,
+                    width: 3,
+                  ),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: dark ? 0.45 : 0.14),
+                      blurRadius: 26,
+                      offset: const Offset(0, 14),
+                    ),
+                  ],
+                ),
+                child: Stack(
+                  children: [
+                    // 格子底下串一条走路的小径，蛇形一格格连过去
+                    Positioned.fill(
+                      child: IgnorePointer(
+                        child: CustomPaint(
+                          painter: _TrackPainter(
+                            cols: cols,
+                            rows: rows,
+                            cw: cw,
+                            ch: ch,
+                            gap: gap,
+                            color: dark
+                                ? Colors.white.withValues(alpha: 0.10)
+                                : const Color(0xFF8FB2C8)
+                                      .withValues(alpha: 0.22),
+                          ),
+                        ),
+                      ),
+                    ),
+                    Column(
                       children: [
-                        for (var i = 0; i < cols; i++) ...[
-                          if (i > 0) const SizedBox(width: gap),
-                          _cell(
-                            dark,
-                            row.isEven
-                                ? row * cols + i
-                                : row * cols + (cols - 1 - i),
-                            cell,
+                        for (var row = 0; row < rows; row++) ...[
+                          if (row > 0) const SizedBox(height: gap),
+                          SizedBox(
+                            height: ch,
+                            child: Row(
+                              children: [
+                                for (var i = 0; i < cols; i++) ...[
+                                  if (i > 0) const SizedBox(width: gap),
+                                  _cell(
+                                    dark,
+                                    row.isEven
+                                        ? row * cols + i
+                                        : row * cols + (cols - 1 - i),
+                                    cw,
+                                    ch,
+                                  ),
+                                ],
+                              ],
+                            ),
                           ),
                         ],
                       ],
                     ),
-                  ),
-                ],
-              ],
-            ),
+                  ],
+                ),
+              ),
+            ],
           ),
         );
       },
     );
   }
 
-  Widget _cell(bool dark, int idx, double size) {
+  Widget _cell(bool dark, int idx, double w, double h) {
     final type = _typeAt(idx);
     final empty = type == _T.none;
     final color = _typeColor(type);
     final showMe = _myPos == idx;
     final showPeer = _peerPos == idx;
     final hasToken = showMe || showPeer;
+    final size = min(w, h);
+    final both = showMe && showPeer;
 
     Widget content = Stack(
       children: [
@@ -888,57 +953,62 @@ class _DiceGamePageState extends State<DiceGamePage>
             ),
           ),
         ),
+        // 序号
         Positioned(
-          left: 4,
-          top: 2,
+          left: 5,
+          top: 3,
           child: Text(
             idx == 0 ? '起' : '$idx',
             style: TextStyle(
-              fontSize: 7.5,
+              fontSize: 10.5,
               fontWeight: FontWeight.w800,
               color: empty
                   ? (dark ? const Color(0xFF6E8AA3) : const Color(0xFFA7B6C4))
                   : Colors.white.withValues(alpha: 0.95),
+              shadows: empty
+                  ? null
+                  : const [Shadow(color: Color(0x66000000), blurRadius: 2)],
             ),
           ),
         ),
-        Positioned(
-          left: 1,
-          right: 1,
-          top: size * 0.38,
-          child: Column(
-            children: [
-              Text(
-                _typeEmoji(type),
-                style: TextStyle(fontSize: size * 0.25, height: 1.0),
-              ),
-              if (!hasToken && !empty)
-                Padding(
-                  padding: const EdgeInsets.only(top: 1),
-                  child: FittedBox(
+        // 图标 + 名字，竖着排在格子里，塔一样把它们撑起来
+        Positioned.fill(
+          child: Padding(
+            padding: EdgeInsets.fromLTRB(4, h * 0.16, 4, hasToken ? 26 : 6),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Text(
+                  _typeEmoji(type),
+                  style: TextStyle(fontSize: size * 0.34, height: 1.05),
+                ),
+                if (!empty) ...[
+                  SizedBox(height: h * 0.03),
+                  FittedBox(
                     fit: BoxFit.scaleDown,
                     child: Text(
                       _typeLabel(idx, type),
                       style: const TextStyle(
-                        fontSize: 7.5,
+                        fontSize: 9.5,
                         height: 1.1,
                         fontWeight: FontWeight.w800,
                         color: Colors.white,
                         shadows: [
-                          Shadow(color: Color(0x55000000), blurRadius: 2),
+                          Shadow(color: Color(0x77000000), blurRadius: 3),
                         ],
                       ),
                     ),
                   ),
-                ),
-            ],
+                ],
+              ],
+            ),
           ),
         ),
         if (hasToken)
           Positioned(
             left: 0,
             right: 0,
-            bottom: 1,
+            bottom: 3,
             child: Row(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
@@ -947,17 +1017,17 @@ class _DiceGamePageState extends State<DiceGamePage>
                     name: widget.myName,
                     id: _myId,
                     avatar: app.me?.avatar ?? '',
-                    size: hasToken && showPeer ? 15 : 19,
+                    size: both ? 22 : 30,
                     ring: const Color(0xFF5FD16A),
                     active: false,
                   ),
-                if (showMe && showPeer) const SizedBox(width: 2),
+                if (both) const SizedBox(width: 3),
                 if (showPeer)
                   _RingAvatar(
                     name: widget.peerName,
                     id: _peerId,
                     avatar: widget.peerAvatar,
-                    size: showMe && showPeer ? 15 : 19,
+                    size: both ? 22 : 30,
                     ring: const Color(0xFF57A9F5),
                     active: false,
                   ),
@@ -984,7 +1054,15 @@ class _DiceGamePageState extends State<DiceGamePage>
       );
     }
 
-    return SizedBox(width: size, height: size, child: content);
+    return SizedBox(
+      width: w,
+      height: h,
+      child: GestureDetector(
+        onTap: () => _tapBox(idx),
+        behavior: HitTestBehavior.opaque,
+        child: content,
+      ),
+    );
   }
 
   Color _typeColor(int type) {
@@ -1202,7 +1280,7 @@ class _DiceGamePageState extends State<DiceGamePage>
     } else if (_over) {
       hint = _iWon ? '你赢了！' : '对方先到终点了';
     } else if (_isMyTurn && !_busy) {
-      hint = '轮到你了，挑一个礼盒';
+      hint = '轮到你了，点任意一只礼盒开奖';
     } else {
       hint = '等对方掷骰子…';
     }
@@ -1443,6 +1521,55 @@ class _RingAvatar extends StatelessWidget {
 }
 
 /// 礼盒本体：盒身渐变、盖子、十字丝带、蝴蝶结，全是画出来的
+/// 棋盘底下那条蛇形小径：每个格子的中心连起来，只在缝隙里露出来
+class _TrackPainter extends CustomPainter {
+  _TrackPainter({
+    required this.cols,
+    required this.rows,
+    required this.cw,
+    required this.ch,
+    required this.gap,
+    required this.color,
+  });
+
+  final int cols;
+  final int rows;
+  final double cw;
+  final double ch;
+  final double gap;
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final path = Path();
+    for (var idx = 0; idx < cols * rows; idx++) {
+      final row = idx ~/ cols;
+      final i = idx % cols;
+      final col = row.isEven ? i : cols - 1 - i;
+      final cx = col * (cw + gap) + cw / 2;
+      final cy = row * (ch + gap) + ch / 2;
+      if (idx == 0) {
+        path.moveTo(cx, cy);
+      } else {
+        path.lineTo(cx, cy);
+      }
+    }
+    canvas.drawPath(
+      path,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 9
+        ..strokeJoin = StrokeJoin.round
+        ..strokeCap = StrokeCap.round
+        ..color = color,
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant _TrackPainter o) =>
+      o.cw != cw || o.ch != ch || o.color != color;
+}
+
 class _GiftPainter extends CustomPainter {
   _GiftPainter({
     required this.fill,
@@ -1460,36 +1587,58 @@ class _GiftPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final w = size.width;
     final h = size.height;
-    final rad = Radius.circular(w * 0.22);
-    final rect = Rect.fromLTWH(0, 0, w, h);
 
-    // 投影
+    // 半 3D：每格都是一个有厚度的小方块。
+    // 下面那截是侧壁（更暗），上面那张是盖子，错开一点就有立体感
+    final dep = (h * 0.10).clamp(5.0, 11.0);
+    final faceH = h - dep;
+    final rad = Radius.circular(min(w, faceH) * 0.22);
+    final face = Rect.fromLTWH(0, 0, w, faceH);
+
+    // 落在板面上的影子
     canvas.drawRRect(
-      RRect.fromRectAndRadius(rect.translate(0, h * 0.06), rad),
+      RRect.fromRectAndRadius(
+        Rect.fromLTWH(w * 0.02, dep + faceH * 0.06, w * 0.96, faceH * 0.98),
+        rad,
+      ),
       Paint()
-        ..color = Colors.black.withValues(alpha: dark ? 0.35 : 0.12)
-        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 3),
+        ..color = Colors.black.withValues(alpha: dark ? 0.38 : 0.13)
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 4),
     );
 
-    // 盒身
+    // 侧壁：整块往下挪 dep 画一遍，暗一档
+    final sideC = empty
+        ? (dark ? const Color(0xFF0D1F2F) : const Color(0xFFC8D8E4))
+        : Color.lerp(fill, Colors.black, dark ? 0.52 : 0.3)!;
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(Rect.fromLTWH(0, dep, w, faceH), rad),
+      Paint()
+        ..shader = LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [sideC, Color.lerp(sideC, Colors.black, 0.25)!],
+        ).createShader(Rect.fromLTWH(0, dep, w, faceH)),
+    );
+
+    // 顶面
     final topC = empty
         ? (dark ? const Color(0xFF1A354D) : const Color(0xFFF2F7FB))
-        : Color.lerp(fill, Colors.white, 0.18)!;
+        : Color.lerp(fill, Colors.white, 0.20)!;
     final botC = empty
         ? (dark ? const Color(0xFF13293C) : const Color(0xFFE4EDF5))
-        : Color.lerp(fill, Colors.black, dark ? 0.36 : 0.16)!;
+        : Color.lerp(fill, Colors.black, dark ? 0.34 : 0.14)!;
     canvas.drawRRect(
-      RRect.fromRectAndRadius(rect, rad),
+      RRect.fromRectAndRadius(face, rad),
       Paint()
         ..shader = LinearGradient(
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
           colors: [topC, botC],
-        ).createShader(rect),
+        ).createShader(face),
     );
 
     // 盖子
-    final lidH = h * 0.32;
+    final lidH = faceH * 0.30;
     canvas.drawRRect(
       RRect.fromRectAndCorners(
         Rect.fromLTWH(0, 0, w, lidH),
@@ -1499,7 +1648,7 @@ class _GiftPainter extends CustomPainter {
       Paint()
         ..color = empty
             ? (dark ? const Color(0xFF23425C) : const Color(0xFFF8FBFF))
-            : Color.lerp(fill, Colors.white, 0.34)!,
+            : Color.lerp(fill, Colors.white, 0.36)!,
     );
     canvas.drawRect(
       Rect.fromLTWH(0, lidH - 1, w, 1),
@@ -1509,18 +1658,18 @@ class _GiftPainter extends CustomPainter {
     // 丝带
     final ribbonColor = empty
         ? Colors.white.withValues(alpha: 0.06)
-        : Colors.white.withValues(alpha: 0.86);
+        : Colors.white.withValues(alpha: 0.84);
     final ribbon = Paint()..color = ribbonColor;
-    final rw = w * 0.16;
+    final rw = w * 0.15;
     canvas.drawRect(
-      Rect.fromLTWH(w / 2 - rw / 2, lidH * 0.5, rw, h - lidH * 0.5),
+      Rect.fromLTWH(w / 2 - rw / 2, lidH * 0.5, rw, faceH - lidH * 0.5),
       ribbon,
     );
-    canvas.drawRect(Rect.fromLTWH(0, lidH * 0.52, w, h * 0.06), ribbon);
+    canvas.drawRect(Rect.fromLTWH(0, lidH * 0.52, w, faceH * 0.055), ribbon);
 
     // 蝴蝶结
     final bowC = Offset(w / 2, lidH * 0.42);
-    final bowR = w * 0.1;
+    final bowR = w * 0.095;
     final bowPaint = Paint()
       ..color = empty
           ? Colors.white.withValues(alpha: 0.07)
@@ -1541,13 +1690,21 @@ class _GiftPainter extends CustomPainter {
     }
     canvas.drawCircle(bowC, bowR * 0.45, bowPaint);
 
-    // 高光
+    // 顶面高光：一条斜着擦过去的光，塑料盒子的感觉
     if (bright) {
       canvas.drawOval(
-        Rect.fromLTWH(w * 0.08, h * 0.4, w * 0.34, h * 0.28),
+        Rect.fromLTWH(w * 0.06, faceH * 0.34, w * 0.36, faceH * 0.30),
         Paint()
-          ..color = Colors.white.withValues(alpha: 0.22)
+          ..color = Colors.white.withValues(alpha: 0.20)
           ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 6),
+      );
+      canvas.drawPath(
+        Path()
+          ..moveTo(w * 0.06, faceH * 0.06)
+          ..lineTo(w * 0.42, faceH * 0.06)
+          ..lineTo(w * 0.06, faceH * 0.30)
+          ..close(),
+        Paint()..color = Colors.white.withValues(alpha: 0.10),
       );
     }
   }
