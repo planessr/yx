@@ -1001,7 +1001,7 @@ class _ChatPageState extends State<ChatPage> {
             children: [
               img,
               if (downloading) _downloadOverlay(dlProg),
-              if (sending) _uploadOverlay(progress),
+              if (sending) _uploadOverlay(m, progress),
               if (sending)
                 Positioned(top: 6, right: 6, child: _cancelSendBadge(m)),
               if (m.status == MsgStatus.failed)
@@ -1260,7 +1260,7 @@ class _ChatPageState extends State<ChatPage> {
                     ),
                   ),
                 ),
-              if (sending) _uploadOverlay(progress),
+              if (sending) _uploadOverlay(m, progress),
               if (sending)
                 Positioned(top: 6, right: 6, child: _cancelSendBadge(m)),
               if (m.status == MsgStatus.failed)
@@ -1494,12 +1494,36 @@ class _ChatPageState extends State<ChatPage> {
     );
   }
 
-  /// 上传时的遮罩：把图和视频压暗，中间放进度环
-  Widget _uploadOverlay(double? progress, {bool dense = false}) {
+  /// 上传时的遮罩：把图和视频压暗，中间放进度环，下面用一行字说明当前阶段，
+  /// 避免进度跑完后只剩一个转圈，用户不知道是在确认还是卡死。
+  Widget _uploadOverlay(Message m, double? progress, {bool dense = false}) {
     return Container(
       color: Colors.black.withValues(alpha: 0.52),
       alignment: Alignment.center,
-      child: _ring(progress, dense ? 44 : 52),
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            _ring(progress, dense ? 44 : 52),
+            const SizedBox(height: 8),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              child: Text(
+                _sendStatusText(m),
+                maxLines: 1,
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  height: 1.2,
+                  shadows: [Shadow(color: Colors.black54, blurRadius: 4)],
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 
