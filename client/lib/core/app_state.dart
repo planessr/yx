@@ -902,11 +902,26 @@ class AppState extends ChangeNotifier {
     _startRealtime();
     await loadChats();
     unawaited(loadFriendRequests());
+    unawaited(loadLimits());
     notifyListeners();
   }
 
-  /// 附件大小上限（MB）：登录后向服务端问一次，后台改了下次登录就生效
+  /// 附件大小上限（MB）：登录后向服务端问一次；进聊天页也会刷新，
+  /// 后台改完不用重启服务、不用更新 App，打开聊天就拿到新值
   int limImage = 20, limVideo = 50, limAudio = 8, limFile = 20;
+
+  Future<void> loadLimits() async {
+    try {
+      final m = await api.limits();
+      limImage = m['image'] ?? limImage;
+      limVideo = m['video'] ?? limVideo;
+      limAudio = m['audio'] ?? limAudio;
+      limFile = m['file'] ?? limFile;
+      notifyListeners();
+    } catch (_) {
+      // 老服务端没有这个接口时，沿用默认值
+    }
+  }
 
   /// 刚登录成功的时间点：退出前的旧连接可能还会收到一条「被顶下线」，
   /// 那是自己把自己顶了，不能弹「账号已在另一台设备登录」吓人
@@ -942,6 +957,7 @@ class AppState extends ChangeNotifier {
       _startRealtime();
       await loadChats();
       unawaited(loadFriendRequests());
+      unawaited(loadLimits());
       notifyListeners();
       return true;
     } on ApiException catch (e) {

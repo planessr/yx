@@ -92,6 +92,7 @@ class _ChatPageState extends State<ChatPage> {
     super.initState();
     _lastCount = (widget.app.messages[widget.chat.id] ?? []).length;
     widget.app.openChat(widget.chat.id);
+    unawaited(widget.app.loadLimits());
     _wakePet();
     widget.app.addListener(_onApp);
     _scroll.addListener(() {
