@@ -109,6 +109,9 @@ class AppState extends ChangeNotifier {
   /// 每条待发送媒体的上传进度，key 是 client_msg_id
   final Map<String, double> uploadProgress = {};
 
+  /// 每条待发送媒体的取消句柄，长按「取消发送并删除」时用
+  final Map<String, UploadToken> _uploadTokens = {};
+
   /// 正在下载的附件进度，key 是服务端文件编号
   /// 本机记住的账号（头像、昵称、凭证），登录页点头像就能进
   List<SavedAccount> savedAccounts = [];
@@ -707,6 +710,14 @@ class AppState extends ChangeNotifier {
     list.removeWhere((m) => m.clientMsgId == clientMsgId);
     uploadProgress.remove(clientMsgId);
     notifyListeners();
+  }
+
+  /// 取消一条还在发送中的消息：立刻掐断上传连接，并移除本地气泡。
+  /// 上传协程检测到取消后会静默退出，不会再把气泡加回来或弹失败提示。
+  void cancelSending(int chatId, String clientMsgId) {
+    _uploadTokens[clientMsgId]?.cancel();
+    _uploadTokens.remove(clientMsgId);
+    deleteLocalMessage(chatId, clientMsgId);
   }
 
   /// 删消息，双方一起消失
@@ -2067,6 +2078,8 @@ class AppState extends ChangeNotifier {
     );
     list.add(temp);
     uploadProgress[clientId] = 0;
+    final token = UploadToken();
+    _uploadTokens[clientId] = token;
     notifyListeners();
 
     File? compressed;
@@ -2109,22 +2122,32 @@ class AppState extends ChangeNotifier {
       }
       if (ticket != null) {
         try {
-          await api.uploadDirect(ticket.uploadUrl, toSend, onProgress: tick);
+          await api.uploadDirect(
+            ticket.uploadUrl,
+            toSend,
+            onProgress: tick,
+            token: token,
+          );
         } catch (upErr) {
+          // 用户主动取消：直接静默退出，不做 commit 核对、不发消息
+          if (token.isCancelled) rethrow;
           // 手机这边可能收到了 Cloudflare/MinIO 的 502、504 或断连，
           // 但字节其实已经落桶。让服务端核对一次：能确认（或校验不了但放行）
           // 就继续发消息，只有服务端明确说对象不存在时才把这次上传判失败。
           if (!await _mediaMaybeStored(ticket.id, upErr)) rethrow;
         }
+        if (token.isCancelled) return;
         // 确认一下服务端能查到对象。有些 S3 服务对校验接口回 403，
         // 但文件其实已经传上去了，这里不能因此把消息打成失败。
         try {
           await api.commitMedia(ticket.id);
         } catch (_) {}
+        if (token.isCancelled) return;
         mediaId = ticket.id;
       } else {
         mediaId = await api.uploadFile(toSend, onProgress: tick);
       }
+      if (token.isCancelled) return;
 
       final size = await toSend.length();
 
@@ -2173,6 +2196,7 @@ class AppState extends ChangeNotifier {
         _mediaPaths[mediaId] = path;
       } catch (_) {}
 
+      if (token.isCancelled) return;
       // 弱网下可能服务器已经存好、响应却超时：用同一个 client_msg_id 再发一次，
       // 服务端按幂等键返回原消息，不会重复发。
       Message saved;
@@ -2185,9 +2209,11 @@ class AppState extends ChangeNotifier {
           media: media,
         );
       } on ApiException catch (e) {
+        if (token.isCancelled) rethrow;
         final retryable = e.status == 0 || e.status >= 500;
         if (!retryable) rethrow;
         await Future<void>.delayed(const Duration(seconds: 1));
+        if (token.isCancelled) rethrow;
         saved = await api.sendMessage(
           chatId,
           '',
@@ -2196,6 +2222,10 @@ class AppState extends ChangeNotifier {
           media: media,
         );
       }
+      // 发消息的请求没法即时掐断，但用户已在等待期间删除：
+      // 不把本地气泡替换成已发送，也不更新会话列表（服务端若已落库，
+      // 会通过新消息推送以正常消息出现，可再删）。
+      if (token.isCancelled) return;
       SendFeedback.play();
       final i = list.indexWhere((x) => x.clientMsgId == clientId);
       if (i >= 0) list[i] = saved;
@@ -2207,6 +2237,8 @@ class AppState extends ChangeNotifier {
         );
       }
     } catch (e) {
+      // 用户主动取消：气泡已由 cancelSending 删除，静默结束，不标失败、不弹错
+      if (token.isCancelled) return;
       final why = _whyOf(e);
       final i = list.indexWhere((x) => x.clientMsgId == clientId);
       if (i >= 0) {
@@ -2220,6 +2252,7 @@ class AppState extends ChangeNotifier {
       notifyListeners();
       throw ApiException(why);
     } finally {
+      _uploadTokens.remove(clientId);
       uploadProgress.remove(clientId);
       // 压缩产生的临时文件用完就删
       if (compressed != null) {

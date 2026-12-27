@@ -1054,7 +1054,10 @@ class _ChatPageState extends State<ChatPage> {
 
       String hint = '';
       if (sending) {
-        hint = '上传中';
+        final up = widget.app.uploadProgress[m.clientMsgId] ?? 0;
+        // 进度条跑完后还有服务端确认/发消息阶段，明确告诉用户在干嘛，
+        // 避免看起来像卡死
+        hint = up >= 0.999 ? '确认中…' : '上传中';
       } else if (downloading) {
         hint = '';
       } else if (ready) {
@@ -2723,10 +2726,9 @@ class _ChatPageState extends State<ChatPage> {
   }
 
   void _showMessageMenuInner(Message m, BuildContext anchorCtx) {
-    if (m.id == 0 && m.status == MsgStatus.sending) {
-      _toast('还在发送中，等它结束或变成失败后再长按');
-      return;
-    }
+    // 还在发送中的本地气泡：允许长按直接取消并删除（会掐断上传），
+    // 不再用「还在发送中」把用户堵在这儿。
+    final sendingLocal = m.id == 0 && m.status == MsgStatus.sending;
     _closeMenu();
 
     final mine = m.senderId == widget.app.me?.id;
@@ -2820,6 +2822,23 @@ class _ChatPageState extends State<ChatPage> {
           },
         ),
     ];
+
+    // 发送中的本地消息只给一个动作：取消上传并删掉这条气泡
+    if (sendingLocal) {
+      actions
+        ..clear()
+        ..add(
+          MenuAction(
+            icon: Icons.close_rounded,
+            label: '取消发送并删除',
+            danger: true,
+            onTap: () {
+              _closeMenu();
+              _deleteMessage(m);
+            },
+          ),
+        );
+    }
 
     final screen = MediaQuery.of(context).size;
     final pad = MediaQuery.of(context).padding;
@@ -3071,32 +3090,43 @@ class _ChatPageState extends State<ChatPage> {
 
   Future<void> _deleteMessage(Message m) async {
     final localOnly = m.id == 0;
+    final sending = localOnly && m.status == MsgStatus.sending;
     final sure = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('删除这条消息？', style: TextStyle(fontSize: 17)),
+        title: Text(
+          sending ? '取消发送并删除？' : '删除这条消息？',
+          style: const TextStyle(fontSize: 17),
+        ),
         content: Text(
-          localOnly ? '这条还没发出去，删除后本机也不会保留。' : '你和他那边都会消失，删了就找不回来了。',
+          sending
+              ? '会立刻中断这次上传，这条消息不会发到服务器，本机也不再保留。'
+              : localOnly
+              ? '这条还没发出去，删除后本机也不会保留。'
+              : '你和他那边都会消失，删了就找不回来了。',
           style: const TextStyle(fontSize: 14, height: 1.5),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('取消'),
+            child: const Text('再想想'),
           ),
           FilledButton(
             onPressed: () => Navigator.pop(ctx, true),
             style: FilledButton.styleFrom(
               backgroundColor: const Color(0xFFE53935),
             ),
-            child: const Text('删除'),
+            child: Text(sending ? '取消并删除' : '删除'),
           ),
         ],
       ),
     );
     if (sure != true) return;
     try {
-      if (localOnly) {
+      if (sending) {
+        widget.app.cancelSending(widget.chat.id, m.clientMsgId);
+        _toast('已取消发送');
+      } else if (localOnly) {
         widget.app.deleteLocalMessage(widget.chat.id, m.clientMsgId);
       } else {
         await widget.app.deleteMessage(widget.chat.id, m.id);

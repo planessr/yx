@@ -34,6 +34,33 @@ class ApiException implements Exception {
   String toString() => message;
 }
 
+/// 用户主动取消发送：cancel() 会立刻掐断底层上传连接。
+class UploadCancelled implements Exception {
+  const UploadCancelled();
+
+  @override
+  String toString() => '已取消发送';
+}
+
+/// 一次上传的取消句柄。AppState 按 clientMsgId 持有，长按删除时调用 cancel。
+class UploadToken {
+  bool _cancelled = false;
+  bool get isCancelled => _cancelled;
+
+  void Function()? _onCancel;
+
+  void cancel() {
+    if (_cancelled) return;
+    _cancelled = true;
+    _onCancel?.call();
+  }
+
+  /// uploadDirect 每次新建 HttpClient 时把「强制关闭」绑上来
+  void bind(void Function() close) => _onCancel = close;
+
+  void unbind() => _onCancel = null;
+}
+
 class ApiClient {
   String baseUrl;
   String? token;
@@ -714,12 +741,25 @@ class ApiClient {
     String uploadUrl,
     File file, {
     void Function(double)? onProgress,
+    UploadToken? token,
   }) async {
     final size = await file.length();
 
     for (var attempt = 0; attempt < 2; attempt++) {
+      if (token?.isCancelled ?? false) throw const UploadCancelled();
       final client = HttpClient()
         ..connectionTimeout = const Duration(seconds: 20);
+      token?.bind(() => client.close(force: true));
+      // 空闲看门狗：进度条跑完后如果对象存储/Cloudflare 一直不回响应，
+      // 或发送中途链路静默卡死（没有任何字节流动），45 秒无活动就掐断，
+      // 走下面的重试/核对，避免界面永久挂在「上传中」。
+      var lastActivity = DateTime.now();
+      final watchdog = Timer.periodic(const Duration(seconds: 5), (_) {
+        if (DateTime.now().difference(lastActivity) >
+            const Duration(seconds: 45)) {
+          client.close(force: true);
+        }
+      });
       try {
         final req = await client.putUrl(Uri.parse(uploadUrl));
         req.contentLength = size;
@@ -729,6 +769,7 @@ class ApiClient {
           StreamTransformer<List<int>, List<int>>.fromHandlers(
             handleData: (chunk, sink) {
               sent += chunk.length;
+              lastActivity = DateTime.now();
               if (onProgress != null && size > 0) {
                 onProgress((sent / size).clamp(0.0, 1.0));
               }
@@ -740,7 +781,13 @@ class ApiClient {
             .addStream(src)
             .then((_) => req.close())
             .timeout(const Duration(minutes: 15));
-        final body = await res.transform(utf8.decoder).join();
+        lastActivity = DateTime.now();
+        // 响应体很小（S3 的 XML 或 Cloudflare 的错误页），单独给 30 秒，
+        // 防止响应头到了、body 却迟迟不结束而无限等待。
+        final body = await res
+            .transform(utf8.decoder)
+            .join()
+            .timeout(const Duration(seconds: 30));
 
         if (res.statusCode < 300) {
           onProgress?.call(1);
@@ -765,7 +812,9 @@ class ApiClient {
       } on ApiException {
         rethrow;
       } catch (e) {
-        // 连接被重置、超时、TLS 中断等：字节可能已经传完，
+        // 用户主动取消：不要重试、不要让上层再去 commit，直接退出
+        if (token?.isCancelled ?? false) throw const UploadCancelled();
+        // 连接被重置、超时、看门狗掐断、TLS 中断等：字节可能已经传完，
         // 交给上层用 commit 核对对象是否真的在，这里先重试一次
         if (attempt == 0) {
           await Future<void>.delayed(const Duration(seconds: 2));
@@ -773,6 +822,8 @@ class ApiClient {
         }
         throw ApiException('上传中断，请检查网络后重试（${e.runtimeType}）', 0);
       } finally {
+        watchdog.cancel();
+        token?.unbind();
         client.close(force: true);
       }
     }
