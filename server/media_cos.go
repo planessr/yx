@@ -2,6 +2,8 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
+	"io"
 	"log"
 	"net/http"
 	"path/filepath"
@@ -126,6 +128,7 @@ func (s *Server) handleMediaCommit(w http.ResponseWriter, r *http.Request, me in
 // 用 GET + Range 取一个字节，比 HEAD 兼容性好：部分 S3 兼容服务不支持预签名 HEAD。
 func objObjectSize(st ObjectStore, key string) (int64, error) {
 	client := &http.Client{Timeout: 20 * time.Second}
+	var headNote string
 
 	// 先试 HEAD，省流量
 	if req, err := http.NewRequest("HEAD", st.HeadURL(key, 10*time.Minute), nil); err == nil {
@@ -137,6 +140,9 @@ func objObjectSize(st ObjectStore, key string) (int64, error) {
 			if resp.StatusCode == 200 {
 				return resp.ContentLength, nil
 			}
+			headNote = fmt.Sprintf("HEAD=%d", resp.StatusCode)
+		} else {
+			headNote = "HEAD请求失败:" + e.Error()
 		}
 	}
 
@@ -155,7 +161,10 @@ func objObjectSize(st ObjectStore, key string) (int64, error) {
 		return 0, errNotUploaded
 	}
 	if resp.StatusCode >= 300 {
-		return 0, errStatus(resp.StatusCode)
+		// 把对象存储/CDN 返回的原话带出来（MinIO、Cloudflare 排障全靠它）
+		b, _ := io.ReadAll(io.LimitReader(resp.Body, 400))
+		detail := strings.TrimSpace(strings.ReplaceAll(string(b), "\n", " "))
+		return 0, fmt.Errorf("%s GET=%d：%s", headNote, resp.StatusCode, detail)
 	}
 	// Content-Range: bytes 0-0/123456
 	if cr := resp.Header.Get("Content-Range"); cr != "" {

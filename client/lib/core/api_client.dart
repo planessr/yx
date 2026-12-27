@@ -50,20 +50,25 @@ class ApiClient {
     if (token != null) 'Authorization': 'Bearer $token',
   };
 
-  Future<dynamic> _request(String method, String path, {Object? body}) async {
+  Future<dynamic> _request(
+    String method,
+    String path, {
+    Object? body,
+    Duration? timeout,
+  }) async {
+    final to = timeout ?? const Duration(seconds: 10);
     late http.Response res;
     try {
       if (method == 'GET') {
-        res = await http
-            .get(_uri(path), headers: _headers)
-            .timeout(const Duration(seconds: 10));
+        res = await http.get(_uri(path), headers: _headers).timeout(to);
       } else {
         res = await http
             .post(_uri(path), headers: _headers, body: jsonEncode(body ?? {}))
-            .timeout(const Duration(seconds: 10));
+            .timeout(to);
       }
     } catch (e) {
-      throw ApiException('连不上服务器，请检查网络后重试');
+      // 超时和连不上都归到 status=0，上层可以据此做一次幂等重试
+      throw ApiException('连不上服务器，请检查网络后重试', 0);
     }
 
     if (res.statusCode == 401) {
@@ -349,6 +354,9 @@ class ApiClient {
         'reply_to': replyTo,
         if (media != null) 'media': media.toJson(),
       },
+      // 发消息要落库+推送给在线成员，弱网下给足时间；超时后上层会用同一
+      // client_msg_id 幂等重试，不会重复发
+      timeout: const Duration(seconds: 30),
     );
     return Message.fromJson(data as Map<String, dynamic>);
   }
@@ -658,19 +666,26 @@ class ApiClient {
   }) async {
     // 走对象存储直传（用户自己配的 S3/COS）。没配就返回 null，由服务端接盘。
     if (!kDirectUpload) return null;
-    final resp = await http.post(
-      _uri('/api/v1/media/presign'),
-      headers: {
-        'Content-Type': 'application/json',
-        if (token != null) 'Authorization': 'Bearer $token',
-      },
-      body: jsonEncode({
-        'filename': filename,
-        'size': size,
-        'chat_id': chatId,
-        if (role.isNotEmpty) 'role': role,
-      }),
-    );
+    final http.Response resp;
+    try {
+      resp = await http
+          .post(
+            _uri('/api/v1/media/presign'),
+            headers: {
+              'Content-Type': 'application/json',
+              if (token != null) 'Authorization': 'Bearer $token',
+            },
+            body: jsonEncode({
+              'filename': filename,
+              'size': size,
+              'chat_id': chatId,
+              if (role.isNotEmpty) 'role': role,
+            }),
+          )
+          .timeout(const Duration(seconds: 20));
+    } catch (_) {
+      throw ApiException('连不上服务器，稍后再试', 0);
+    }
     if (resp.statusCode == 501) return null;
     Map<String, dynamic> json;
     try {
@@ -691,48 +706,98 @@ class ApiClient {
   /// 直接把文件推给对象存储，不经过自己的服务器。
   /// 进度按套接字真正发出去的字节算：addStream 带背压，
   /// 手机磁盘读得快也不会提前把进度冲到 100%。
+  ///
+  /// 有些 S3 兼容服务（自建 MinIO 套 Cloudflare 之类）会在字节已经落桶后
+  /// 回 502/504 或直接断连，所以这里对瞬时错误自动重试一次；
+  /// 真失败时把对象存储返回的错误原话带出来，不再只给一个笼统提示。
   Future<void> uploadDirect(
     String uploadUrl,
     File file, {
     void Function(double)? onProgress,
   }) async {
     final size = await file.length();
-    final client = HttpClient()
-      ..connectionTimeout = const Duration(seconds: 20);
-    try {
-      final req = await client.putUrl(Uri.parse(uploadUrl));
-      req.contentLength = size;
-      // 不主动设 Content-Type：预签名 URL 可能签了这个头，设错会被拒
-      var sent = 0;
-      final src = file.openRead().transform(
-        StreamTransformer<List<int>, List<int>>.fromHandlers(
-          handleData: (chunk, sink) {
-            sent += chunk.length;
-            if (onProgress != null && size > 0) {
-              onProgress((sent / size).clamp(0.0, 1.0));
-            }
-            sink.add(chunk);
-          },
-        ),
-      );
-      final res = await req.addStream(src).then((_) => req.close());
-      await res.drain<void>();
-      if (res.statusCode >= 300) {
-        // 对象存储直接拒了：密钥过期、桶权限变了，或者 CORS 不让传
-        throw ApiException('对象存储拒绝了上传（HTTP ${res.statusCode}），检查一下存储配置');
+
+    for (var attempt = 0; attempt < 2; attempt++) {
+      final client = HttpClient()
+        ..connectionTimeout = const Duration(seconds: 20);
+      try {
+        final req = await client.putUrl(Uri.parse(uploadUrl));
+        req.contentLength = size;
+        // 不主动设 Content-Type：预签名 URL 可能签了这个头，设错会被拒
+        var sent = 0;
+        final src = file.openRead().transform(
+          StreamTransformer<List<int>, List<int>>.fromHandlers(
+            handleData: (chunk, sink) {
+              sent += chunk.length;
+              if (onProgress != null && size > 0) {
+                onProgress((sent / size).clamp(0.0, 1.0));
+              }
+              sink.add(chunk);
+            },
+          ),
+        );
+        final res = await req
+            .addStream(src)
+            .then((_) => req.close())
+            .timeout(const Duration(minutes: 15));
+        final body = await res.transform(utf8.decoder).join();
+
+        if (res.statusCode < 300) {
+          onProgress?.call(1);
+          return;
+        }
+
+        final detail = storageErrorDetail(res.statusCode, body);
+        final transient =
+            res.statusCode == 408 ||
+            res.statusCode == 429 ||
+            res.statusCode >= 500;
+        final err = ApiException(
+          '对象存储拒绝了上传（HTTP ${res.statusCode}）：$detail',
+          res.statusCode,
+        );
+        // 408/429/5xx 多半是网关或对象存储抖动，同一个预签名地址幂等重传一次
+        if (transient && attempt == 0) {
+          await Future<void>.delayed(const Duration(seconds: 2));
+          continue;
+        }
+        throw err;
+      } on ApiException {
+        rethrow;
+      } catch (e) {
+        // 连接被重置、超时、TLS 中断等：字节可能已经传完，
+        // 交给上层用 commit 核对对象是否真的在，这里先重试一次
+        if (attempt == 0) {
+          await Future<void>.delayed(const Duration(seconds: 2));
+          continue;
+        }
+        throw ApiException('上传中断，请检查网络后重试（${e.runtimeType}）', 0);
+      } finally {
+        client.close(force: true);
       }
-    } on ApiException {
-      rethrow;
-    } catch (e) {
-      throw ApiException('上传失败，请检查网络后重试');
-    } finally {
-      client.close(force: true);
     }
+    throw ApiException('上传失败，请检查网络后重试', 0);
+  }
+
+  /// 从 S3/MinIO/Cloudflare 的错误响应里抠出能看懂的原因。
+  static String storageErrorDetail(int status, String body) {
+    final b = body.trim();
+    if (b.isEmpty) return '对象存储没有返回错误内容（HTTP $status）';
+    final code = RegExp(r'<Code>([^<]+)</Code>').firstMatch(b)?.group(1);
+    final msg = RegExp(r'<Message>([^<]+)</Message>').firstMatch(b)?.group(1);
+    final parts = [code, msg].whereType<String>().where((s) => s.isNotEmpty);
+    if (parts.isNotEmpty) return parts.join(' ');
+    final oneLine = b.replaceAll(RegExp(r'\s+'), ' ').trim();
+    return oneLine.length > 200 ? oneLine.substring(0, 200) : oneLine;
   }
 
   /// 传完回报服务端，让它确认文件真的在
   Future<int> commitMedia(int id) async {
-    final data = await _request('POST', '/api/v1/media/$id/commit');
+    final data = await _request(
+      'POST',
+      '/api/v1/media/$id/commit',
+      timeout: const Duration(seconds: 25),
+    );
     final d = data as Map<String, dynamic>;
     return (d['size'] as num?)?.toInt() ?? 0;
   }

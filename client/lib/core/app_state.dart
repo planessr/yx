@@ -881,7 +881,11 @@ class AppState extends ChangeNotifier {
     if (t == null) {
       throw ApiException('还没配置对象存储，头像也不存在服务器上，先去后台配好');
     }
-    await api.uploadDirect(t.uploadUrl, f);
+    try {
+      await api.uploadDirect(t.uploadUrl, f);
+    } catch (upErr) {
+      if (!await _mediaMaybeStored(t.id, upErr)) rethrow;
+    }
     try {
       await api.commitMedia(t.id);
     } catch (_) {}
@@ -2009,6 +2013,23 @@ class AppState extends ChangeNotifier {
     }
   }
 
+  /// 直传报错后核对对象是否其实已经落桶。
+  /// 网络中断、5xx、408/429 这类错误下，字节可能已经传完（自建 MinIO 套
+  /// Cloudflare 时常见 502/504 但对象已在桶里），让服务端 commit 核对一次；
+  /// 4xx 是对象存储明确拒绝（签名/权限/超限/格式），对象一定不存在，直接报错。
+  Future<bool> _mediaMaybeStored(int mediaId, Object err) async {
+    if (err is ApiException) {
+      const definite = {400, 401, 403, 404, 413, 415};
+      if (definite.contains(err.status)) return false;
+    }
+    try {
+      await api.commitMedia(mediaId);
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
   Future<void> sendMedia(
     int chatId,
     File file, {
@@ -2087,7 +2108,14 @@ class AppState extends ChangeNotifier {
         throw ApiException('还没配置对象存储，文件不会存在服务器上，先去后台配好再发');
       }
       if (ticket != null) {
-        await api.uploadDirect(ticket.uploadUrl, toSend, onProgress: tick);
+        try {
+          await api.uploadDirect(ticket.uploadUrl, toSend, onProgress: tick);
+        } catch (upErr) {
+          // 手机这边可能收到了 Cloudflare/MinIO 的 502、504 或断连，
+          // 但字节其实已经落桶。让服务端核对一次：能确认（或校验不了但放行）
+          // 就继续发消息，只有服务端明确说对象不存在时才把这次上传判失败。
+          if (!await _mediaMaybeStored(ticket.id, upErr)) rethrow;
+        }
         // 确认一下服务端能查到对象。有些 S3 服务对校验接口回 403，
         // 但文件其实已经传上去了，这里不能因此把消息打成失败。
         try {
@@ -2145,13 +2173,29 @@ class AppState extends ChangeNotifier {
         _mediaPaths[mediaId] = path;
       } catch (_) {}
 
-      final saved = await api.sendMessage(
-        chatId,
-        '',
-        clientMsgId: clientId,
-        type: kind,
-        media: media,
-      );
+      // 弱网下可能服务器已经存好、响应却超时：用同一个 client_msg_id 再发一次，
+      // 服务端按幂等键返回原消息，不会重复发。
+      Message saved;
+      try {
+        saved = await api.sendMessage(
+          chatId,
+          '',
+          clientMsgId: clientId,
+          type: kind,
+          media: media,
+        );
+      } on ApiException catch (e) {
+        final retryable = e.status == 0 || e.status >= 500;
+        if (!retryable) rethrow;
+        await Future<void>.delayed(const Duration(seconds: 1));
+        saved = await api.sendMessage(
+          chatId,
+          '',
+          clientMsgId: clientId,
+          type: kind,
+          media: media,
+        );
+      }
       SendFeedback.play();
       final i = list.indexWhere((x) => x.clientMsgId == clientId);
       if (i >= 0) list[i] = saved;
@@ -2216,7 +2260,11 @@ class AppState extends ChangeNotifier {
         throw ApiException('还没配置对象存储，文件不会存在服务器上，先去后台配好再发');
       }
       if (ticket != null) {
-        await api.uploadDirect(ticket.uploadUrl, toSend);
+        try {
+          await api.uploadDirect(ticket.uploadUrl, toSend);
+        } catch (upErr) {
+          if (!await _mediaMaybeStored(ticket.id, upErr)) rethrow;
+        }
         // 确认一下服务端能查到对象。有些 S3 服务对校验接口回 403，
         // 但文件其实已经传上去了，这里不能因此把消息打成失败。
         try {
