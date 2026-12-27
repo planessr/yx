@@ -2137,12 +2137,13 @@ class AppState extends ChangeNotifier {
           if (!await _mediaMaybeStored(ticket.id, upErr)) rethrow;
         }
         if (token.isCancelled) return;
-        // 确认一下服务端能查到对象。有些 S3 服务对校验接口回 403，
-        // 但文件其实已经传上去了，这里不能因此把消息打成失败。
-        try {
-          await api.commitMedia(ticket.id);
-        } catch (_) {}
-        if (token.isCancelled) return;
+        // commit 只是让服务端在后台核对对象大小/是否存在，发消息只校验 presign
+        // 时建好的附件记录，并不依赖 commit 结果。自建 MinIO 套 Cloudflare 时
+        // 这一步可能要等十几二十秒，不能让用户对着「确认中」干等：改成后台跑，
+        // 校验失败也不影响已经传完的消息（服务端本身也会放行）。
+        unawaited(
+          api.commitMedia(ticket.id).then<void>((_) {}, onError: (Object _) {}),
+        );
         mediaId = ticket.id;
       } else {
         mediaId = await api.uploadFile(toSend, onProgress: tick);
@@ -2298,11 +2299,10 @@ class AppState extends ChangeNotifier {
         } catch (upErr) {
           if (!await _mediaMaybeStored(ticket.id, upErr)) rethrow;
         }
-        // 确认一下服务端能查到对象。有些 S3 服务对校验接口回 403，
-        // 但文件其实已经传上去了，这里不能因此把消息打成失败。
-        try {
-          await api.commitMedia(ticket.id);
-        } catch (_) {}
+        // 同 sendMedia：commit 只做后台核对，不挡住替换消息
+        unawaited(
+          api.commitMedia(ticket.id).then<void>((_) {}, onError: (Object _) {}),
+        );
         mediaId = ticket.id;
       } else {
         mediaId = await api.uploadFile(toSend);
