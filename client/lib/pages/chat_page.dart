@@ -1002,6 +1002,8 @@ class _ChatPageState extends State<ChatPage> {
               img,
               if (downloading) _downloadOverlay(dlProg),
               if (sending) _uploadOverlay(progress),
+              if (sending)
+                Positioned(top: 6, right: 6, child: _cancelSendBadge(m)),
               if (m.status == MsgStatus.failed)
                 Container(
                   width: 200,
@@ -1053,17 +1055,16 @@ class _ChatPageState extends State<ChatPage> {
       final hasFile = media != null && media.id > 0;
 
       String hint = '';
-      if (sending) {
-        final up = widget.app.uploadProgress[m.clientMsgId] ?? 0;
-        // 进度条跑完后还有服务端确认/发消息阶段，明确告诉用户在干嘛，
-        // 避免看起来像卡死
-        hint = up >= 0.999 ? '确认中…' : '上传中';
-      } else if (downloading) {
-        hint = '';
-      } else if (ready) {
-        hint = '点开预览';
-      } else if (hasFile) {
-        hint = '点一下下载';
+      // 发送中单独占一行完整显示状态，不跟「类型 · 大小」挤在一起被省略号截断
+      final sendingStatus = sending ? _sendStatusText(m) : null;
+      if (!sending) {
+        if (downloading) {
+          hint = '';
+        } else if (ready) {
+          hint = '点开预览';
+        } else if (hasFile) {
+          hint = '点一下下载';
+        }
       }
 
       Future<void> openIt() async {
@@ -1126,21 +1127,38 @@ class _ChatPageState extends State<ChatPage> {
                         ),
                       ),
                       const SizedBox(height: 4),
-                      Text(
-                        [
-                          _typeLabelOf(ext),
-                          if (size > 0) _sizeText(size),
-                          if (hint.isNotEmpty) hint,
-                        ].join(' · '),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 11.5,
-                          color: mine
-                              ? const Color(0xFF8A939F)
-                              : kBrandInk.withValues(alpha: 0.6),
+                      if (sendingStatus != null)
+                        // 发送中：状态独占一行、高亮、允许缩放，保证整句看得全
+                        FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: Alignment.centerLeft,
+                          child: Text(
+                            sendingStatus,
+                            maxLines: 1,
+                            style: const TextStyle(
+                              fontSize: 12,
+                              height: 1.2,
+                              fontWeight: FontWeight.w600,
+                              color: kBrand,
+                            ),
+                          ),
+                        )
+                      else
+                        Text(
+                          [
+                            _typeLabelOf(ext),
+                            if (size > 0) _sizeText(size),
+                            if (hint.isNotEmpty) hint,
+                          ].join(' · '),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            color: mine
+                                ? const Color(0xFF8A939F)
+                                : kBrandInk.withValues(alpha: 0.6),
+                          ),
                         ),
-                      ),
                     ],
                   ),
                 ),
@@ -1158,6 +1176,8 @@ class _ChatPageState extends State<ChatPage> {
                     34,
                     onLight: _ringOnLight(mine),
                   ),
+                  const SizedBox(width: 6),
+                  _cancelSendBadge(m, size: 24),
                 ],
               ],
             ),
@@ -1241,6 +1261,8 @@ class _ChatPageState extends State<ChatPage> {
                   ),
                 ),
               if (sending) _uploadOverlay(progress),
+              if (sending)
+                Positioned(top: 6, right: 6, child: _cancelSendBadge(m)),
               if (m.status == MsgStatus.failed)
                 Container(
                   color: Colors.black.withValues(alpha: 0.45),
@@ -1479,6 +1501,37 @@ class _ChatPageState extends State<ChatPage> {
       alignment: Alignment.center,
       child: _ring(progress, dense ? 44 : 52),
     );
+  }
+
+  /// 发送中的取消按钮：图片/视频遮罩右上角、文件卡右侧都用它。
+  /// 点一下走和长按菜单一样的确认弹窗，确认后掐断上传并删除气泡。
+  Widget _cancelSendBadge(Message m, {double size = 26}) {
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: () => _deleteMessage(m),
+      child: Container(
+        width: size,
+        height: size,
+        decoration: BoxDecoration(
+          color: Colors.black.withValues(alpha: 0.55),
+          shape: BoxShape.circle,
+          border: Border.all(color: Colors.white.withValues(alpha: 0.35)),
+        ),
+        child: Icon(
+          Icons.close_rounded,
+          size: size * 0.62,
+          color: Colors.white,
+        ),
+      ),
+    );
+  }
+
+  /// 发送中文件卡第二行的完整状态文案（不再和类型/大小挤在一行被省略）
+  String _sendStatusText(Message m) {
+    final p = widget.app.uploadProgress[m.clientMsgId] ?? 0;
+    if (p >= 0.999) return '正在确认并发送…';
+    if (p <= 0.001) return '准备上传…';
+    return '正在上传 ${(p * 100).round()}%';
   }
 
   /// 下载（缓存）遮挡：图片、视频在拉原文件时压暗并转圈
@@ -2830,7 +2883,7 @@ class _ChatPageState extends State<ChatPage> {
         ..add(
           MenuAction(
             icon: Icons.close_rounded,
-            label: '取消发送并删除',
+            label: '取消发送',
             danger: true,
             onTap: () {
               _closeMenu();
