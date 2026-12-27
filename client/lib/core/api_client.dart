@@ -688,42 +688,45 @@ class ApiClient {
     );
   }
 
-  /// 直接把文件推给对象存储，不经过自己的服务器
+  /// 直接把文件推给对象存储，不经过自己的服务器。
+  /// 进度按套接字真正发出去的字节算：addStream 带背压，
+  /// 手机磁盘读得快也不会提前把进度冲到 100%。
   Future<void> uploadDirect(
     String uploadUrl,
     File file, {
     void Function(double)? onProgress,
   }) async {
     final size = await file.length();
-    var sent = 0;
-    final stream = file.openRead().transform(
-      StreamTransformer<List<int>, List<int>>.fromHandlers(
-        handleData: (chunk, sink) {
-          sent += chunk.length;
-          if (onProgress != null && size > 0) {
-            onProgress((sent / size).clamp(0.0, 1.0));
-          }
-          sink.add(chunk);
-        },
-      ),
-    );
-    final req = http.StreamedRequest('PUT', Uri.parse(uploadUrl));
-    req.contentLength = size;
-    stream.listen(
-      req.sink.add,
-      onDone: req.sink.close,
-      onError: req.sink.addError,
-    );
-    http.StreamedResponse res;
+    final client = HttpClient()
+      ..connectionTimeout = const Duration(seconds: 20);
     try {
-      res = await req.send().timeout(const Duration(minutes: 15));
+      final req = await client.putUrl(Uri.parse(uploadUrl));
+      req.contentLength = size;
+      // 不主动设 Content-Type：预签名 URL 可能签了这个头，设错会被拒
+      var sent = 0;
+      final src = file.openRead().transform(
+        StreamTransformer<List<int>, List<int>>.fromHandlers(
+          handleData: (chunk, sink) {
+            sent += chunk.length;
+            if (onProgress != null && size > 0) {
+              onProgress((sent / size).clamp(0.0, 1.0));
+            }
+            sink.add(chunk);
+          },
+        ),
+      );
+      final res = await req.addStream(src).then((_) => req.close());
+      await res.drain<void>();
+      if (res.statusCode >= 300) {
+        // 对象存储直接拒了：密钥过期、桶权限变了，或者 CORS 不让传
+        throw ApiException('对象存储拒绝了上传（HTTP ${res.statusCode}），检查一下存储配置');
+      }
+    } on ApiException {
+      rethrow;
     } catch (e) {
       throw ApiException('上传失败，请检查网络后重试');
-    }
-    await res.stream.drain<void>();
-    if (res.statusCode >= 300) {
-      // 对象存储直接拒了：密钥过期、桶权限变了，或者 CORS 不让传
-      throw ApiException('对象存储拒绝了上传（HTTP ${res.statusCode}），检查一下存储配置');
+    } finally {
+      client.close(force: true);
     }
   }
 

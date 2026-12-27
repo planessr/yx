@@ -1415,7 +1415,10 @@ class _ChatPageState extends State<ChatPage> {
   /// 免得出现一直挂着 100% 干等的错觉。
   Widget _ring(double? progress, double size, {bool onLight = false}) {
     final raw = (progress ?? 0).clamp(0.0, 1.0);
-    final target = raw >= 1 ? 0.99 : raw;
+    // 字节已经全部发完，正在等对象存储确认、生成缩略图、发消息：
+    // 这一段没有百分比，转不确定圈，别再挂一个假的 99%
+    final finishing = raw >= 0.999;
+    final target = finishing ? 1.0 : raw;
     final fg = onLight ? kBrandInk : Colors.white;
     final track = fg.withValues(alpha: 0.18);
     final stroke = size < 46 ? 2.6 : 3.4;
@@ -1437,10 +1440,16 @@ class _ChatPageState extends State<ChatPage> {
                   strokeWidth: stroke,
                   color: fg,
                   backgroundColor: track,
-                  value: v > 0.001 ? v : null,
+                  value: finishing ? null : (v > 0.001 ? v : null),
                 ),
               ),
-              if (v > 0.01)
+              if (finishing)
+                Icon(
+                  Icons.hourglass_bottom_rounded,
+                  color: fg,
+                  size: size * 0.40,
+                )
+              else if (v > 0.01)
                 Text(
                   '${(v * 100).round()}%',
                   style: TextStyle(
@@ -2714,8 +2723,8 @@ class _ChatPageState extends State<ChatPage> {
   }
 
   void _showMessageMenuInner(Message m, BuildContext anchorCtx) {
-    if (m.id == 0) {
-      _toast('还在发送中');
+    if (m.id == 0 && m.status == MsgStatus.sending) {
+      _toast('还在发送中，等它结束或变成失败后再长按');
       return;
     }
     _closeMenu();
@@ -3061,13 +3070,14 @@ class _ChatPageState extends State<ChatPage> {
   }
 
   Future<void> _deleteMessage(Message m) async {
+    final localOnly = m.id == 0;
     final sure = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('删除这条消息？', style: TextStyle(fontSize: 17)),
-        content: const Text(
-          '你和他那边都会消失，删了就找不回来了。',
-          style: TextStyle(fontSize: 14, height: 1.5),
+        content: Text(
+          localOnly ? '这条还没发出去，删除后本机也不会保留。' : '你和他那边都会消失，删了就找不回来了。',
+          style: const TextStyle(fontSize: 14, height: 1.5),
         ),
         actions: [
           TextButton(
@@ -3086,7 +3096,11 @@ class _ChatPageState extends State<ChatPage> {
     );
     if (sure != true) return;
     try {
-      await widget.app.deleteMessage(widget.chat.id, m.id);
+      if (localOnly) {
+        widget.app.deleteLocalMessage(widget.chat.id, m.clientMsgId);
+      } else {
+        await widget.app.deleteMessage(widget.chat.id, m.id);
+      }
     } catch (e) {
       _toast('删不掉，网络可能断了');
     }

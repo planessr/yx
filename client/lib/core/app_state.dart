@@ -699,6 +699,16 @@ class AppState extends ChangeNotifier {
     await api.editMessage(id, text);
   }
 
+  /// 删掉还没发出去的本地消息（发送失败的那条，id 还是 0），
+  /// 只动本机列表，不调服务端
+  void deleteLocalMessage(int chatId, String clientMsgId) {
+    final list = messages[chatId];
+    if (list == null) return;
+    list.removeWhere((m) => m.clientMsgId == clientMsgId);
+    uploadProgress.remove(clientMsgId);
+    notifyListeners();
+  }
+
   /// 删消息，双方一起消失
   Future<void> deleteMessage(int chatId, int id) async {
     final list = messages[chatId];
